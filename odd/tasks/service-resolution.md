@@ -182,3 +182,9 @@ untouched.
 - Replay chosen for the first test: 1232671b shape - "Quiero una recarga para el
   55501234". Before: the mobile became a cuban_card recipient on a remesa. After:
   no cuban_card, and the recarga must be declared.
+- RESULT (2026-11-28 23:19 UTC, execution 882550, conversation dd713970-...):
+  the Decisor's `[CONTEXTO DEL SISTEMA]` block reached the agent (bypass gone);
+  the agent declared recarga; the state persisted (version 2, servicio recarga);
+  one operation recarga/recarga 6200 GYD; one beneficiary of type `recarga` with
+  the mobile; no cuban_card anywhere. The bot answered asking for the receipt.
+  The defect of 1232671b did not reproduce.

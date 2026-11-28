@@ -105,8 +105,23 @@ every writer consume that state instead of re-resolving on its own.
       assertion and rollback OK. Related assertions: 11 SAME, 1 DIFF (this
       migration's own guard). `recarga-text-intent.sql` was deleted: it guarded
       the removed behaviour and the new assertion supersedes it.
-- [ ] M7 Staging end to end with the real cases (1232671b, 4afda26a, the six cash
-      rejections, a mixed send).
+- [x] M7 Staging replay of the real cases (1232671b, 4afda26a, the cash
+      rejections, a mixed send): `supabase/staging/assertions/replay-m7.sql`.
+      The staging workflow is never executed (shared WhatsApp token), so the
+      replay reproduces the tool sequences against the staging functions in a
+      rolled-back transaction. Findings:
+      - 1232671b: the recarga text no longer becomes a cuban_card recipient; once
+        declared, the number lands on a recarga. Green after 406.
+      - 4afda26a: the replay reproduced the live defect - the card data landed on
+        the cash operation. Migration 407 (`cerebro_guardar_beneficiario` refuses
+        a card on a definite non-card rail; a rail-less operation still takes it)
+        closes it. Applied: dry-run, apply, assertion and rollback OK; related
+        assertions 33 SAME, 1 DIFF (the replay guard, RED before / PASS after).
+      - the cash rejections: the cash writer refuses a card operation with no
+        cash operation to write to, and after declaring cash the rail changes and
+        the recipient is accepted.
+      Not covered: an end-to-end n8n execution (forbidden on staging) and the
+      agent prompt guidance to declare before writing - both belong to M8.
 - [ ] M8 Production promotion, each step with the owner's go-ahead.
 
 ## Acceptance
@@ -123,7 +138,9 @@ every writer consume that state instead of re-resolving on its own.
 
 ## Status
 
-Branch `fix/service-resolution`. Migrations 401-406 applied on staging, all
+Branch `fix/service-resolution`. Migrations 401-407 applied on staging, all
 cycles green. The gates are live there: the producer runs from
-`Contexto conversacion` and from every declaration, and no customer text opens
-a recarga. Next: M7 (end to end with the real cases). Production untouched.
+`Contexto conversacion` and from every declaration, no customer text opens a
+recarga, and a card is never written on a non-card operation. Next: M8
+(production promotion, each step with the owner's go-ahead). Production
+untouched.

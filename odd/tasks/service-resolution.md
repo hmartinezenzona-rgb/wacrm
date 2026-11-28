@@ -169,3 +169,16 @@ cycles green. The gates are live there: the producer runs from
 recarga, and a card is never written on a non-card operation. Next: M8
 (production promotion, each step with the owner's go-ahead). Production
 untouched.
+
+## Production test number (2026-11-28)
+
+- Removed the `Modo prueba sin Decisor` Code node from production (it stripped the
+  Decisor's context block for the owner's number 5219624564224 and forced the agent
+  route). Production is now 128 nodes, versionId a60b9551 (== activeVersionId).
+- Wiped the memory of that number with an audited block: conversation
+  6e5efa18-... (contact e7d813ce-...), its messages, every conversation-scoped row
+  and `cerebro_memoria`; the contact row stays. Verified 0 conversations, 0 memory
+  rows, 0 state rows.
+- Replay chosen for the first test: 1232671b shape - "Quiero una recarga para el
+  55501234". Before: the mobile became a cuban_card recipient on a remesa. After:
+  no cuban_card, and the recarga must be declared.

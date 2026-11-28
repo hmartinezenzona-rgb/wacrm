@@ -188,3 +188,18 @@ untouched.
   one operation recarga/recarga 6200 GYD; one beneficiary of type `recarga` with
   the mobile; no cuban_card anywhere. The bot answered asking for the receipt.
   The defect of 1232671b did not reproduce.
+
+## Receipt replay result (2026-11-28 23:32 UTC)
+
+- Receipt TransID 10406868935111 (6,200 GYD, previously consumed by a completed recarga)
+  was freed for the test: `depositos_mmg` consumido_en/operation_id/deal_id null, its
+  case link and its image-dedupe row removed. The audit row keeps the full original
+  state for restoration (operation 484ec75d, case fadf0922, hash row).
+- The capture arrived at 23:32:25, execution 882642: no node error.
+  `Registrar deposito auto` -> accion `movido`; `Cruzar deposito con MMG` ->
+  `verificado`, metodo `exacto`, 6,200 GYD, saldo 0. The deposit landed on the open
+  recarga operation c87a355a (recarga/recarga, ready_to_transfer, 1 receipt, 1
+  recipient). Contexto version 4, servicio recarga, no doubt. No gate refusal.
+- The bot answered confirming the verified deposit.
+- Pending owner decision: restore the receipt to the original operation (and wipe the
+  test conversation) or keep the test result.

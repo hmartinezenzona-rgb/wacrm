@@ -95,7 +95,16 @@ every writer consume that state instead of re-resolving on its own.
       no longer opens a recarga that was never declared, and
       `cerebro_repartir_envio` no longer introduces a service the state does
       not hold.
-- [ ] M6 Remove the 392 text branch (recarga only by declaration or open op).
+- [x] M6 Remove the 392 text branch (recarga only by declaration or open op).
+      Migration 406: `cerebro_guardar_beneficiario_auto` no longer declares a
+      recarga from the batch text nor registers the mobiles it carries; the
+      268 branch (open or declared recarga) and the multi-mobile refusal stay.
+      The protection stays too: when the text asks for a recarga and there is
+      neither a declaration nor an open recarga, a bare Cuban mobile is not
+      written as a `cuban_card` recipient. Applied on staging: dry-run, apply,
+      assertion and rollback OK. Related assertions: 11 SAME, 1 DIFF (this
+      migration's own guard). `recarga-text-intent.sql` was deleted: it guarded
+      the removed behaviour and the new assertion supersedes it.
 - [ ] M7 Staging end to end with the real cases (1232671b, 4afda26a, the six cash
       rejections, a mixed send).
 - [ ] M8 Production promotion, each step with the owner's go-ahead.
@@ -114,7 +123,7 @@ every writer consume that state instead of re-resolving on its own.
 
 ## Status
 
-Branch `fix/service-resolution`. Migrations 401-405 applied on staging, all
+Branch `fix/service-resolution`. Migrations 401-406 applied on staging, all
 cycles green. The gates are live there: the producer runs from
-`Contexto conversacion` and from every declaration. Next: M6 (remove the 392
-text branch), then M7 (end to end with the real cases). Production untouched.
+`Contexto conversacion` and from every declaration, and no customer text opens
+a recarga. Next: M7 (end to end with the real cases). Production untouched.

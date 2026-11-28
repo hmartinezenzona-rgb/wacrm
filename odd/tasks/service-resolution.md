@@ -217,3 +217,17 @@ untouched.
   deposit gate compared the declared service instead of the operation's rail and a
   first Zelle deposit could be refused. Script: "Quiero enviar 110 USD por Zelle",
   the name/email it asks for, then the receipt image.
+
+## Second replay result (Zelle) - 2026-11-28 23:45 UTC
+
+- The agent declared zelle with the new tool (state v3, later v5, no doubt).
+- Recipient: one partial `zelle` row replaced by the complete one (PRUEBA Zelle,
+  prueba.zelle@example.com, 110 USD) - one vigente row, correct.
+- Receipt 10406951819248 (28,600 GYD) consumed at 23:45:50 by operation 0d921d30
+  (remesa / rail zelle). `Registrar deposito auto` -> accion `movido`, no refusal;
+  `Cruzar deposito con MMG` -> `verificado`, metodo `exacto`, saldo 0. Operation
+  ready_to_transfer. No node error in 882744/882745.
+- Before the redesign the deposit gate compared the declared service instead of the
+  operation's rail and could refuse a first Zelle deposit (writer-gates case i).
+- Pending: restore receipt 10406951819248 to operation 613fb09b (case 79ee1d95) and
+  wipe conversation eddde816, on the owner's word.

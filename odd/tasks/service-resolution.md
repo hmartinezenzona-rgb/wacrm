@@ -126,7 +126,7 @@ every writer consume that state instead of re-resolving on its own.
       2026-11-28 22:35 UTC (`OK` per migration, versions 20261128223522-30).
       `verificar`: 23/23 functions equal to staging. `previa` was SEGURO: 18
       functions EQUAL, 5 NEW, no DIFFERENT/MISSING/EXTRA.
-- [ ] M8b Production n8n (prepared, not applied; owner reviewing). Production
+- [x] M8b Production n8n (applied 2026-11-28, owner go-ahead). Production
       is half-promoted: 126 nodes, its `Contexto conversacion` exposes neither
       `servicio_resuelto` nor `envio_mixto`/`monto_recibe_*` while the Decisor
       (same md5 as the repo) reads them, it has no
@@ -140,6 +140,14 @@ every writer consume that state instead of re-resolving on its own.
       staging with the production credential. Structural checks pass and the
       prepared Contexto query runs on staging in a rolled-back transaction;
       backup `produccion-jEzlVLCLUaJhVwzs-f05eabd8-...-20261128-164223.json`.
+      Applied: live versionId == activeVersionId
+      (b2f23807-0bc9-4257-b12a-3c36a0ee97ce), 126 -> 129 nodes, Decisor md5
+      d6cf190e unchanged, the three tools wired with `Supabase Account`, and a
+      read-only check confirms every function the new Contexto calls exists in
+      production (cerebro_monto_recibe, cerebro_riel_op, cerebro_reparto_cuadre,
+      cerebro_declaracion_pendiente, cerebro_resolver_servicio_fijar,
+      cerebro_servicio_estado, cerebro_registrar_deposito_auto). No
+      deactivate/activate was needed.
 
 ## Acceptance
 

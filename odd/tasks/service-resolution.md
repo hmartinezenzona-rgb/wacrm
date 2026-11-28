@@ -126,13 +126,20 @@ every writer consume that state instead of re-resolving on its own.
       2026-11-28 22:35 UTC (`OK` per migration, versions 20261128223522-30).
       `verificar`: 23/23 functions equal to staging. `previa` was SEGURO: 18
       functions EQUAL, 5 NEW, no DIFFERENT/MISSING/EXTRA.
-- [ ] M8b Production n8n: still half-promoted. Production has 126 nodes, its
-      `Contexto conversacion` does NOT expose `servicio_resuelto` while the
-      Decisor (same md5 as the repo) reads it, it has no
-      `declarar_servicio`/`agregar_servicio`/`modificar_operacion`, its
-      `registrar_numeros_recarga` tool passes no `p_abrir` (so it cannot open a
-      recarga), and `Registrar deposito auto` still calls the untolerant
-      wrapper. Needs its own go-ahead and a backup.
+- [ ] M8b Production n8n (prepared, not applied; owner reviewing). Production
+      is half-promoted: 126 nodes, its `Contexto conversacion` exposes neither
+      `servicio_resuelto` nor `envio_mixto`/`monto_recibe_*` while the Decisor
+      (same md5 as the repo) reads them, it has no
+      `declarar_servicio`/`agregar_servicio`/`modificar_operacion`, and
+      `Registrar deposito auto` calls the untolerant wrapper. Its
+      `registrar_numeros_recarga` already passes `p_abrir => true`, so recargas
+      can still be opened by the agent. Prepared change (+3 nodes, 129):
+      Contexto gains the four fields and `cerebro_resolver_servicio_fijar`
+      ($3 = `$execution.id`), the deposit node calls
+      `cerebro_registrar_deposito_auto`, and the three tools are cloned from
+      staging with the production credential. Structural checks pass and the
+      prepared Contexto query runs on staging in a rolled-back transaction;
+      backup `produccion-jEzlVLCLUaJhVwzs-f05eabd8-...-20261128-164223.json`.
 
 ## Acceptance
 

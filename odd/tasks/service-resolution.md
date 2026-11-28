@@ -203,3 +203,17 @@ untouched.
 - The bot answered confirming the verified deposit.
 - Pending owner decision: restore the receipt to the original operation (and wipe the
   test conversation) or keep the test result.
+
+## Second replay (Zelle) - prepared 2026-11-28 23:45 UTC
+
+- First replay closed: receipt 10406868935111 restored to its original operation
+  484ec75d (case fadf0922, original consumido_en), its image-dedupe row restored,
+  and the test conversation dd713970 wiped. Verified: deposit back on the completed
+  recarga, 0 conversations for the test number.
+- Second receipt freed for the next replay: 10406951819248, 28,600 GYD (110 USD at
+  260), received 2026-11-27 13:39 (34 h, inside the 72 h cruce window), from a
+  completed remesa; case link and image hash removed, original state in the audit.
+- Replay chosen: first Zelle deposit (writer-gates case i). Before the redesign the
+  deposit gate compared the declared service instead of the operation's rail and a
+  first Zelle deposit could be refused. Script: "Quiero enviar 110 USD por Zelle",
+  the name/email it asks for, then the receipt image.

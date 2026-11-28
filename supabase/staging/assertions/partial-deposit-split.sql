@@ -157,6 +157,8 @@ BEGIN
   SELECT * INTO c FROM pg_temp.p_conv(6);
   PERFORM cerebro_guardar_beneficiario(c.conv, 'Luisa Gonzalez', '9999000000000008', '53821203', 'q7a');
   PERFORM cerebro_aplicar_servicio(c.conv, 'clasica', NULL, 'agent:test', 'q7');
+  -- (405) the recarga of the split is declared before the split names it
+  PERFORM cerebro_declarar_servicio(c.conv, 'recarga', 'agent:declarar_servicio');
   PERFORM pg_temp.p_verifica(c.conv, 71200, '90409990028008');
   v_a := cerebro_repartir_envio(c.conv, 'clasica 40000, recarga 10000', 'q7b');
   PERFORM pg_temp.p_eq('7 partial', (v_a LIKE 'Reparto parcial hecho%' AND v_a LIKE '%sobran 21,200 GYD%' AND v_a LIKE '%No quedan partes pendientes%')::text, 'true');

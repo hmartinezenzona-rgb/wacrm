@@ -67,6 +67,8 @@ BEGIN
   UPDATE remittance_operations SET created_at = now() - interval '30 minutes' WHERE conversation_id = c.conv AND service_type = 'mexico';
   r := cerebro_aplicar_servicio(c.conv, 'efectivo_usd', 'agregar', 'agent:agregar_servicio', NULL);
   UPDATE remittance_operations SET created_at = now() - interval '20 minutes' WHERE conversation_id = c.conv AND service_type = 'remesa';
+  -- (405) every service in the send is declared before its writer runs
+  PERFORM cerebro_declarar_servicio(c.conv, 'recarga', 'agent:declarar_servicio');
   PERFORM crm_registrar_numeros_recarga(c.conv, '5550' || lpad(p_n::text, 4, '0'), true, 'agent:registrar_numeros_recarga');
   UPDATE remittance_operations SET created_at = now() - interval '10 minutes' WHERE conversation_id = c.conv AND service_type = 'recarga';
   RETURN c.conv;

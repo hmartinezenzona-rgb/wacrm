@@ -161,6 +161,8 @@ BEGIN
   SELECT * INTO c FROM pg_temp.t_conv(7);
   v_cl := pg_temp.t_op(c, 'remesa', 'clasica');
   PERFORM cerebro_declarar_servicio(c.conv, 'clasica', 'agent:declarar_servicio');
+  -- (405) the recarga of the send is declared before its numbers are written
+  PERFORM cerebro_declarar_servicio(c.conv, 'recarga', 'agent:declarar_servicio');
   v_a := crm_registrar_numeros_recarga(c.conv, '55599180', true, 'agent:registrar_numeros_recarga');
   PERFORM pg_temp.t_eq('6 separate recarga', pg_temp.t_ops(c.conv), 'recarga:-/6200;remesa:clasica/0');
   PERFORM pg_temp.t_eq('6 number saved', (SELECT pg_temp.t_ben(o.id) FROM remittance_operations o WHERE o.conversation_id = c.conv AND o.service_type = 'recarga'), 'recarga:|55599180|');

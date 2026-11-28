@@ -122,7 +122,17 @@ every writer consume that state instead of re-resolving on its own.
         the recipient is accepted.
       Not covered: an end-to-end n8n execution (forbidden on staging) and the
       agent prompt guidance to declare before writing - both belong to M8.
-- [ ] M8 Production promotion, each step with the owner's go-ahead.
+- [x] M8a Production DB: 401-407 applied with the owner's go-ahead on
+      2026-11-28 22:35 UTC (`OK` per migration, versions 20261128223522-30).
+      `verificar`: 23/23 functions equal to staging. `previa` was SEGURO: 18
+      functions EQUAL, 5 NEW, no DIFFERENT/MISSING/EXTRA.
+- [ ] M8b Production n8n: still half-promoted. Production has 126 nodes, its
+      `Contexto conversacion` does NOT expose `servicio_resuelto` while the
+      Decisor (same md5 as the repo) reads it, it has no
+      `declarar_servicio`/`agregar_servicio`/`modificar_operacion`, its
+      `registrar_numeros_recarga` tool passes no `p_abrir` (so it cannot open a
+      recarga), and `Registrar deposito auto` still calls the untolerant
+      wrapper. Needs its own go-ahead and a backup.
 
 ## Acceptance
 

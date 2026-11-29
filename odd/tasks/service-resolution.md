@@ -250,5 +250,8 @@ the chat and the bot never got the turn that would have called repartir_envio.
   for the receipt, and forbidden from saying the deposit covers everything. An abandoned
   service (no data) does not trigger it. Published to staging (md5 3c227cd5).
   Tests: 275 pass, including two new cases (fires / does not fire).
-- Pending for production: migration 408 and the Decisor publish, each with the
-  owner's go-ahead.
+- Production (2026-11-29 00:41 UTC, owner go-ahead): 408 applied
+  (20261129004131, `verificar` 1/1 equal to staging) and the Decisor published
+  (md5 3c227cd5, versionId == activeVersionId, 128 nodes). The failed mixed test
+  was wiped and receipt 10406951819248 left unclaimed for the retest; its original
+  operation 613fb09b is still pending restoration when testing closes.

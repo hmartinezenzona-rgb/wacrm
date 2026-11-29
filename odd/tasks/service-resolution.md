@@ -309,3 +309,18 @@ the word in confirmations, so a normal customer could be paused. Fix: the clasic
 branch now requires "tropical" in the same message, like the app+agente branch.
 Applied to staging (920b34da) and production (6122e8a9); versionId ==
 activeVersionId in both, Decisor unchanged.
+
+## M11 one write of the confirmed plan (staging, 2026-11-29)
+
+- Migration 411: `cerebro_registrar_envio(conv, plan, actor, exec)` validates the
+  whole plan (known services, positive amounts, a recarga with no card and with its
+  number, a 16-digit card, a card phone never used as a recarga number, parts
+  summing to the total) and writes it in one transaction; an incomplete plan returns
+  ok=false with `faltantes` and writes nothing. Applied on staging: dry-run, apply,
+  assertion and rollback OK. Assertion covers the complete mixed plan, the card-phone
+  rejection and the incomplete plan.
+- n8n staging: tool node `registrar_envio` cloned from `agregar_servicio` with the
+  staging credential, wired to `Agente Remesas` (134 nodes, versionId ==
+  activeVersionId, Decisor unchanged).
+- Pending: a Decisor note ordering its use (one call with the complete plan before
+  asking for the receipt), and a staging test of the mixed case.

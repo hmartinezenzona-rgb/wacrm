@@ -255,3 +255,21 @@ the chat and the bot never got the turn that would have called repartir_envio.
   (md5 3c227cd5, versionId == activeVersionId, 128 nodes). The failed mixed test
   was wiped and receipt 10406951819248 left unclaimed for the retest; its original
   operation 613fb09b is still pending restoration when testing closes.
+
+## M10 mixed send: a bare mobile is not a recarga number (409)
+
+Production retest 2026-11-29 00:47-00:52 UTC passed the core case: agregar_servicio,
+the clasica amount recorded, repartir_envio split the deposit (ops 56a38dd7 recarga
+6,200 and 180542c3 clasica 22,400, one mixed_group_id, both ready_to_transfer, no
+incident, chat not paused). Residual: the recarga operation held TWO numbers, the
+customer's (53456789) and the clasica recipient's phone (53821204), both written by
+`cerebro_guardar_beneficiario_auto` (268).
+
+- 409 adds one guard: when the conversation has two or more open operations with
+  different rails (a real mixed send), a bare mobile is not registered as a recarga
+  number; the tool answers that the agent decides the part. A single recarga -
+  including one replacing an open remesa (1232671b replay) - keeps the old path.
+  The first draft used `partes` and broke replay-m7; the rail count is the precise
+  signal.
+- Staging: dry-run, apply, assertion and rollback OK; related 13 SAME, 1 DIFF.
+- Production: applied 20261129005914, verificar 1/1 equal.

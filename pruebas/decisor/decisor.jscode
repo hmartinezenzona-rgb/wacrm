@@ -1329,8 +1329,8 @@ if (partes409.length > 0) {
     })
     .map((p) => String(p.servicio));
   if (sinMonto409.length > 0) {
-    notas.push('PARTES SIN MONTO: este envio va en varias partes y la base todavia no tiene el monto de: ' + sinMonto409.join(', ') + '. Sin ese monto el deposito no se puede repartir y se queda entero en una operacion. Registra el monto de cada parte (modificar_operacion con accion monto, o agregar_servicio con su monto) ANTES de pedir la captura. PROHIBIDO decir que quedo cubierto, que ya esta todo o que el deposito alcanza hasta que los montos esten registrados.');
-    toolsPendientes.push('modificar_operacion (accion monto) para: ' + sinMonto409.join(', '));
+    notas.push('REGISTRA EL ENVIO COMPLETO: este envio va en varias partes y la base todavia no tiene el monto de: ' + sinMonto409.join(', ') + '. Cuando tengas TODOS los datos que el cliente confirmo (monto de cada parte, tarjeta y celular de quien recibe por tarjeta, numero de Cuba de la recarga), llamala UNA VEZ con registrar_envio y el plan completo en JSON. No escribas parte por parte con otras herramientas. Si la tool responde ok=false, lee faltantes y pide exactamente eso. PROHIBIDO decir que quedo cubierto o completo hasta que registrar_envio devuelva ok=true.');
+    toolsPendientes.push('registrar_envio con el plan completo (servicios, montos, tarjeta/celular y numeros de recarga)');
   }
 }
 

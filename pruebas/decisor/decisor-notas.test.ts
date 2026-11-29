@@ -1477,10 +1477,10 @@ describe('partes declaradas sin monto (409)', () => {
         }),
       },
     });
-    const n = nota(s, 'PARTES SIN MONTO') as string;
+    const n = nota(s, 'REGISTRA EL ENVIO COMPLETO') as string;
     expect(n).toBeDefined();
     expect(n).toMatch(/clasica/);
-    expect(n).toMatch(/modificar_operacion/);
+    expect(n).toMatch(/registrar_envio/);
   });
 
   it('con todas las partes con monto no hay nota', () => {
@@ -1493,7 +1493,7 @@ describe('partes declaradas sin monto (409)', () => {
         }),
       },
     });
-    expect(nota(s, 'PARTES SIN MONTO')).toBeUndefined();
+    expect(nota(s, 'REGISTRA EL ENVIO COMPLETO')).toBeUndefined();
   });
 
 
@@ -1534,7 +1534,7 @@ describe('partes declaradas sin monto (409)', () => {
         }),
       },
     });
-    expect(nota(s, 'PARTES SIN MONTO')).toBeUndefined();
+    expect(nota(s, 'REGISTRA EL ENVIO COMPLETO')).toBeUndefined();
   });
 
   it('sin partes declaradas no hay nota', () => {
@@ -1546,6 +1546,6 @@ describe('partes declaradas sin monto (409)', () => {
         }),
       },
     });
-    expect(nota(s, 'PARTES SIN MONTO')).toBeUndefined();
+    expect(nota(s, 'REGISTRA EL ENVIO COMPLETO')).toBeUndefined();
   });
 });

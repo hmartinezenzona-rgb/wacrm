@@ -34,7 +34,7 @@ export const DECISOR_MD5_AL_FIJARLO = 'c2ed1d13c177dc368fbfd63150e706e7';
 // 2026-11-25: el revendedor sin comprobante se calla. Los revendedores ya no llevan la
 // etiqueta Admin; sin la rama de silencio, un mensaje suyo caia en el guion de cliente.
 // md5 de la copia del repo: d6cf190e1403583607fbeb395850a393.
-export const DECISOR_MD5_ESPERADO = '1d9072e307c4c9b18bf6ef3bb4a2f86d';
+export const DECISOR_MD5_ESPERADO = '820273f381dccd8527e56a394880b1c2';
 
 export const ORIGEN = join(
   dirname(fileURLToPath(import.meta.url)),

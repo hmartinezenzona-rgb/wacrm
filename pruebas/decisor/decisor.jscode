@@ -1293,8 +1293,19 @@ if (rp325) {
   // The tool's free-text parser speaks 'cup' / 'efectivo', never the internal rail names: sending
   // 'cuban_card 5000' makes cerebro_repartir_envio refuse the part (staging test 2026-10-26).
   const nom325 = (sv) => ({ cuban_card: 'cup', efectivo_usd: 'efectivo' }[String(sv)] || String(sv));
-  const lista325 = rp325.partes.map((p) => nom325(p.servicio) + ' ' + Number(p.monto_gyd)).join(', ');
-  notas.push('REPARTO PENDIENTE: el deposito verificado de *' + gyd325(rp325.deposito_gyd) + ' GYD* esta entero en una sola operacion y hay que repartirlo entre ' + rp325.partes.map((p) => nom325(p.servicio) + ' ' + gyd325(p.monto_gyd) + ' GYD').join(' + ') + ' (suma exacta). Las partes ya vienen calculadas: NO las cambies, NO las recalcules y NO le preguntes al cliente cuanto va a cada una.');
+  // (410) The parts come from each operation's AGREED amount, not from the conversation objective: the
+  // objective is ONE total and may be attached to the wrong operation (production 2026-11-29: the clasica
+  // quote of 22,400 was attached to the recarga holder and the note inverted the split).
+  const ops410 = ((R && Array.isArray(R.operaciones)) ? R.operaciones : [])
+    .filter((o) => o && !(['completed', 'cancelled'].includes(String(o.status))));
+  const partes410 = (ops410.length >= 2
+      && ops410.every((o) => Number(o.monto_acordado_gyd) > 0)
+      && Math.abs(ops410.reduce((a, o) => a + Number(o.monto_acordado_gyd), 0) - Number(rp325.deposito_gyd)) < 0.01)
+    ? ops410.map((o) => ({ servicio: String(o.servicio || ''), monto_gyd: Number(o.monto_acordado_gyd) }))
+    : null;
+  const partes325 = partes410 || rp325.partes;
+  const lista325 = partes325.map((p) => nom325(p.servicio) + ' ' + Number(p.monto_gyd)).join(', ');
+  notas.push('REPARTO PENDIENTE: el deposito verificado de *' + gyd325(rp325.deposito_gyd) + ' GYD* esta entero en una sola operacion y hay que repartirlo entre ' + partes325.map((p) => nom325(p.servicio) + ' ' + gyd325(p.monto_gyd) + ' GYD').join(' + ') + ' (suma exacta). Las partes ya vienen calculadas: NO las cambies, NO las recalcules y NO le preguntes al cliente cuanto va a cada una.');
   toolsPendientes.push('repartir_envio con "' + lista325 + '"');
   notas.push('PROHIBIDO decir que quedo completo, que ya esta todo listo o que la transferencia sale antes de que repartir_envio confirme el reparto. Confirma solo lo que devuelva la tool.');
 }

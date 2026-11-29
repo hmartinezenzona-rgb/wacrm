@@ -273,3 +273,26 @@ customer's (53456789) and the clasica recipient's phone (53821204), both written
   signal.
 - Staging: dry-run, apply, assertion and rollback OK; related 13 SAME, 1 DIFF.
 - Production: applied 20261129005914, verificar 1/1 equal.
+
+## M10b mixed retest: the split came out inverted (2026-11-29 01:16 UTC)
+
+Second mixed retest: the plan was recorded (agregar_servicio, clasica 22,400 via
+modificar_operacion) and 409 held on its path, but the split was called inverted
+(`recarga 22,400, clasica 6,200`) and the recarga ended with a second number.
+
+- Cause 1: the single conversation objective (22,400, the clasica quote) was attached
+  to the recarga holder by the deposit; the resolver's reparto_pendiente takes the
+  holder's part from that objective, so the 325 note handed the agent the swapped parts.
+- Cause 2: the deposit itself (`cerebro_registrar_deposito`) harvests recarga numbers
+  from the customer's recent text when the operation is a recarga; 409 only guards
+  `cerebro_guardar_beneficiario_auto`.
+- Fix A (Decisor, 410 note): the split parts come from each open operation's
+  `monto_acordado_gyd` when all are positive and sum to the deposit; the objective is
+  the fallback. Two new tests.
+- Fix B (migration 410): the deposit skips the text harvest when the conversation has
+  two or more open rails (same signal as 409), in both the movido and the creado branch.
+- Staging: 410 dry-run/apply/assertion/rollback OK; related 48 SAME, 1 DIFF. Decisor
+  published (md5 1d9072e3).
+- Observation: the loop guard paused the conversation again ("bucle") after ~10
+  messages in 12 minutes; the tests must be spaced.
+- Pending: production 410 + Decisor publish (owner go-ahead).

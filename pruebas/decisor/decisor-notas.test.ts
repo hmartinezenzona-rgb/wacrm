@@ -1496,6 +1496,34 @@ describe('partes declaradas sin monto (409)', () => {
     expect(nota(s, 'PARTES SIN MONTO')).toBeUndefined();
   });
 
+
+  it('el reparto usa los montos de cada operacion, no el objetivo de la conversacion (410)', () => {
+    const s = correrDecisor({
+      ctx: {
+        servicio_resuelto: resuelto({
+          servicio: 'recarga',
+          reparto_pendiente: {
+            deposito_gyd: 28600,
+            objetivo_gyd: 22400,
+            resto_gyd: 6200,
+            partes: [
+              { servicio: 'recarga', monto_gyd: 22400 },
+              { servicio: 'clasica', monto_gyd: 6200 },
+            ],
+          },
+          operaciones: [
+            op('recarga', { status: 'deposit_verification', dinero_gyd: 28600, monto_acordado_gyd: 6200, tiene_deposito: true }),
+            op('clasica', { monto_acordado_gyd: 22400, tarjeta: true }),
+          ],
+        }),
+      },
+    });
+    const n = nota(s, 'REPARTO PENDIENTE') as string;
+    expect(n).toBeDefined();
+    expect(n).toMatch(/recarga 6,200/);
+    expect(n).toMatch(/clasica 22,400/);
+  });
+
   it('una parte sin datos no pide monto (un servicio que se abandona)', () => {
     const s = correrDecisor({
       ctx: {

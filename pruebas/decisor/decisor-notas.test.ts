@@ -1441,3 +1441,83 @@ describe('deposito que cubre un reparto planificado y confirmacion repetida', ()
     expect(n).not.toMatch(/OBLIGATORIO/);
   });
 });
+
+describe('partes declaradas sin monto (409)', () => {
+  const resuelto = (extra: Record<string, unknown> = {}) => ({
+    version: 2,
+    en_curso: null as string | null,
+    servicio: null as string | null,
+    accion: 'ninguna',
+    permitido: true,
+    motivo: 'sin_cambio',
+    mensaje: null,
+    minimo_gyd: null,
+    faltante_gyd: null,
+    operaciones: [] as unknown[],
+    adicionales: [] as unknown[],
+    partes: [] as unknown[],
+    evidencia: { declarado: null, deposito: 0 },
+    ...extra,
+  });
+  const op = (servicio: string, extra = {}) => ({
+    id: 'op-' + servicio,
+    servicio,
+    rail: servicio,
+    status: 'collecting_information',
+    ...extra,
+  });
+
+  it('una parte sin monto ordena registrarlo antes de pedir la captura', () => {
+    const s = correrDecisor({
+      ctx: {
+        servicio_resuelto: resuelto({
+          servicio: 'recarga',
+          partes: [{ servicio: 'clasica' }],
+          operaciones: [op('recarga', { monto_acordado_gyd: 6200 }), op('clasica', { monto_acordado_gyd: null, tarjeta: true })],
+        }),
+      },
+    });
+    const n = nota(s, 'PARTES SIN MONTO') as string;
+    expect(n).toBeDefined();
+    expect(n).toMatch(/clasica/);
+    expect(n).toMatch(/modificar_operacion/);
+  });
+
+  it('con todas las partes con monto no hay nota', () => {
+    const s = correrDecisor({
+      ctx: {
+        servicio_resuelto: resuelto({
+          servicio: 'recarga',
+          partes: [{ servicio: 'clasica' }],
+          operaciones: [op('recarga', { monto_acordado_gyd: 6200 }), op('clasica', { monto_acordado_gyd: 22400, tarjeta: true })],
+        }),
+      },
+    });
+    expect(nota(s, 'PARTES SIN MONTO')).toBeUndefined();
+  });
+
+  it('una parte sin datos no pide monto (un servicio que se abandona)', () => {
+    const s = correrDecisor({
+      ctx: {
+        servicio_resuelto: resuelto({
+          servicio: 'clasica',
+          partes: [{ servicio: 'zelle' }],
+          operaciones: [op('clasica', { monto_acordado_gyd: 22400 }), op('zelle', { monto_acordado_gyd: null })],
+        }),
+      },
+    });
+    expect(nota(s, 'PARTES SIN MONTO')).toBeUndefined();
+  });
+
+  it('sin partes declaradas no hay nota', () => {
+    const s = correrDecisor({
+      ctx: {
+        servicio_resuelto: resuelto({
+          servicio: 'recarga',
+          operaciones: [op('recarga', { monto_acordado_gyd: 6200 })],
+        }),
+      },
+    });
+    expect(nota(s, 'PARTES SIN MONTO')).toBeUndefined();
+  });
+});

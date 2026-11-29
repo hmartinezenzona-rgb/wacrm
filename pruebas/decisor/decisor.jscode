@@ -1299,6 +1299,30 @@ if (rp325) {
   notas.push('PROHIBIDO decir que quedo completo, que ya esta todo listo o que la transferencia sale antes de que repartir_envio confirme el reparto. Confirma solo lo que devuelva la tool.');
 }
 
+// (409) PARTES SIN MONTO: el envio va en varias partes pero la base no tiene el monto de alguna. Sin ese monto
+// el deposito no se puede repartir y acaba entero en una operacion (produccion 2026-11-29: el agente cotizo
+// 22,400 + 6,200 y confirmo "queda cubierto todo", pero los 22,400 nunca llegaron a la base).
+const partes409 = (R && Array.isArray(R.partes)) ? R.partes.filter((p) => p && p.servicio) : [];
+if (partes409.length > 0) {
+  const abiertas409 = ((R && Array.isArray(R.operaciones)) ? R.operaciones : [])
+    .filter((o) => o && !(['completed', 'cancelled'].includes(String(o.status))));
+  const sinMonto409 = partes409
+    .filter((p) => {
+      const sv = String(p.servicio);
+      const o = abiertas409.find((x) => String(x.servicio || '') === sv);
+      // A declared part only needs its amount when it is a real part of the send: it already has its
+      // recipient data. An old service being abandoned has no data and no amount to register.
+      if (!o) return false;
+      const conDatos = !!(o.tarjeta || o.zelle || o.efectivo || o.celular);
+      return conDatos && !(Number(o.monto_acordado_gyd) > 0) && !(Number(o.dinero_gyd) > 0) && !o.tiene_deposito;
+    })
+    .map((p) => String(p.servicio));
+  if (sinMonto409.length > 0) {
+    notas.push('PARTES SIN MONTO: este envio va en varias partes y la base todavia no tiene el monto de: ' + sinMonto409.join(', ') + '. Sin ese monto el deposito no se puede repartir y se queda entero en una operacion. Registra el monto de cada parte (modificar_operacion con accion monto, o agregar_servicio con su monto) ANTES de pedir la captura. PROHIBIDO decir que quedo cubierto, que ya esta todo o que el deposito alcanza hasta que los montos esten registrados.');
+    toolsPendientes.push('modificar_operacion (accion monto) para: ' + sinMonto409.join(', '));
+  }
+}
+
 // (326) GUARDA GENERAL: el envio tiene deposito verificado y otra operacion abierta, sin grupo, sin dinero y sin
 // objetivo propio. No siempre se puede calcular el reparto (tres partes, Mexico por CLABE, objetivo en otra
 // operacion), pero en ninguno de esos casos se puede decir que quedo completo.

@@ -231,3 +231,24 @@ untouched.
   operation's rail and could refuse a first Zelle deposit (writer-gates case i).
 - Pending: restore receipt 10406951819248 to operation 613fb09b (case 79ee1d95) and
   wipe conversation eddde816, on the owner's word.
+
+## M9 mixed send: the plan must be written (2026-11-29)
+
+Production replay 2026-11-29 00:00 UTC (test number, mixed send) failed: the agent
+quoted 86 USD + 600 CUP and told the customer "queda cubierto todo", but no tool
+call carried 22,400: the clasica operation stayed at 0, the whole 28,600 landed on
+the recarga, the cross saw saldo < 0 and marked it `incident`, the loop guard paused
+the chat and the bot never got the turn that would have called repartir_envio.
+
+- 408 (`cerebro_cruzar_depositos`): an over-deposit on a conversation whose
+  persisted state has parts stays in `deposit_verification` instead of incident.
+  Applied on staging: dry-run, apply, assertion and rollback OK; related 48 SAME,
+  1 DIFF (the new guard).
+- Decisor (409 note `PARTES SIN MONTO`): when the state declares parts and one of
+  them is a real part (it has recipient data) without an amount, the model is told
+  to register the amount with `modificar_operacion`/`agregar_servicio` BEFORE asking
+  for the receipt, and forbidden from saying the deposit covers everything. An abandoned
+  service (no data) does not trigger it. Published to staging (md5 3c227cd5).
+  Tests: 275 pass, including two new cases (fires / does not fire).
+- Pending for production: migration 408 and the Decisor publish, each with the
+  owner's go-ahead.

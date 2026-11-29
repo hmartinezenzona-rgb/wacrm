@@ -299,3 +299,13 @@ modificar_operacion) and 409 held on its path, but the split was called inverted
   (20261129013433, verificar 1/1 equal) and the Decisor published (md5
   1d9072e3, versionId == activeVersionId, 128 nodes). Test conversation
   d4e2c81f wiped; receipt 10406951819248 free again for the retest.
+
+## Bucle guard fix (2026-11-29)
+
+The test chats kept pausing (`ai_handoff_reason='bucle'`). The node `Control de
+abuso` counted BOT messages with a question mark containing the word "clasica"
+(or "app"+"agente") in the last hour and handed off at 4. Any clasica send repeats
+the word in confirmations, so a normal customer could be paused. Fix: the clasica
+branch now requires "tropical" in the same message, like the app+agente branch.
+Applied to staging (920b34da) and production (6122e8a9); versionId ==
+activeVersionId in both, Decisor unchanged.

@@ -295,4 +295,7 @@ modificar_operacion) and 409 held on its path, but the split was called inverted
   published (md5 1d9072e3).
 - Observation: the loop guard paused the conversation again ("bucle") after ~10
   messages in 12 minutes; the tests must be spaced.
-- Pending: production 410 + Decisor publish (owner go-ahead).
+- Production (2026-11-29 01:34 UTC, owner go-ahead): 410 applied
+  (20261129013433, verificar 1/1 equal) and the Decisor published (md5
+  1d9072e3, versionId == activeVersionId, 128 nodes). Test conversation
+  d4e2c81f wiped; receipt 10406951819248 free again for the retest.

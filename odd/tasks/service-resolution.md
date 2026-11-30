@@ -542,4 +542,6 @@ that branch rebuilds the parts with only the service; the post-turn producer
 - Assertion `registrar-envio-unico.sql` case E2: after
   `cerebro_verificar_coherencia_servicio`, the state still carries 15,600.
 - Staging: dry-run, apply, assertion, rollback OK; related 3 SAME.
-- Production: pending the owner's go-ahead.
+- Production (owner go-ahead, 2026-11-30): applied version `20261130053648`,
+  `verificar` 1/1 EQUAL. Test conversation 8afdffb9 closed and cleaned for the
+  final retest.

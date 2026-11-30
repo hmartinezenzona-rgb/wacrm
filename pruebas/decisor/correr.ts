@@ -36,8 +36,9 @@ export const DECISOR_MD5_AL_FIJARLO = 'c2ed1d13c177dc368fbfd63150e706e7';
 // md5 de la copia del repo: d6cf190e1403583607fbeb395850a393.
 // 2026-11-30: la mezcla Zelle + tarjeta la registra el bot con registrar_envio; la nota
 // anterior mandaba a derivar_humano la combinacion que la tool (412) existe para escribir.
-// md5 de la copia del repo: 706bdd01e65d342c0e312455df3586d7.
-export const DECISOR_MD5_ESPERADO = '706bdd01e65d342c0e312455df3586d7';
+// La nota va antes de la cadena de beneficiario: con tarjeta de 16 digitos la cadena tomaba
+// su rama y la nota no llegaba a ponerse. md5 de la copia del repo: 730738660e3b9fc22961b006ecb6a983.
+export const DECISOR_MD5_ESPERADO = '730738660e3b9fc22961b006ecb6a983';
 
 export const ORIGEN = join(
   dirname(fileURLToPath(import.meta.url)),

@@ -758,6 +758,17 @@ if (aus && aus.motivo && aus.hasta_texto && abierto) {
     notas.push('AUSENCIA YA AVISADA HOY: NO repitas que los encargados no estan disponibles, ni el motivo, ni la hora de regreso. Si el cliente pregunta si hay posibilidad hoy, di en UNA frase "Hoy no se lo puedo prometer" o "no depende de mi", sin repetir el motivo. Si el deposito ya esta verificado, dilo; no prometas una hora exacta. Si no pregunta, atiende normal y no menciones la ausencia.');
   }
 }
+// (2026-11-30) MEZCLA ZELLE + TARJETA: la registra el bot con registrar_envio. Esta nota va
+// ANTES de la cadena de beneficiario a proposito: dentro del bloque ZELLE solo se alcanzaba
+// cuando la cadena NO tomaba la rama tarjeta+celular, y con una tarjeta de 16 digitos esa rama
+// SI se toma (produccion 2026-11-30, conversacion 2540b84e: el agente uso las tools sueltas).
+if (s.datos_zelle && !zelleVarios && (tarjetaCtx || celularCtx)) {
+  const cuentaMezcla = [s.zelle_nombre ? 'nombre ' + s.zelle_nombre : null,
+                        s.zelle_celular ? 'celular de EEUU ' + s.zelle_celular : null,
+                        s.zelle_correo ? 'correo ' + s.zelle_correo : null].filter(Boolean).join(' y ');
+  notas.push('MEZCLA DE VIAS EN EL MISMO ENVIO: llegaron datos de Zelle (' + cuentaMezcla + ') y TAMBIEN datos cubanos (tarjeta o celular). ESTO LO REGISTRAS TU, no lo pases a una persona: llama registrar_envio UNA sola vez con el plan completo — una parte por Zelle con su monto en GYD y la parte cubana (la que el cliente pidio: clasica, tropical o cup) con la tarjeta y el celular que dio y su monto en GYD — antes de pedir el comprobante. Si la tool responde ok=false, lee faltantes y pide exactamente eso; si responde ok=true, confirma las dos vias con sus montos. PROHIBIDO llamar derivar_humano por esta mezcla.');
+  toolsPendientes.push('registrar_envio con el plan completo (parte Zelle y parte cubana con tarjeta, celular y montos)');
+}
 if (s.multi_beneficiario) {
   const nt = (s.tarjetas || []).length;
   notas.push('ENVIO A VARIOS BENEFICIARIOS: el cliente dio ' + nt + ' tarjetas (' + (s.tarjetas || []).join(', ') + ')' + ((s.celulares || []).length ? ' y estos celulares (' + s.celulares.join(', ') + ')' : ' y ningun celular todavia') + '. NO se registro nada automaticamente. ESTO LO ATIENDES TU: NO llames derivar_humano. Faltan dos cosas y las pides con naturalidad, UNA pregunta por mensaje: el celular que corresponde a cada tarjeta, y CUANTOS CUP recibe cada persona. Llama registrar_reparto_multiple YA con lo que tengas (cadena vacia en lo que falte) y otra vez con cada dato nuevo; pide lo que la herramienta diga que FALTA. Si el cliente quiere repartir entre MAS DE 3 personas, ahi si llama derivar_humano.');
@@ -819,11 +830,8 @@ if (s.datos_zelle && !zelleVarios) {
   // 'PROHIBIDO pedirle tarjeta ni celular cubano', mas la tool de registro.
   // Ahora la misma mezcla se comporta igual venga del lote o de antes.
   if (tarjetaCtx || celularCtx) {
-    // 2026-11-30 (owner): la mezcla Zelle + tarjeta la registra el bot. registrar_envio (412)
-    // escribe las dos partes en una sola llamada; la nota anterior mandaba a derivar_humano
-    // justo la combinacion que la tool existe para escribir.
-    notas.push('MEZCLA DE VIAS EN EL MISMO ENVIO: llegaron datos de Zelle (' + cuenta + ') y TAMBIEN datos cubanos (tarjeta o celular). ESTO LO REGISTRAS TU, no lo pases a una persona: llama registrar_envio UNA sola vez con el plan completo — una parte por Zelle con su monto en GYD y la parte cubana (la que el cliente pidio: clasica, tropical o cup) con la tarjeta y el celular que dio y su monto en GYD — antes de pedir el comprobante. Si la tool responde ok=false, lee faltantes y pide exactamente eso; si responde ok=true, confirma las dos vias con sus montos. PROHIBIDO llamar derivar_humano por esta mezcla.');
-    toolsPendientes.push('registrar_envio con el plan completo (parte Zelle y parte cubana con tarjeta, celular y montos)');
+    // La nota de la mezcla ya se puso arriba (antes de la cadena de beneficiario), para que
+    // llegue tambien cuando la cadena toma la rama tarjeta+celular. Aqui no se repite.
   } else {
     // Desde la 077 el beneficiario de Zelle lo registra un NODO, igual que el
     // cubano, y ese nodo corre ANTES que esto. Si ya esta registrado, ordenar la

@@ -1333,6 +1333,17 @@ describe('Zelle + tarjeta: la mezcla la registra el bot (2026-11-30)', () => {
     expect(n).toMatch(/Zelle/);
   });
 
+  it('con tarjeta y celular juntos tambien ordena registrar_envio', () => {
+    // Production shape 2026-11-30 (conversation 2540b84e): a 16-digit card plus the
+    // phone took the beneficiary branch, and the note used to be skipped there.
+    const s = correrDecisor({
+      snapshot: { ...base, tarjeta: '4111111111111111', celular: '53821203' },
+    });
+    const n = nota(s, 'MEZCLA DE VIAS') as string;
+    expect(n).toBeDefined();
+    expect(n).toMatch(/registrar_envio/);
+  });
+
   it('sin datos cubanos no hay nota de mezcla', () => {
     const s = correrDecisor({ snapshot: { ...base } });
     expect(nota(s, 'MEZCLA DE VIAS')).toBeUndefined();

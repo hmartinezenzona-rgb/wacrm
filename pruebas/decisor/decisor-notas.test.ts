@@ -1330,6 +1330,8 @@ describe('Zelle + tarjeta: la mezcla la registra el bot (2026-11-30)', () => {
     expect(n).toBeDefined();
     expect(n).toMatch(/registrar_envio/);
     expect(n).toMatch(/ni repartir_envio para esto/);
+    expect(n).toMatch(/NUNCA nombre/);
+    expect(n).toMatch(/si el cliente no lo da se registra igual/);
     expect(n).toMatch(/PROHIBIDO llamar derivar_humano/);
     expect(n).toMatch(/Zelle/);
   });

@@ -114,6 +114,21 @@ BEGIN
   PERFORM pg_temp.r_chk(NOT coalesce((v_res ->> 'ok')::boolean, true), 'D refused');
   PERFORM pg_temp.r_chk((v_res ->> 'faltantes')::text LIKE '%monto%', 'D names the missing amount');
 
+  -- F: a name the model sends on the clasica part is never stored (421)
+  SELECT acc, usr, contact, conv INTO c_acc, c_usr, c_ct, c_conv FROM pg_temp.r_conv(5);
+  PERFORM cerebro_registrar_via_cotizada(c_conv, 'calcular_usd', 'zelle', 'exec419f', 13000);
+  PERFORM cerebro_registrar_via_cotizada(c_conv, 'calcular_usd', 'clasica', 'exec419f', 15600);
+  v_res := cerebro_registrar_envio(c_conv, jsonb_build_object('partes', jsonb_build_array(
+      jsonb_build_object('servicio','zelle','monto_gyd',13000,'nombre','PRUEBA ZELLE','zelle_cuenta','prueba419f@example.com'),
+      jsonb_build_object('servicio','clasica','monto_gyd',15600,'nombre','PRUEBA NOMBRE','tarjeta','4111111111111111','celular','53820005'))),
+    'agent:test419', 'exec419f');
+  PERFORM pg_temp.r_chk(coalesce((v_res ->> 'ok')::boolean, false), 'F ok');
+  PERFORM pg_temp.r_chk(coalesce((SELECT b.name FROM remittance_beneficiaries b
+                                    JOIN remittance_operations o ON o.id = b.operation_id
+                                   WHERE o.conversation_id = c_conv AND b.beneficiary_type = 'clasica'
+                                     AND b.status = 'vigente' LIMIT 1), '') = '',
+                        'F no name on the clasica part');
+
   IF coalesce(nullif(current_setting('t419.fail', true), ''), '0')::int > 0 THEN
     RAISE EXCEPTION '% case(s) FAILED (rolled back on purpose)', current_setting('t419.fail');
   END IF;

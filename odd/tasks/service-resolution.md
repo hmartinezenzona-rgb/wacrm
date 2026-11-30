@@ -505,3 +505,23 @@ amount (`clasica: 5200`) while the operations and the split said 15,600.
   `verificar` 3/3 EQUAL to staging. The single-writer test conversation
   0016fe64 was closed and cleaned (receipt free, case/hash removed, number
   history wiped) for the state retest.
+
+## M17 clasica / tropical take card and phone, never a name (421) - 2026-11-30
+
+Owner, after the state retest: the bot wrote and read back a name on the
+clasica part ("Nombre: Seli Peres"). The clasica (and tropical) service has only
+the card and the phone; the name and the email belong to the Zelle part. The
+phone is always asked, but it is not required to register the send.
+
+- Migration 421: `cerebro_registrar_envio` drops the name for the clasica /
+  tropical part before the recipient writer runs, so a name the model sends is
+  never stored nor confirmed. The confusion came from the single writer taking
+  the customer's Zelle name into both parts.
+- Decisor MEZCLA note: the card part goes with card and phone only (NUNCA
+  nombre); the phone is always asked but if the customer does not give it the
+  send is registered anyway. 280 tests green, md5 `c49e5d82`.
+- Assertion `registrar-envio-unico.sql` case F: a name on the clasica part is
+  not stored.
+- Staging: dry-run, apply, assertion, rollback OK; related 3 SAME. Decisor
+  published (md5 `c49e5d82`).
+- Production: pending the owner's go-ahead.

@@ -351,4 +351,6 @@ cancelled by hand on 11-30.
   reused; F empty reused. RED before applying (A and F), green after.
 - Staging cycle: dry-run, apply, assertion, rollback OK (md5 restored);
   related assertions 49 SAME, 0 DIFF.
-- Production: pending the owner's go-ahead. 414 is not used; next free is 417.
+- Production: applied 2026-11-30 (version `20261130020652`), `verificar` 1/1
+  EQUAL to staging (md5 `ea54c4ce`). `previa` was SEGURO (one EQUAL function,
+  no DIFFERENT/MISSING/EXTRA). 414 is not used; 417 is used.

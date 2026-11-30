@@ -524,4 +524,6 @@ phone is always asked, but it is not required to register the send.
   not stored.
 - Staging: dry-run, apply, assertion, rollback OK; related 3 SAME. Decisor
   published (md5 `c49e5d82`).
-- Production: pending the owner's go-ahead.
+- Production (owner go-ahead, 2026-11-30): 421 applied (version
+  `20261130052242`, `verificar` 1/1 EQUAL); Decisor published (md5 `c49e5d82`,
+  versionId c8373b5d == activeVersionId, 128 nodes).

@@ -116,4 +116,22 @@ None known for the tool path. The panel and the calculator still treat a cash or
 Mexico operation with several recipients as one, which is a display concern, not a
 writing gap.
 
+## Production test 2026-11-30 19:08 (conversation 69623546, operation a15ac590)
+
+The owner tested 110 USD split 50 + 60. The agent sent the right plan (13,000 and
+15,600 GYD) and the tool wrote **110 USD to each person**: the quote law read the
+service quote (28,600 GYD, from `calcular_usd` logged as `[28600, "zelle"]`) and
+replaced **every** part with it. The operation declared 57,200 GYD, so the 28,600
+receipt went to `incident` instead of matching.
+
+Migration 425 (`425_cotizacion_por_servicio.sql`):
+
+- one part of a service still takes the quote (the model cannot invent it);
+- several parts keep their own amounts and must add up to the quote; a sum that does
+  not match is refused with `faltantes` instead of writing the whole amount to all.
+
+RED seen against 424: sum 220, operation 57,200, case N accepted. GREEN on staging:
+`dry-run OK`, `apply OK`, `assertion OK`, `rollback OK`; `relacionadas` 46/46 SAME.
+
+
 

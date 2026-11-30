@@ -53,3 +53,13 @@ export const statusTextClass: Record<StatusTone, string> = {
   danger: "text-status-danger",
   ready: "text-status-ready",
 };
+
+/** Solid fill of a tone alone, for the small dot that sits next to a status label. */
+export const statusDotClass: Record<StatusTone, string> = {
+  neutral: "bg-muted-foreground",
+  info: "bg-status-info",
+  attention: "bg-status-attention",
+  success: "bg-status-success",
+  danger: "bg-status-danger",
+  ready: "bg-status-ready",
+};

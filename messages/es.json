@@ -140,7 +140,11 @@
       "noMessagesYet": "Aún no hay mensajes",
       "unknown": "Desconocido",
       "showAll": "Ver todas las conversaciones",
-      "showRecentOnly": "Ver solo las recientes"
+      "showRecentOnly": "Ver solo las recientes",
+      "estadoFilter": "Estado",
+      "allStatuses": "Todos",
+      "noOperation": "Sin operación",
+      "groupByStatus": "Agrupar por estado"
     },
     "messageThread": {
       "backToConversations": "Volver a las conversaciones",

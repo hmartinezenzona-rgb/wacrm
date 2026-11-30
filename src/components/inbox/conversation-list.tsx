@@ -12,8 +12,16 @@ import { prefetchConversationOperations } from "@/lib/remittance-operations/pane
 import type { EffectiveStatus } from "@/lib/remittance-operations/effective-status";
 import { fetchBoard } from "@/lib/tablero/fetch";
 import type { BoardOperation } from "@/lib/tablero/board";
-import { openOperationStatusByConversation } from "@/lib/inbox/open-operation-status";
-import { statusPillClass, statusTone } from "@/lib/status-tone";
+import {
+  openOperationStatusByConversation,
+  URGENCY,
+} from "@/lib/inbox/open-operation-status";
+import {
+  filterByEstado,
+  groupByStatus,
+  type EstadoFiltro,
+} from "@/lib/inbox/conversation-status-groups";
+import { statusDotClass, statusPillClass, statusTone } from "@/lib/status-tone";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
 import { Search, ChevronDown, X, Pin } from "lucide-react";
@@ -153,6 +161,7 @@ export function ConversationList({
   onMarkAllRead,
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
+  const tStatus = useTranslations("Inbox.operationsPanel.status");
   // La bandeja enseña la actividad reciente; el historial completo queda a un
   // toque ("Ver todas"). Nunca se esconden fijadas, no leídas ni conversaciones
   // con una operación abierta: esas entran aunque no hayan escrito en semanas.
@@ -170,6 +179,10 @@ export function ConversationList({
   const [filter, setFilter] = useState<InboxFilter>("all");
   // Quién lleva el hilo. Se resuelve del estado ya cargado: sin consultas.
   const [filtroPropiedad, setFiltroPropiedad] = useState<FiltroPropiedad>("todos");
+  // Estado de la operación abierta más relevante, como dimensión de filtro.
+  const [filtroEstado, setFiltroEstado] = useState<EstadoFiltro>("all");
+  // Agrupado visual de la lista por estado (encabezados de sección).
+  const [agruparPorEstado, setAgruparPorEstado] = useState(false);
   /**
    * userId -> nombre, para el tooltip del icono humano. UNA consulta para todo
    * el equipo, no una por conversación. `assigned_agent_id` no tiene clave
@@ -545,6 +558,9 @@ export function ConversationList({
       );
     }
 
+    // Estado de la operación abierta (chips ya cargados vía el tablero).
+    result = filterByEstado(result, operationStatuses, filtroEstado);
+
     // Contact-based filters (tags via OR logic, exact company match).
     if (selectedTagIds.length > 0 || selectedCompany !== null) {
       result = result.filter((c) =>
@@ -566,7 +582,17 @@ export function ConversationList({
     }
 
     return result.slice().sort(ordenarConversaciones);
-  }, [conversations, filter, filtroPropiedad, search, selectedTagIds, selectedCompany]);
+  }, [conversations, filter, filtroPropiedad, filtroEstado, operationStatuses, search, selectedTagIds, selectedCompany]);
+
+  /**
+   * Lista ya filtrada y ordenada, dividida por estado para el modo
+   * «agrupar por estado». Los grupos van más-urgente-primero y «Sin
+   * operación» al final; el orden dentro de cada grupo es el de `filtered`.
+   */
+  const grupos = useMemo(
+    () => (agruparPorEstado ? groupByStatus(filtered, operationStatuses) : null),
+    [agruparPorEstado, filtered, operationStatuses],
+  );
 
   /**
    * La selección que de verdad cuenta: lo guardado menos lo que ya no está
@@ -658,6 +684,26 @@ export function ConversationList({
 
   const activeFilter = FILTER_OPTIONS.find((o) => o.value === filter);
 
+  /** Una fila ya listada, compartida entre el modo plano y el agrupado. */
+  const renderItem = (conv: Conversation) => (
+    <ConversationItem
+      key={conv.id}
+      conversation={conv}
+      isActive={conv.id === activeConversationId}
+      onSelect={handleSelect}
+      onPin={handlePin}
+      onUnpin={handleUnpin}
+      onDelete={handleDelete}
+      nombresPorAgente={nombresPorAgente}
+      operationStatus={operationStatuses.get(conv.id) ?? null}
+      t={t}
+      isSelected={selectedVisibleIds.has(conv.id)}
+      modoSeleccion={modoSeleccion}
+      onToggleSelect={toggleSelect}
+      onLongPress={handleLongPress}
+    />
+  );
+
   return (
     // w-full on mobile so the list occupies the whole viewport when it's
     // the single pane showing; fixed 320px on desktop where it shares the
@@ -723,6 +769,99 @@ export function ConversationList({
               </button>
             ))}
           </div>
+
+          {/* Estado de la operación abierta: filtra el listado por ese grupo. */}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className={cn(
+                "inline-flex items-center justify-center h-7 gap-1 px-2 text-xs rounded-md hover:bg-muted",
+                filtroEstado !== "all"
+                  ? "text-primary"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <span className="max-w-32 truncate">
+                {filtroEstado === "all"
+                  ? t("estadoFilter")
+                  : filtroEstado === "none"
+                    ? t("noOperation")
+                    : tStatus(filtroEstado)}
+              </span>
+              <ChevronDown className="h-3 w-3 shrink-0" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              className="max-h-64 w-56 border-border bg-popover"
+            >
+              <DropdownMenuItem
+                onClick={() => setFiltroEstado("all")}
+                className={cn(
+                  "text-sm",
+                  filtroEstado === "all"
+                    ? "text-primary"
+                    : "text-popover-foreground"
+                )}
+              >
+                {t("allStatuses")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => setFiltroEstado("none")}
+                className={cn(
+                  "text-sm",
+                  filtroEstado === "none"
+                    ? "text-primary"
+                    : "text-popover-foreground"
+                )}
+              >
+                <span className="flex items-center gap-2">
+                  <span
+                    className={cn(
+                      "h-2 w-2 shrink-0 rounded-full",
+                      statusDotClass.neutral,
+                    )}
+                  />
+                  <span className="truncate">{t("noOperation")}</span>
+                </span>
+              </DropdownMenuItem>
+              {URGENCY.map((estado) => (
+                <DropdownMenuItem
+                  key={estado}
+                  onClick={() => setFiltroEstado(estado)}
+                  className={cn(
+                    "text-sm",
+                    filtroEstado === estado
+                      ? "text-primary"
+                      : "text-popover-foreground"
+                  )}
+                >
+                  <span className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        "h-2 w-2 shrink-0 rounded-full",
+                        statusDotClass[statusTone(estado)],
+                      )}
+                    />
+                    <span className="truncate">{tStatus(estado)}</span>
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* Agrupado visible por estado, con encabezados de sección. */}
+          <button
+            type="button"
+            onClick={() => setAgruparPorEstado((prev) => !prev)}
+            aria-pressed={agruparPorEstado}
+            className={cn(
+              "rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+              agruparPorEstado
+                ? "border-primary/40 bg-primary/15 text-primary"
+                : "border-border text-muted-foreground hover:bg-muted",
+            )}
+          >
+            {t("groupByStatus")}
+          </button>
 
           {tags.length > 0 && (
             <DropdownMenu>
@@ -901,24 +1040,32 @@ export function ConversationList({
           </div>
         ) : (
           <div className="flex flex-col">
-            {filtered.map((conv) => (
-              <ConversationItem
-                key={conv.id}
-                conversation={conv}
-                isActive={conv.id === activeConversationId}
-                onSelect={handleSelect}
-                onPin={handlePin}
-                onUnpin={handleUnpin}
-                onDelete={handleDelete}
-                nombresPorAgente={nombresPorAgente}
-                operationStatus={operationStatuses.get(conv.id) ?? null}
-                t={t}
-                isSelected={selectedVisibleIds.has(conv.id)}
-                modoSeleccion={modoSeleccion}
-                onToggleSelect={toggleSelect}
-                onLongPress={handleLongPress}
-              />
-            ))}
+            {grupos
+              ? grupos.map((grupo) => (
+                  <div
+                    key={grupo.status ?? "__sin_operacion__"}
+                    className="flex flex-col"
+                  >
+                    <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5">
+                      <span
+                        className={cn(
+                          "h-2 w-2 shrink-0 rounded-full",
+                          statusDotClass[statusTone(grupo.status)],
+                        )}
+                      />
+                      <span className="text-xs font-semibold text-muted-foreground">
+                        {grupo.status === null
+                          ? t("noOperation")
+                          : tStatus(grupo.status)}
+                      </span>
+                      <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                        {grupo.items.length}
+                      </span>
+                    </div>
+                    {grupo.items.map(renderItem)}
+                  </div>
+                ))
+              : filtered.map(renderItem)}
             <button
               type="button"
               onClick={() => setShowAll((prev) => !prev)}

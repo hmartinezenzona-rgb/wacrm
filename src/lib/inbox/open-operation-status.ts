@@ -31,7 +31,7 @@ const OPEN_STATUSES: ReadonlySet<string> = new Set<RemittanceOperationStatus>([
  * whose effective status needs the team soonest wins (index 0 = most urgent);
  * ties go to the most recently created operation.
  */
-const URGENCY: ReadonlyArray<EffectiveStatus> = [
+export const URGENCY: ReadonlyArray<EffectiveStatus> = [
   "incident",
   "ready_to_transfer",
   "deposit_verification",

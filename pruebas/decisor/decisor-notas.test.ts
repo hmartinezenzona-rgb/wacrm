@@ -220,13 +220,13 @@ describe('un deposito de mas por un segundo servicio no se trata como error del 
     expect(n).not.toMatch(/repartir_envio/);
   });
 
-  it('si ya hablo de una recarga, manda confirmar el reparto y llamar repartir_envio', () => {
+  it('si ya hablo de una recarga, manda confirmar el reparto y llamar registrar_envio', () => {
     const n = nota(
       conComprobante({}, 'quiero enviar 70 usd y ademas una recarga de 6200'),
       PREFIJO
     );
     expect(n).toBeDefined();
-    expect(n).toMatch(/repartir_envio/);
+    expect(n).toMatch(/registrar_envio/);
     expect(n).toMatch(/recarga/i);
     expect(n).toMatch(/18,200/);
     expect(n).toMatch(/24,400/);
@@ -250,13 +250,13 @@ describe('un deposito de mas por un segundo servicio no se trata como error del 
       ['', 'y 6200 de saldo movil', 'saldo'],
     ]) {
       const n = nota(conComprobante({}, previos, texto), PREFIJO);
-      expect(n, servicio).toMatch(/repartir_envio/);
+      expect(n, servicio).toMatch(/registrar_envio/);
     }
   });
 
   it('usa el indicador de la base cuando la conversacion ya tiene una recarga abierta', () => {
     const n = nota(conComprobante({ recarga_en_curso: true }), PREFIJO);
-    expect(n).toMatch(/repartir_envio/);
+    expect(n).toMatch(/registrar_envio/);
   });
 
   it('si el servicio de la propia operacion es la recarga, no cuenta como segundo servicio', () => {
@@ -312,7 +312,7 @@ describe('un envio mixto (un deposito repartido entre servicios) se lo dice al m
     expect(n).toMatch(/UN SOLO deposito/i);
   });
 
-  it('manda tratar cada servicio por separado y repartir solo si el cliente cambia el reparto', () => {
+  it('manda tratar cada servicio por separado y no cambiar el reparto por su cuenta', () => {
     const n = nota(
       correrDecisor({
         ctx: { envio_mixto: envioMixto },
@@ -324,8 +324,8 @@ describe('un envio mixto (un deposito repartido entre servicios) se lo dice al m
     expect(n).toMatch(/NO le digas que mando de mas/i);
     expect(n).toMatch(/tarjeta/i);
     expect(n).toMatch(/numero de Cuba|celular/i);
-    expect(n).toMatch(/repartir_envio/);
-    expect(n).toMatch(/solo si el cliente cambia/i);
+    expect(n).not.toMatch(/repartir_envio/);
+    expect(n).toMatch(/no lo cambies tu/i);
   });
 
   it('sin grupo no hay nota de envio mixto', () => {
@@ -361,7 +361,7 @@ describe('un envio mixto (un deposito repartido entre servicios) se lo dice al m
     expect(n).toBeDefined();
     expect(n).not.toMatch(/mando mas de lo que habiais hablado/);
     expect(n).toMatch(/NO le digas que mando de mas/i);
-    expect(n).toMatch(/repartir_envio/);
+    expect(n).toMatch(/registrar_envio/);
   });
 });
 
@@ -1096,7 +1096,7 @@ describe('325: reparto pendiente (un deposito verificado que cubre dos servicios
     expect(n).toContain('cup 5,000 GYD');
     expect(n).toMatch(/NO las cambies/);
     const t = nota(s, 'TOOL OBLIGATORIA EN ESTE TURNO: ') as string;
-    expect(t).toContain('repartir_envio con "zelle 26000, cup 5000"');
+    expect(t).toContain('registrar_envio con las partes [zelle 26000, cup 5000]');
   });
 
   it('sin reparto_pendiente no hay nota ni tool', () => {
@@ -1328,8 +1328,8 @@ describe('Zelle + tarjeta: la mezcla la registra el bot (2026-11-30)', () => {
     });
     const n = nota(s, 'MEZCLA DE VIAS') as string;
     expect(n).toBeDefined();
-    expect(n).toMatch(/agregar_servicio/);
-    expect(n).toMatch(/repartir_envio/);
+    expect(n).toMatch(/registrar_envio/);
+    expect(n).toMatch(/ni repartir_envio para esto/);
     expect(n).toMatch(/PROHIBIDO llamar derivar_humano/);
     expect(n).toMatch(/Zelle/);
   });
@@ -1342,7 +1342,7 @@ describe('Zelle + tarjeta: la mezcla la registra el bot (2026-11-30)', () => {
     });
     const n = nota(s, 'MEZCLA DE VIAS') as string;
     expect(n).toBeDefined();
-    expect(n).toMatch(/repartir_envio/);
+    expect(n).toMatch(/registrar_envio/);
   });
 
   it('con varias tarjetas y Zelle manda la mezcla, no varios beneficiarios', () => {
@@ -1359,7 +1359,7 @@ describe('Zelle + tarjeta: la mezcla la registra el bot (2026-11-30)', () => {
     expect(nota(s, 'ENVIO A VARIOS BENEFICIARIOS')).toBeUndefined();
     const n = nota(s, 'MEZCLA DE VIAS') as string;
     expect(n).toBeDefined();
-    expect(n).toMatch(/repartir_envio/);
+    expect(n).toMatch(/registrar_envio/);
   });
 
   it('sin datos cubanos no hay nota de mezcla', () => {
@@ -1479,7 +1479,7 @@ describe('deposito que cubre un reparto planificado y confirmacion repetida', ()
     expect(n).toMatch(/NO es un deposito de mas/);
     expect(n).not.toMatch(/El envio esta en Incidencia/);
     expect(n).toMatch(/NO le digas que mando mas/);
-    expect(n).toMatch(/repartir_envio/);
+    expect(n).toMatch(/registrar_envio/);
   });
 
   it('si el beneficiario ya se confirmo antes, no repite tarjeta ni celular', () => {

@@ -767,8 +767,8 @@ if (mezclaZelle) {
   const cuentaMezcla = [s.zelle_nombre ? 'nombre ' + s.zelle_nombre : null,
                         s.zelle_celular ? 'celular de EEUU ' + s.zelle_celular : null,
                         s.zelle_correo ? 'correo ' + s.zelle_correo : null].filter(Boolean).join(' y ');
-  notas.push('MEZCLA DE VIAS EN EL MISMO ENVIO: llegaron datos de Zelle (' + cuentaMezcla + ') y TAMBIEN datos cubanos (tarjeta o celular). ESTO LO REGISTRAS TU, no lo pases a una persona, y lo llenas POR PARTES: en cuanto el cliente pide la parte cubana, declárala con agregar_servicio y su monto en GYD (la que pidio: clasica, tropical o cup); registra cada destinatario cuando llegue su dato (registrar_beneficiario_zelle para la cuenta Zelle; gestionar_beneficiario para la tarjeta y el celular cubanos); y en cuanto las DOS partes tengan su monto, llama repartir_envio UNA sola vez con las dos partes y sus montos en GYD — eso deja el plan y el deposito se reparte solo cuando llegue. Si una tool responde que falta algo, pide exactamente eso. PROHIBIDO decir que quedo cubierto antes de que la tool devuelva ok. PROHIBIDO llamar derivar_humano por esta mezcla.');
-  toolsPendientes.push('repartir_envio con las dos partes y sus montos cuando ambas esten registradas');
+  notas.push('MEZCLA DE VIAS EN EL MISMO ENVIO: llegaron datos de Zelle (' + cuentaMezcla + ') y TAMBIEN datos cubanos (tarjeta o celular). ESTO LO REGISTRAS TU, no lo pases a una persona, y en UNA sola llamada: llama registrar_envio con las DOS partes y los datos de cada destinatario (nombre y cuenta Zelle; tarjeta y celular de la parte cubana). NO pongas tu los montos: cada parte toma el monto de la cotizacion que ya diste; si mandas numeros, igual manda la cotizacion. La misma tool deja el plan y, si el deposito ya esta, lo reparte. Si responde ok=false, lee faltantes y pide exactamente eso. No uses agregar_servicio, modificar_operacion ni repartir_envio para esto. PROHIBIDO decir que quedo cubierto antes de que la tool devuelva ok. PROHIBIDO llamar derivar_humano por esta mezcla.');
+  toolsPendientes.push('registrar_envio con las dos partes y los datos de cada destinatario');
 }
 if (s.multi_beneficiario && !mezclaZelle) {
   const nt = (s.tarjetas || []).length;
@@ -949,16 +949,16 @@ if (s.comprobante && !s.comprobante_duplicado) {
     const nomDeMas = (sv) => ({ cuban_card: 'cup', efectivo_usd: 'efectivo' }[String(sv)] || String(sv));
     const listaDeMas = splitDeMas ? R.reparto_pendiente.partes.map((p) => nomDeMas(p.servicio) + ' ' + Number(p.monto_gyd)).join(', ') : '';
     if (splitDeMas) {
-      notas.push('EL CLIENTE DEPOSITO *' + fmtG(depositado) + ' ' + monedaRafaga + '* y ese dinero ES EXACTAMENTE el reparto ya calculado (' + listaDeMas + '). NO es un deposito de mas ni una incidencia: NO le digas que mando mas, que se equivoco o que un companero lo revisa. Llama repartir_envio con TODAS las partes ya calculadas y confirma solo lo que devuelva la tool; PROHIBIDO decir completo o que la transferencia sale antes de la tool.');
+      notas.push('EL CLIENTE DEPOSITO *' + fmtG(depositado) + ' ' + monedaRafaga + '* y ese dinero ES EXACTAMENTE el reparto ya calculado (' + listaDeMas + '). NO es un deposito de mas ni una incidencia: NO le digas que mando mas, que se equivoco o que un companero lo revisa. Llama registrar_envio con TODAS las partes y los datos de cada destinatario (los montos vienen de la base) y confirma solo lo que devuelva la tool; PROHIBIDO decir completo o que la transferencia sale antes de la tool.');
     } else if (mixtoDeMas) {
       notas.push('EL CLIENTE DEPOSITO MAS DE LO QUE DIJO QUE IBA A ENVIAR: dijo *'
         + fmtG(objetivoEnvio) + ' ' + monedaRafaga + '* y lleva *' + fmtG(depositado) + ' ' + monedaRafaga
-        + '*, o sea ' + fmtG(Math.abs(saldo)) + ' de mas. Esta conversacion ya es un ENVIO MIXTO (un solo deposito repartido entre varios servicios, ver la nota ENVIO MIXTO). NO le digas que mando de mas ni que es un error. Confirma con el cliente como queda repartido ese deposito entre los servicios (cuantos GYD para cada uno) y, cuando te lo diga, llama repartir_envio con TODAS las partes; las partes tienen que sumar exactamente lo depositado. Responde con lo que devuelva la tool, sin inventar cifras. PROHIBIDO decirle que se le va a transferir antes de que la tool confirme el reparto.');
+        + '*, o sea ' + fmtG(Math.abs(saldo)) + ' de mas. Esta conversacion ya es un ENVIO MIXTO (un solo deposito repartido entre varios servicios, ver la nota ENVIO MIXTO). NO le digas que mando de mas ni que es un error. Confirma con el cliente como queda repartido ese deposito entre los servicios (cuantos GYD para cada uno) y, cuando te lo diga, llama registrar_envio con TODAS las partes y los datos de cada destinatario; los montos vienen de la base y tienen que sumar exactamente lo depositado. Responde con lo que devuelva la tool, sin inventar cifras. PROHIBIDO decirle que se le va a transferir antes de que la tool confirme el reparto.');
     } else if (otrosDeMas.length > 0) {
       notas.push('EL CLIENTE DEPOSITO MAS DE LO QUE DIJO QUE IBA A ENVIAR: dijo *'
         + fmtG(objetivoEnvio) + ' ' + monedaRafaga + '* y lleva *' + fmtG(depositado) + ' ' + monedaRafaga
         + '*, o sea ' + fmtG(Math.abs(saldo)) + ' de mas. Ese dinero de mas PROBABLEMENTE es para otro servicio que ya pidio (' + otrosDeMas.join(', ')
-        + '). NO le digas que mando de mas ni que es un error. Confirma con el cliente como se reparte ESE deposito entre los servicios (cuantos GYD para cada uno) y, cuando te lo diga, llama repartir_envio con TODAS las partes, por ejemplo "clasica 18200, recarga 6200"; las partes tienen que sumar exactamente lo depositado. Responde con lo que devuelva la tool, sin inventar cifras. PROHIBIDO decirle que se le va a transferir antes de que la tool confirme el reparto.');
+        + '). NO le digas que mando de mas ni que es un error. Confirma con el cliente como se reparte ESE deposito entre los servicios (cuantos GYD para cada uno) y, cuando te lo diga, llama registrar_envio con TODAS las partes y los datos de cada destinatario; los montos vienen de la base y tienen que sumar exactamente lo depositado. Responde con lo que devuelva la tool, sin inventar cifras. PROHIBIDO decirle que se le va a transferir antes de que la tool confirme el reparto.');
     } else {
       notas.push('EL CLIENTE DEPOSITO MAS DE LO QUE DIJO QUE IBA A ENVIAR: dijo *'
       + fmtG(objetivoEnvio) + ' ' + monedaRafaga + '* y lleva *' + fmtG(depositado) + ' ' + monedaRafaga
@@ -1293,7 +1293,7 @@ if (ctx.envio_mixto && Array.isArray(ctx.envio_mixto.partes) && ctx.envio_mixto.
     const llega = (!['recarga', 'combo', 'visa', 'saldo'].includes(sv) && Number(p.destino) > 0 && p.moneda) ? ' (llegan ' + gydMixto(p.destino) + ' ' + p.moneda + ')' : '';
     return sv + ' ' + gydMixto(p.monto_gyd) + ' GYD' + llega;
   });
-  notas.push('ENVIO MIXTO: el cliente hizo UN SOLO deposito de ' + gydMixto(ctx.envio_mixto.total) + ' GYD repartido entre varios servicios: ' + partesMixto.join(' + ') + '. NO es una sola remesa: cada servicio es su propia operacion con su parte. NO le digas que mando de mas ni que se equivoco con el monto. Pidele por separado los datos que falten de cada servicio (por ejemplo tarjeta y celular de quien recibe la Clasica, y el numero de Cuba de la recarga). Usa repartir_envio SOLO si el cliente cambia el reparto.'); }
+  notas.push('ENVIO MIXTO: el cliente hizo UN SOLO deposito de ' + gydMixto(ctx.envio_mixto.total) + ' GYD repartido entre varios servicios: ' + partesMixto.join(' + ') + '. NO es una sola remesa: cada servicio es su propia operacion con su parte. NO le digas que mando de mas ni que se equivoco con el monto. Pidele por separado los datos que falten de cada servicio (por ejemplo tarjeta y celular de quien recibe la Clasica, y el numero de Cuba de la recarga). Si el cliente cambia el reparto, no lo cambies tu: pasa el caso a una persona.'); }
 
 // (325) REPARTO PENDIENTE: un deposito verificado entero en una operacion y otra operacion abierta con
 // destinatario y sin dinero. Las partes y el resto los calcula la base de datos (reparto_pendiente); el modelo
@@ -1319,8 +1319,8 @@ if (rp325) {
   const partes325 = partes410 || rp325.partes;
   const lista325 = partes325.map((p) => nom325(p.servicio) + ' ' + Number(p.monto_gyd)).join(', ');
   notas.push('REPARTO PENDIENTE: el deposito verificado de *' + gyd325(rp325.deposito_gyd) + ' GYD* esta entero en una sola operacion y hay que repartirlo entre ' + partes325.map((p) => nom325(p.servicio) + ' ' + gyd325(p.monto_gyd) + ' GYD').join(' + ') + ' (suma exacta). Las partes ya vienen calculadas: NO las cambies, NO las recalcules y NO le preguntes al cliente cuanto va a cada una.');
-  toolsPendientes.push('repartir_envio con "' + lista325 + '"');
-  notas.push('PROHIBIDO decir que quedo completo, que ya esta todo listo o que la transferencia sale antes de que repartir_envio confirme el reparto. Confirma solo lo que devuelva la tool.');
+  toolsPendientes.push('registrar_envio con las partes [' + lista325 + '] y los datos de cada destinatario (los montos vienen de la base)');
+  notas.push('PROHIBIDO decir que quedo completo, que ya esta todo listo o que la transferencia sale antes de que registrar_envio confirme. Confirma solo lo que devuelva la tool.');
 }
 
 // (409) PARTES SIN MONTO: el envio va en varias partes pero la base no tiene el monto de alguna. Sin ese monto

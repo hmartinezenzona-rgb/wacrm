@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -161,6 +162,67 @@ def node_fingerprint(node: dict) -> str:
     return md5_text(canonical)[:8]
 
 
+# --- Prompt / tool coherence -------------------------------------------------
+# 2026-11-30: eleven tool nodes were disconnected from the agent and the system
+# message kept naming them. n8n drops a tool call it cannot resolve, so the model
+# retried the same prompt until maxIterations (12) failed the execution. A prompt
+# may only name tools that are connected to the agent.
+
+AGENT_NODE_NAME = "Agente Remesas"
+CALL_RE = re.compile(r"(?<![\w.$-])([a-z][a-z_0-9]{2,})\(")
+BULLET_RE = re.compile(r"^\s*-\s+([a-z][a-z_0-9]*):", re.MULTILINE)
+ANNOTATION_RE = re.compile(r"##\s+([a-z][a-z_0-9]*_[a-z_0-9_]*)", re.MULTILINE)
+# The bullet list of tools lives in one section only; "- Palabra: ..." is ordinary prose elsewhere.
+TOOL_LIST_SECTION_RE = re.compile(r"^## REGISTRAR DATOS\s*$(.*?)(?=^## )", re.MULTILINE | re.DOTALL)
+
+
+def connected_tool_names(workflow: dict) -> set:
+    """Tool nodes wired into the agent with an ai_tool edge."""
+    names = set()
+    for source, conns in (workflow.get("connections") or {}).items():
+        for ctype, groups in conns.items():
+            if ctype != "ai_tool":
+                continue
+            for group in groups or []:
+                for c in group or []:
+                    if c.get("type") == "ai_tool" and c.get("node") == AGENT_NODE_NAME:
+                        names.add(source)
+    return names
+
+
+def agent_system_message(workflow: dict) -> str:
+    """Return the agent's system message (expression prefix stripped)."""
+    for node in workflow.get("nodes", []):
+        if node.get("name") != AGENT_NODE_NAME:
+            continue
+        sm = ((node.get("parameters") or {}).get("options") or {}).get("systemMessage", "")
+        return sm[1:] if sm.startswith("=") else sm
+    return ""
+
+
+def prompt_tool_references(text: str) -> set:
+    """Tool names the prompt tells the model to use: call form, bullet list, annotations."""
+    refs = set(CALL_RE.findall(text)) | set(ANNOTATION_RE.findall(text))
+    section = TOOL_LIST_SECTION_RE.search(text)
+    if section:
+        refs |= set(BULLET_RE.findall(section.group(1)))
+    return refs
+
+
+def prompt_tool_problems(workflow: dict) -> list:
+    """Names the prompt uses that are not tools connected to the agent."""
+    refs = prompt_tool_references(agent_system_message(workflow))
+    node_names = {n.get("name") for n in workflow.get("nodes", [])}
+    connected = connected_tool_names(workflow)
+    problems = []
+    for name in sorted(refs):
+        if name not in node_names:
+            problems.append(f"{name}: no existe como nodo del workflow")
+        elif name not in connected:
+            problems.append(f"{name}: nombrada en el prompt pero NO conectada al agente")
+    return problems
+
+
 # --- Command handlers ---
 
 
@@ -174,6 +236,23 @@ def cmd_respaldo(args) -> int:
     path = write_backup(wf, args.env, backups_dir)
     print(f"backup: {path}")
     print(f"versionId: {wf['versionId']}")
+    return 0
+
+
+def cmd_verificar_prompt(args) -> int:
+    """Fail when the agent prompt names a tool that is not connected to it (read-only)."""
+    wid = resolve_env(args.env)
+    api_key = load_api_key()
+    base = get_base_url()
+    wf = api_request("GET", f"/api/v1/workflows/{wid}", base, api_key)
+
+    problems = prompt_tool_problems(wf)
+    if problems:
+        for line in problems:
+            print(f"REFUSED: {line}")
+        return 1
+    refs = prompt_tool_references(agent_system_message(wf))
+    print(f"OK: las {len(refs)} herramientas que nombra el prompt estan conectadas al agente")
     return 0
 
 
@@ -383,6 +462,9 @@ def main(argv=None) -> int:
     p_estado = sub.add_parser("estado", help="Show workflow status")
     p_estado.add_argument("env", help="staging or produccion")
 
+    p_ver = sub.add_parser("verificar-prompt", help="Fail if the agent prompt names an unconnected tool")
+    p_ver.add_argument("env", help="staging or produccion")
+
     sub.add_parser("comparar", help="Compare staging and produccion")
 
     p_pub = sub.add_parser("publicar-decisor", help="Publish Decisor code to env")
@@ -403,6 +485,7 @@ def main(argv=None) -> int:
     handlers = {
         "respaldo": cmd_respaldo,
         "estado": cmd_estado,
+        "verificar-prompt": cmd_verificar_prompt,
         "comparar": cmd_comparar,
         "publicar-decisor": cmd_publicar_decisor,
         "restaurar": cmd_restaurar,

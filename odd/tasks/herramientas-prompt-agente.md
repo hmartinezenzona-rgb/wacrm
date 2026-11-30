@@ -1,0 +1,79 @@
+# Coherencia entre el prompt del agente y sus herramientas
+
+## Objective
+
+End the production `Max iterations (12) reached` loop and make the class of defect
+impossible: the agent must never be instructed to call a tool it does not have.
+
+## Problem
+
+On 2026-11-28, between 21:38 and 23:02, 11 `postgresTool` nodes were disconnected
+from the `Agente Remesas` node in the production workflow and the system message was
+not updated. From that moment, any conversation that needs one of those tools makes
+the model emit a tool call, n8n discards it silently (`actions: []`,
+`tool_calls.requested: 0`), the reply is empty, and the agent retries with the same
+prompt until it exhausts `maxIterations: 12`.
+
+Evidence: execution 899822 (conversation `90d59c41`) shows 12 identical model calls
+(20,394 prompt tokens each), `finish_reason: tool_calls`, empty text, zero executed
+tools. 53 executions failed this way between 2026-11-29 18:54 and 2026-11-30 16:11;
+zero in the previous three weeks.
+
+## Scope
+
+- `~/cerebro-fase1/pruebas/evals/contrato/prompt-sistema.txt` (the deployed system message).
+- `infra/n8n/cerebro_n8n.py` (new `verificar-prompt` command).
+- `~/.claude/skills/wacrm-cerebro-n8n/SKILL.md` (document the invariant).
+
+Out of scope: reconnecting the seven data-capture tools. `cerebro_registrar_envio`
+already writes card, Zelle, recarga, México and efectivo parts (migrations 412-419);
+only `cambiar_servicio` stays as an independent tool.
+
+## Constraints
+
+- Staging first, production only with the owner's go-ahead.
+- The prompt source is deployed with `desplegar_prompt.py`; the battery must be green.
+- No tool may be named in the prompt unless it is connected to the agent.
+
+## Tasks
+
+- [x] T1 Invariant `verificar-prompt <env>` in `infra/n8n/cerebro_n8n.py`: every tool
+  name used by the system message (call position, `- name:` bullets, `## name`
+  annotations) must be a tool node connected to the agent. Fails with the missing list.
+- [x] T2 Rewrite `prompt-sistema.txt` so every data-capture flow goes through
+  `registrar_envio`; remove `gestionar_beneficiario`, `registrar_reparto_multiple`,
+  `registrar_beneficiario_zelle`, `registrar_destinatario_mexico`,
+  `registrar_datos_entrega_efectivo`, `registrar_numeros_recarga`, `marcar_destino_usd`
+  and `repartir_envio`. Keep `cambiar_servicio`, `registrar_destinatario_combo`,
+  `abrir_extension_visa` and the calculation/consultation tools.
+- [x] T3 Reconnect `cambiar_servicio` to `Agente Remesas` in staging, publish the new
+  prompt there, verify `verificar-prompt staging` and `versionId == activeVersionId`.
+- [ ] T4 After the owner's go-ahead: same two changes in production, then
+  `verificar-prompt produccion` and `estado produccion`.
+
+## Checks
+
+- `python3 infra/n8n/cerebro_n8n.py verificar-prompt staging` → OK.
+- `python3 -m unittest discover -s infra/n8n/tests` → green (24 tests).
+- `python3 infra/n8n/cerebro_n8n.py estado <env>` → `versionId == activeVersionId`.
+
+## Progress
+
+Started 2026-11-30 after the owner approved the plan (staging first).
+
+- T1 done: `verificar-prompt` added; RED on production lists the 9 offending names
+  (`cambiar_servicio`, `gestionar_beneficiario`, `marcar_destino_usd`,
+  `registrar_beneficiario_zelle`, `registrar_datos_entrega_efectivo`,
+  `registrar_destinatario_mexico`, `registrar_numeros_recarga`,
+  `registrar_reparto_multiple`, `repartir_envio`). 24/24 tests green.
+- T2 done: prompt now names 9 tools, all connected; `registrar_envio` is the single
+  writer for recipients, `cambiar_servicio` stays for service changes, saldo is handed
+  to a person as the 416 refusal already requires.
+- T3 done in staging: `cambiar_servicio` reconnected, prompt published (backup
+  `staging-U52y1kSNvhgxvWeb-manual-20261130-104153.json`), `verificar-prompt staging`
+  OK, versionId == activeVersionId, Decisor md5 matches the repo.
+
+Note: staging keeps its own "Contexto conversacion" query, so this staging run proves
+structure (connections + prompt), not the bot's behaviour; the behavioural evidence
+has to come from production.
+

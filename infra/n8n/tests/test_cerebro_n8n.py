@@ -331,5 +331,42 @@ class CerebroTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
 
 
+    # --- verificar-prompt ---
+    def _agent_workflow(self, wid, system_message, connected=(), existing=()):
+        """Point the stub's agent at system_message with exactly `connected` tools wired."""
+        wf = self.stub.workflows[wid]
+        wf["nodes"] = [n for n in wf["nodes"] if n["name"] != "Agente Remesas"]
+        wf["nodes"].append({"id": "ag", "name": "Agente Remesas", "type": "x.agent",
+                            "parameters": {"options": {"systemMessage": "=" + system_message}}})
+        for name in existing:
+            if not any(n["name"] == name for n in wf["nodes"]):
+                wf["nodes"].append({"id": name, "name": name,
+                                    "type": "n8n-nodes-base.postgresTool", "parameters": {}})
+        wf["connections"] = {name: {"ai_tool": [[{"node": "Agente Remesas", "type": "ai_tool", "index": 0}]]}
+                             for name in connected}
+        return wf
+
+    def test_verificar_prompt_ok_when_every_named_tool_is_connected(self):
+        self._agent_workflow(STAGING, "## REGISTRAR DATOS\n- calcular_envio: cifras.\nLlama calcular_envio(1000).",
+                             connected=["calcular_envio"], existing=["calcular_envio"])
+        r = self.run_cli("verificar-prompt", "staging")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("OK", r.stdout)
+
+    def test_verificar_prompt_refuses_a_tool_the_agent_does_not_have(self):
+        self._agent_workflow(
+            STAGING, "## REGISTRAR DATOS\n- gestionar_beneficiario: uno.\nLlama gestionar_beneficiario(tarjeta).",
+            connected=["calcular_envio"], existing=["calcular_envio", "gestionar_beneficiario"])
+        r = self.run_cli("verificar-prompt", "staging")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("gestionar_beneficiario", r.stdout)
+
+    def test_verificar_prompt_refuses_a_name_that_is_not_a_node(self):
+        self._agent_workflow(STAGING, "Llama repartir_envio(partes).")
+        r = self.run_cli("verificar-prompt", "staging")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no existe como nodo", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -545,3 +545,13 @@ that branch rebuilds the parts with only the service; the post-turn producer
 - Production (owner go-ahead, 2026-11-30): applied version `20261130053648`,
   `verificar` 1/1 EQUAL. Test conversation 8afdffb9 closed and cleaned for the
   final retest.
+
+## Series closed - 2026-11-30
+
+Final retest (conversation 353f9bd6) passed all four points: split 13,000 /
+15,600 in one group, Zelle with name, clasica without name, and the state
+keeping the part amounts after the post-turn producer. The series was then
+closed with one audited correction: receipt 10406951819248 returned to
+operation 613fb09b (consumido_en 2026-11-27 13:41:02.753138), case link
+79ee1d95 and the original image hash `7b574c9d…` restored, and the test
+conversation plus the number memory wiped (0 rows). Verified.

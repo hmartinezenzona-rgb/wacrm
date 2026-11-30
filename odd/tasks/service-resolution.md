@@ -479,3 +479,25 @@ the resolver's minimums.
   tool node removed (128 nodes, versionId 2390d184 == activeVersionId, active;
   the deactivate/activate was the authorized brief stop). Staging stays at 133
   nodes with the same Decisor.
+
+## M16 the minimums are information, not an amount (420) - 2026-11-30
+
+Owner's clarification: the minimums exist so the bot does not create operations
+with senseless amounts (1,000 CUP, 10 USD clasica); they are reference
+information, NOT a value to store. The resolved state
+(`cerebro_servicio_resuelto.partes`) kept the resolver's minimum as the part's
+amount (`clasica: 5200`) while the operations and the split said 15,600.
+
+- Migration 420: `_cerebro_partes_con_monto_real(conv, partes)` gives each part
+  the amount recorded on the open operation of its rail (the quote the
+  conversation agreed); the minimum stays only as the fallback when no
+  operation carries an amount yet. `cerebro_resolver_servicio_fijar` persists
+  the producer's parts through it, and `cerebro_registrar_envio` re-applies it
+  to the state after the plan and the operations are written (version +1 only
+  when the value changes).
+- Assertion `registrar-envio-unico.sql` case E: after the single writer, the
+  state carries 15,600, not the 5,200 minimum.
+- Staging: dry-run, apply, assertion, rollback OK (md5 restored); related
+  `cerebro_resolver_servicio_fijar`: 3 SAME (producer-wiring, servicio-resuelto,
+  writer-gates).
+- Production: pending the owner's go-ahead.

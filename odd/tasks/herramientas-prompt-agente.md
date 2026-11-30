@@ -48,8 +48,10 @@ only `cambiar_servicio` stays as an independent tool.
   `abrir_extension_visa` and the calculation/consultation tools.
 - [x] T3 Reconnect `cambiar_servicio` to `Agente Remesas` in staging, publish the new
   prompt there, verify `verificar-prompt staging` and `versionId == activeVersionId`.
-- [ ] T4 After the owner's go-ahead: same two changes in production, then
-  `verificar-prompt produccion` and `estado produccion`.
+- [x] T4 Production (owner go-ahead 2026-11-30): `cambiar_servicio` reconnected and the
+  aligned prompt published (backup `produccion-jEzlVLCLUaJhVwzs-c8373b5d-...-20261130-104319.json`,
+  versionId `298ca47b-fe55-4209-9fa2-691001e5783f`). `verificar-prompt produccion` → OK,
+  `versionId == activeVersionId`, 128 nodes, Decisor md5 `c49e5d82` unchanged.
 
 ## Checks
 

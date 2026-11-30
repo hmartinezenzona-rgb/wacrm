@@ -527,3 +527,19 @@ phone is always asked, but it is not required to register the send.
 - Production (owner go-ahead, 2026-11-30): 421 applied (version
   `20261130052242`, `verificar` 1/1 EQUAL); Decisor published (md5 `c49e5d82`,
   versionId c8373b5d == activeVersionId, 128 nodes).
+
+## M18 the parts' amounts survive the post-turn producer (422) - 2026-11-30
+
+State retest (conversation 8afdffb9): the split was right (13,000 / 15,600,
+one group) and the clasica went with card and phone, no name. But the resolved
+state ended as `partes: [{servicio: zelle}]` with no amount: 420 applied the
+helper before the 'ninguna' branch of `cerebro_resolver_servicio_fijar`, and
+that branch rebuilds the parts with only the service; the post-turn producer
+(`Verificar coherencia servicio`) then wrote the state without the amount.
+
+- Migration 422: the helper call moves after every parts shape is built, so the
+  state keeps the amount recorded on each operation.
+- Assertion `registrar-envio-unico.sql` case E2: after
+  `cerebro_verificar_coherencia_servicio`, the state still carries 15,600.
+- Staging: dry-run, apply, assertion, rollback OK; related 3 SAME.
+- Production: pending the owner's go-ahead.

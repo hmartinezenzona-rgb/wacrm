@@ -74,6 +74,12 @@ BEGIN
     FROM jsonb_array_elements((SELECT partes FROM cerebro_servicio_resuelto WHERE conversation_id = c_conv)) e
    WHERE e ->> 'servicio' = 'clasica' LIMIT 1;
   PERFORM pg_temp.r_chk(v_mc = 15600, 'E the state carries 15,600, not the minimum (got ' || coalesce(v_mc::text, 'null') || ')');
+  -- 422: the post-turn producer (the 'ninguna' shape) must not lose the amount
+  PERFORM cerebro_verificar_coherencia_servicio(c_conv, 'exec419e');
+  SELECT coalesce(e ->> 'monto', e ->> 'monto_gyd')::numeric INTO v_mc
+    FROM jsonb_array_elements((SELECT partes FROM cerebro_servicio_resuelto WHERE conversation_id = c_conv)) e
+   WHERE e ->> 'servicio' = 'clasica' LIMIT 1;
+  PERFORM pg_temp.r_chk(v_mc = 15600, 'E2 after the turn the state still carries 15,600 (got ' || coalesce(v_mc::text, 'null') || ')');
 
   -- B: deposit verified before the plan -> the same call applies it
   SELECT acc, usr, contact, conv INTO c_acc, c_usr, c_ct, c_conv FROM pg_temp.r_conv(2);

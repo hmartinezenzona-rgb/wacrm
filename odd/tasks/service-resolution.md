@@ -442,7 +442,8 @@ or in the data, and the fix must serve the other problems we already have.
   cup part's recorded 15,000 replaces the caller's 3,000, so the refusal is the
   sum-over-deposit one; RED on base, PASS with 418); deposit set 50 with 50/49
   and the same intentional DIFF.
-- Production: pending the owner's go-ahead.
+- Production (owner go-ahead, 2026-11-30): applied version `20261130034041`,
+  `verificar` 4/4 EQUAL to staging.
 
 ## M15 one writer: registrar_envio leaves the plan (419, staging) - 2026-11-30
 
@@ -500,4 +501,7 @@ amount (`clasica: 5200`) while the operations and the split said 15,600.
 - Staging: dry-run, apply, assertion, rollback OK (md5 restored); related
   `cerebro_resolver_servicio_fijar`: 3 SAME (producer-wiring, servicio-resuelto,
   writer-gates).
-- Production: pending the owner's go-ahead.
+- Production (owner go-ahead, 2026-11-30): applied version `20261130050814`,
+  `verificar` 3/3 EQUAL to staging. The single-writer test conversation
+  0016fe64 was closed and cleaned (receipt free, case/hash removed, number
+  history wiped) for the state retest.

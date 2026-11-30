@@ -79,3 +79,20 @@ Note: staging keeps its own "Contexto conversacion" query, so this staging run p
 structure (connections + prompt), not the bot's behaviour; the behavioural evidence
 has to come from production.
 
+## Review (Prompt Crafter Pro) and V1
+
+Scored the live prompt: 30/30 across the six dimensions, extras Herramientas 4,
+Estado 3, Seguridad 5, Voz 5. Three gaps fixed in V1 (2026-11-30, production
+versionId `11ecf1ed-e351-4b26-bfb3-4d9b71e664df`, 27,304 chars):
+
+1. `## TU TRABAJO` now says who writes when the system did not: "Si el [CONTEXTO] no
+   lo da por registrado, lo guardas tú con registrar_envio (ver REGISTRAR DATOS)".
+2. The saldo bullet no longer claims the number was recorded; it says a colleague
+   registers it.
+3. The `registrar_envio` bullet carries a real plan example instead of `numero`/`...`
+   placeholders, and says the tool sums the total.
+
+V2 (full rewrite) was not produced: the prompt is already complete on the rubric and
+the risk lives in the contradictions, not the structure.
+
+

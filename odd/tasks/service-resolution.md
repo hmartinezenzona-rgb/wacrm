@@ -473,5 +473,9 @@ the resolver's minimums.
   win, plan left), B (deposit verified before the plan, the same call applies
   it), C (single part, no plan), D (no quote and no amount, faltantes).
   Related: 3 SAME (registrar-envio*) and 15 SAME (aplicar-servicio path).
-- Production: pending the owner's go-ahead (migration + Decisor + tool
-  removal).
+- Production (owner go-ahead, 2026-11-30): 419 applied (version
+  `20261130044604`, `verificar` 2/2 EQUAL); Decisor published (md5 `edbb5d61`,
+  versionId 44f7318d == activeVersionId, 129 nodes); then the `repartir_envio`
+  tool node removed (128 nodes, versionId 2390d184 == activeVersionId, active;
+  the deactivate/activate was the authorized brief stop). Staging stays at 133
+  nodes with the same Decisor.

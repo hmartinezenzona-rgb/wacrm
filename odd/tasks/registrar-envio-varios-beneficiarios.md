@@ -58,7 +58,8 @@ per-recipient amounts from the card writer. Tracked as a follow-up.
   2026-11-30 18:42:47 UTC, `verificar` 1/1 equal (prod = staging, md5 `f0af7ce1`).
 - [x] T5 Root scope (owner): migration 424 writes several recipients for cards,
   efectivo, Mexico and recarga, not only Zelle; assertion `registrar-envio-todos.sql`.
-- [ ] T6 Production for 424: `previa`, apply and verify after the owner's go-ahead.
+- [x] T6 Production for 424 (owner go-ahead 2026-11-30): `previa` VEREDICTO SEGURO,
+  applied 2026-11-30 19:00:09 UTC, `verificar` 1/1 equal (prod md5 `2098f479` = staging).
 
 ## Checks
 

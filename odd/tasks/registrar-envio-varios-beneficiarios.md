@@ -54,7 +54,8 @@ per-recipient amounts from the card writer. Tracked as a follow-up.
   amount, and leave the split plan only over distinct services.
 - [x] T3 GREEN: `staging-migracion.sh aplicar` ends dry-run / apply / assertion /
   rollback OK and `relacionadas` stays green.
-- [ ] T4 Report to the owner and wait for the production go-ahead.
+- [x] T4 Production (owner go-ahead 2026-11-30): `previa` VEREDICTO SEGURO, applied
+  2026-11-30 18:42:47 UTC, `verificar` 1/1 equal (prod = staging, md5 `f0af7ce1`).
 
 ## Checks
 
@@ -76,6 +77,9 @@ Staging, 2026-11-30 12:33 UTC:
 - `relacionadas 'cerebro_registrar_envio|cerebro_guardar_zelle'` -> TOTAL 26 | SAME 26 |
   DIFF 0. Two cases (`implicit-declaration`, `zelle-payee-resave`) fail identically
   before and after the migration: pre-existing staging failures, not caused by 423.
+
+Production, 2026-11-30 18:42 UTC: `previa` VEREDICTO SEGURO, applied, `verificar`
+1/1 equal (prod md5 `f0af7ce1` = staging). Rollback: `ROLLBACK-423-*.sql`.
 
 ## Follow-up
 

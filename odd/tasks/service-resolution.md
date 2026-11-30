@@ -383,3 +383,20 @@ conversation was handed off with `solicitud_cliente`.
   hash row restored, conversation 95888d5a wiped (messages, operations,
   receipts, case, telemetry). Verified: deposit on 613fb09b, link 79ee1d95,
   hash `7b574c9d…`, 0 rows left for the conversation.
+- Second try (conversation 2540b84e): the note did not fire. With a 16-digit
+  card AND the phone, the beneficiary chain took its `tarjeta+celular` branch
+  and the ZELLE block (where the note lived) is inside the chain's last `else`,
+  so it never ran; the agent used `gestionar_beneficiario` and
+  `registrar_beneficiario_zelle`. The receipt also went to `incident`
+  (`ya_reclamado`) because the previous cleanup had restored it to its original
+  operation, and the classica part kept 0 GYD (no split without a verified
+  deposit).
+- Fix: the MEZCLA note now runs BEFORE the beneficiary chain (same text and
+  tool order); a second test covers the card+phone shape. 279 green, md5
+  `73073866`; staging published (versionId e7f029fe == activeVersionId).
+- New test rule (owner, 2026-11-30): before every test that uses a receipt,
+  free it in the MMG book (remove case link and image hashes) and wipe the
+  number's history (`conversations` + `cerebro_memoria`) to start from zero.
+  Restore the receipt to 613fb09b / case 79ee1d95 only when the whole test
+  series closes. Applied now: receipt free, hashes and case link removed,
+  conversation 2540b84e and its 10 memory rows wiped.

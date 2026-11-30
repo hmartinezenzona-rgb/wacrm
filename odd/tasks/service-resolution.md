@@ -354,3 +354,32 @@ cancelled by hand on 11-30.
 - Production: applied 2026-11-30 (version `20261130020652`), `verificar` 1/1
   EQUAL to staging (md5 `ea54c4ce`). `previa` was SEGURO (one EQUAL function,
   no DIFFERENT/MISSING/EXTRA). 414 is not used; 417 is used.
+
+## M13 Zelle+tarjeta goes to the bot, not to a human (Decisor) - 2026-11-30
+
+First end-to-end try (production, conversation 95888d5a, execution 893900): the
+customer asked 110 USD as 50 Zelle + 60 clasica, gave the data and the receipt,
+and the bot stopped. The Decisor's `MEZCLA DE VIAS` note
+(`pruebas/decisor/decisor.jscode:821`) ordered `derivar_humano` for any send
+that mixes Zelle with Cuban data: it predates `registrar_envio` and blocked
+exactly the combination 412 writes. The deposit landed anyway (operation
+06d7b662, 28,600 GYD, `ready_to_transfer`, 1 receipt, 0 recipients) and the
+conversation was handed off with `solicitud_cliente`.
+
+- Fix (owner decision: the bot handles it): the note now orders ONE
+  `registrar_envio` call with the complete plan (Zelle part + Cuban part with
+  card, phone and amounts), reads `faltantes` on refusal, and forbids
+  `derivar_humano` for this mix. Two tests in `decisor-notas.test.ts`
+  (fires / does not fire); 278 green; md5 `706bdd01`.
+- Staging: published (versionId 43d456de == activeVersionId, repo match yes).
+  Production: published (versionId bc8de7ec == activeVersionId, 129 nodes,
+  Decisor md5 `706bdd01`, repo match yes). Backups in
+  `~/cerebro-fase1/respaldos-n8n/` for both.
+- Note for the retest: the 19-digit number the customer sent is not a card;
+  412 requires 16 digits. Use `4111111111111111` with celular `52902365`.
+- Failed-test cleanup (one audited correction, 2026-11-30): receipt
+  10406951819248 returned to operation 613fb09b (`consumido_en`
+  2026-11-27 13:41:02.753138), case link restored to 79ee1d95, original image
+  hash row restored, conversation 95888d5a wiped (messages, operations,
+  receipts, case, telemetry). Verified: deposit on 613fb09b, link 79ee1d95,
+  hash `7b574c9d…`, 0 rows left for the conversation.

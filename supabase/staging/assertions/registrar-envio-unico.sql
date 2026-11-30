@@ -69,6 +69,12 @@ BEGIN
   PERFORM pg_temp.r_chk((SELECT count(*) FROM remittance_operations WHERE conversation_id = c_conv AND mixed_group_id IS NOT NULL) = 0,
                         'A no group without a deposit');
 
+  -- E: the resolved state carries the quote, never the minimum (420)
+  SELECT coalesce(e ->> 'monto', e ->> 'monto_gyd')::numeric INTO v_mc
+    FROM jsonb_array_elements((SELECT partes FROM cerebro_servicio_resuelto WHERE conversation_id = c_conv)) e
+   WHERE e ->> 'servicio' = 'clasica' LIMIT 1;
+  PERFORM pg_temp.r_chk(v_mc = 15600, 'E the state carries 15,600, not the minimum (got ' || coalesce(v_mc::text, 'null') || ')');
+
   -- B: deposit verified before the plan -> the same call applies it
   SELECT acc, usr, contact, conv INTO c_acc, c_usr, c_ct, c_conv FROM pg_temp.r_conv(2);
   INSERT INTO remittance_operations (account_id, conversation_id, contact_id, status, service_type,

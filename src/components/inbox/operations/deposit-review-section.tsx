@@ -207,7 +207,7 @@ export function DepositReviewSection({
       {result && (
         <p
           role="status"
-          className={result.kind === "success" ? "text-xs text-emerald-600" : "text-xs text-destructive"}
+          className={result.kind === "success" ? "text-xs text-status-success" : "text-xs text-destructive"}
         >
           {result.message}
         </p>

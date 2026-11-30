@@ -276,7 +276,7 @@ export function Step3Personalize({
               />
             )}
           {headerMediaError && (
-            <p className="mt-1.5 text-xs text-amber-300">
+            <p className="mt-1.5 text-xs text-status-attention">
               {headerMediaError === 'missing'
                 ? t('mediaUrlRequired')
                 : t('mediaUrlInvalid')}
@@ -422,7 +422,7 @@ export function Step3Personalize({
       </div>
 
       {unmappedKeys.length > 0 && (
-        <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+        <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-status-attention">
           {t.rich('unmappedWarning', {
             keys: unmappedKeys.join(', '),
             code: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,

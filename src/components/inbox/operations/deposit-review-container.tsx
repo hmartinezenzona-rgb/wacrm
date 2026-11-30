@@ -283,7 +283,7 @@ export function DepositReviewContainer({
             {t("depositReview.moveToVerification")}
           </Button>
           {result && (
-            <p role="status" className={result.kind === "success" ? "text-xs text-emerald-600" : "text-xs text-destructive"}>
+            <p role="status" className={result.kind === "success" ? "text-xs text-status-success" : "text-xs text-destructive"}>
               {result.message}
             </p>
           )}

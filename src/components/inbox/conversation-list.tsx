@@ -1080,7 +1080,7 @@ function ConversationItem({
             </span>
           </span>
           <span className="flex shrink-0 items-center gap-1">
-            <span className="shrink-0 text-[10px] text-muted-foreground">
+            <span className="shrink-0 text-xs text-muted-foreground">
               {timeAgo}
             </span>
             <button
@@ -1153,7 +1153,7 @@ function ConversationItem({
               data-testid="operation-status-chip"
               data-tone={statusTone(operationStatus)}
               className={cn(
-                "max-w-full truncate rounded-full px-1.5 text-[10px] font-medium leading-4",
+                "max-w-full truncate rounded-full px-1.5 text-[11px] font-medium leading-4",
                 statusPillClass[statusTone(operationStatus)],
               )}
             >

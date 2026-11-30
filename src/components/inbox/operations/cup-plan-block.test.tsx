@@ -100,7 +100,7 @@ describe("CupPlanView", () => {
     const warn = host.querySelector("[role=status]") as HTMLElement;
     expect(warn).not.toBeNull();
     expect(norm(warn.textContent)).toBe("Faltan 90 000 CUP · queda para mañana");
-    expect(warn.className).toContain("text-amber");
+    expect(warn.className).toContain("text-status-attention");
     expect(warn.className).not.toMatch(/\bbg-|border|rounded-md|\bp[xy]?-/);
     expect(warn.querySelector("svg")).toBeNull();
     expect(warn.querySelector('[data-testid="cup-plan-dot"]')).not.toBeNull();

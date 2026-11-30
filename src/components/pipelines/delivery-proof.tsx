@@ -388,7 +388,7 @@ export function DeliveryProofPanel({
           sent AFTER dragging is the surprise worth avoiding. */}
       {sessionWindow &&
         (windowClosed ? (
-          <p className="rounded-md bg-amber-500/10 px-2 py-1.5 text-[11px] leading-relaxed text-amber-500">
+          <p className="rounded-md bg-amber-500/10 px-2 py-1.5 text-[11px] leading-relaxed text-status-attention">
             ⚠ {t("windowClosed")}
           </p>
         ) : (

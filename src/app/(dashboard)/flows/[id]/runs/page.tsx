@@ -75,7 +75,7 @@ const STATUS_META: Record<
   },
   handed_off: {
     label: "Handed off",
-    classes: "border-amber-600/40 bg-amber-500/10 text-amber-300",
+    classes: "border-amber-600/40 bg-amber-500/10 text-status-attention",
     icon: UserPlus,
   },
   timed_out: {
@@ -90,7 +90,7 @@ const STATUS_META: Record<
   },
   failed: {
     label: "Failed",
-    classes: "border-red-600/40 bg-red-500/10 text-red-300",
+    classes: "border-red-600/40 bg-red-500/10 text-destructive",
     icon: CircleAlert,
   },
 };
@@ -313,10 +313,10 @@ const EVENT_COLOR: Record<string, string> = {
   node_entered: "text-muted-foreground",
   message_sent: "text-sky-300",
   reply_received: "text-primary",
-  fallback_fired: "text-amber-300",
-  handoff: "text-amber-300",
+  fallback_fired: "text-status-attention",
+  handoff: "text-status-attention",
   timeout: "text-muted-foreground",
-  error: "text-red-300",
+  error: "text-destructive",
   completed: "text-emerald-300",
 };
 

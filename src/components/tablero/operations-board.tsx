@@ -153,11 +153,15 @@ export function OperationsBoard({ operations, filter, onFilterChange, now }: Ope
               >
                 <Stripe tone={COLUMN_TONE[col.id]} />
                 <span className="flex-1 truncate">{t(`columns.${col.id}`)}</span>
-                <span className="text-foreground text-xs font-medium tabular-nums">{col.count}</span>
+                <span className="bg-card/70 text-muted-foreground rounded-full px-2 py-0.5 text-xs font-medium tabular-nums">
+                  {col.count}
+                </span>
               </h2>
               <div className="mt-2 flex flex-col gap-2">
                 {col.items.length === 0 ? (
-                  <p className="text-muted-foreground px-1 py-4 text-center text-xs">{t("emptyColumn")}</p>
+                  <div className="border-border text-muted-foreground rounded-lg border border-dashed px-3 py-6 text-center text-xs">
+                    {t("emptyColumn")}
+                  </div>
                 ) : (
                   col.items.map((op) => <BoardCard key={op.operationId} op={op} now={now} />)
                 )}

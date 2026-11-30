@@ -524,13 +524,13 @@ export function MessageComposer({
       )}
       {sessionExpired && (
         <div className="mb-2 flex items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-1.5">
-          <p className="min-w-0 flex-1 truncate text-xs text-amber-400">
+          <p className="min-w-0 flex-1 truncate text-xs text-status-attention">
             {t("sessionExpiredHint")}
           </p>
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 shrink-0 text-xs text-amber-400 hover:text-amber-300"
+            className="h-7 shrink-0 text-xs text-status-attention hover:text-status-attention/80"
             onClick={onOpenTemplates}
           >
             <LayoutTemplate className="mr-1 h-3 w-3" />
@@ -584,7 +584,7 @@ export function MessageComposer({
       ) : recording ? (
         // Recording bar — replaces the composer while the mic is live.
         <div className="flex items-center gap-3 rounded-xl border border-border bg-muted px-4 py-2.5">
-          <span className="flex h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-red-500" />
+          <span aria-hidden="true" className="flex h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-status-danger" />
           <span className="flex-1 text-sm text-foreground">
             {t("recording", { current: formatDuration(recordSeconds), max: formatDuration(MAX_RECORDING_SECONDS) })}
           </span>

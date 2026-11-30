@@ -130,7 +130,7 @@ export function CompleteTransferSection({
           role={banner.kind === "warning" ? "status" : "alert"}
           className={
             banner.kind === "warning"
-              ? "rounded-md bg-amber-500/10 px-2 py-1.5 text-[11px] leading-relaxed text-amber-500"
+              ? "rounded-md bg-amber-500/10 px-2 py-1.5 text-[11px] leading-relaxed text-status-attention"
               : "rounded-md bg-destructive/10 px-2 py-1.5 text-[11px] leading-relaxed text-destructive"
           }
         >

@@ -147,7 +147,7 @@ html[data-mode="dark"] {
   --muted-foreground: oklch(0.68 0.02 calc(var(--tint-h) - 4));
   --accent: oklch(0.235 0.015 var(--tint-h));
   --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: var(--status-danger); /* danger red, AA in both modes (old fixed oklch(0.577…) was ~3.9:1 on dark --card) */
   /* Money tones (profit / loss / money out / money in). They do not follow the
    * accent theme. >= 4.5:1 as text on --card and --background. */
   --money-profit: oklch(0.78 0.17 150);
@@ -220,7 +220,7 @@ html[data-mode="light"] {
   --muted-foreground: oklch(0.5 0.021 calc(var(--tint-h) - 5));
   --accent: oklch(0.955 0.01 calc(var(--tint-h) - 5));
   --accent-foreground: oklch(0.235 0.019 calc(var(--tint-h) - 1));
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: var(--status-danger); /* danger red, AA in both modes (old fixed oklch(0.577…) was ~3.9:1 on dark --card) */
   /* Money tones (profit / loss / money out / money in). They do not follow the
    * accent theme. >= 4.5:1 as text on --card and --background. */
   --money-profit: oklch(0.45 0.13 150);

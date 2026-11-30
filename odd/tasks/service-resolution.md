@@ -391,9 +391,17 @@ conversation was handed off with `solicitud_cliente`.
   (`ya_reclamado`) because the previous cleanup had restored it to its original
   operation, and the classica part kept 0 GYD (no split without a verified
   deposit).
-- Fix: the MEZCLA note now runs BEFORE the beneficiary chain (same text and
-  tool order); a second test covers the card+phone shape. 279 green, md5
-  `73073866`; staging published (versionId e7f029fe == activeVersionId).
+- Fix (owner design, 2026-11-30): the send is filled PART BY PART. The part is
+  created when the customer asks for it (`agregar_servicio`, with its GYD amount
+  as soon as it is known); each recipient is registered when its data arrives
+  (`registrar_beneficiario_zelle`, `gestionar_beneficiario`); once BOTH parts
+  have their amount, ONE `repartir_envio` with both parts leaves the planned
+  split, and the deposit applies it (the 277/369 mixed-send path). The MEZCLA
+  note runs BEFORE the beneficiary chain so a 16-digit card or several cards no
+  longer skip it, and for this mix it suppresses the multi-beneficiary note
+  (which ordered `registrar_reparto_multiple`). Tests: fires with phone only,
+  with card+phone, and with several cards (multi note absent); 280 green, md5
+  `27f1720d`; staging published (versionId b101e037 == activeVersionId).
 - New test rule (owner, 2026-11-30): before every test that uses a receipt,
   free it in the MMG book (remove case link and image hashes) and wipe the
   number's history (`conversations` + `cerebro_memoria`) to start from zero.

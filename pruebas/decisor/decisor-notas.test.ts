@@ -1311,6 +1311,34 @@ describe('varias cuentas Zelle: no forzar una pareja nombre-cuenta', () => {
   });
 });
 
+describe('Zelle + tarjeta: la mezcla la registra el bot (2026-11-30)', () => {
+  const base = {
+    texto_completo: '50 para Zelle y 60 para clasica',
+    datos_zelle: true,
+    zelle_nombre: 'José Pérez',
+    zelle_correo: 'jose@gmail.com',
+    zelle_nombre_cuenta: 'jose@gmail.com',
+  };
+
+  it('ordena registrar_envio con el plan completo y no derivar_humano', () => {
+    // Production shape 2026-11-30: Zelle data plus a Cuban mobile; the 19-digit
+    // number the customer sent was not parsed as a card, so only celularCtx is set.
+    const s = correrDecisor({
+      snapshot: { ...base, celular: '53821203' },
+    });
+    const n = nota(s, 'MEZCLA DE VIAS') as string;
+    expect(n).toBeDefined();
+    expect(n).toMatch(/registrar_envio/);
+    expect(n).toMatch(/PROHIBIDO llamar derivar_humano/);
+    expect(n).toMatch(/Zelle/);
+  });
+
+  it('sin datos cubanos no hay nota de mezcla', () => {
+    const s = correrDecisor({ snapshot: { ...base } });
+    expect(nota(s, 'MEZCLA DE VIAS')).toBeUndefined();
+  });
+});
+
 describe('cotizacion, seguimiento y Zelle parcial', () => {
   it('"5 mil pesos" se cotiza como GYD para CUP, sin preguntar CUP vs GYD', () => {
     const s = correrDecisor({

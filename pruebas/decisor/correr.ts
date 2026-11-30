@@ -34,7 +34,10 @@ export const DECISOR_MD5_AL_FIJARLO = 'c2ed1d13c177dc368fbfd63150e706e7';
 // 2026-11-25: el revendedor sin comprobante se calla. Los revendedores ya no llevan la
 // etiqueta Admin; sin la rama de silencio, un mensaje suyo caia en el guion de cliente.
 // md5 de la copia del repo: d6cf190e1403583607fbeb395850a393.
-export const DECISOR_MD5_ESPERADO = '820273f381dccd8527e56a394880b1c2';
+// 2026-11-30: la mezcla Zelle + tarjeta la registra el bot con registrar_envio; la nota
+// anterior mandaba a derivar_humano la combinacion que la tool (412) existe para escribir.
+// md5 de la copia del repo: 706bdd01e65d342c0e312455df3586d7.
+export const DECISOR_MD5_ESPERADO = '706bdd01e65d342c0e312455df3586d7';
 
 export const ORIGEN = join(
   dirname(fileURLToPath(import.meta.url)),

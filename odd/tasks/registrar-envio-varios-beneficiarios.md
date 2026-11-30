@@ -60,6 +60,10 @@ per-recipient amounts from the card writer. Tracked as a follow-up.
   efectivo, Mexico and recarga, not only Zelle; assertion `registrar-envio-todos.sql`.
 - [x] T6 Production for 424 (owner go-ahead 2026-11-30): `previa` VEREDICTO SEGURO,
   applied 2026-11-30 19:00:09 UTC, `verificar` 1/1 equal (prod md5 `2098f479` = staging).
+- [x] T7 Migration 425 (quote law) in production, go-ahead 2026-11-30: applied
+  19:27:20 UTC, `verificar` 1/1 equal (prod md5 `490877ff` = staging). Test number
+  5219624564224 cleaned, failed operation `a15ac590` deleted, receipt
+  `10406951819248` free with 0 hashes.
 
 ## Checks
 

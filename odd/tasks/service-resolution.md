@@ -408,3 +408,38 @@ conversation was handed off with `solicitud_cliente`.
   Restore the receipt to 613fb09b / case 79ee1d95 only when the whole test
   series closes. Applied now: receipt free, hashes and case link removed,
   conversation 2540b84e and its 10 memory rows wiped.
+
+## M14 the law: the amount of each part comes from the quote, in SQL (418)
+
+Third try (conversation 1db1e725): the bot followed the new note, registered
+both recipients and called `repartir_envio`, but with `zelle 23400, clasica
+5200` — the clasica minimum. The split was accepted and the clasica part kept
+20 USD. The amount of a part still lived in a sentence the model could ignore.
+
+Owner law (2026-11-30): no patches. If something must happen, it happens in SQL
+or in the data, and the fix must serve the other problems we already have.
+
+- Migration 418 `_cerebro_sembrar_montos_cotizados(conv)`: reads the quotes the
+  bot itself gave (the `tool_execution_log` rows `cerebro_registrar_via_cotizada`
+  leaves) and writes the GYD amount onto each open, money-less operation of
+  that rail with `_cerebro_fijar_monto_acordado` (an agreed amount, never
+  money). Quotes older than the last closed send do not count. Idempotent.
+  Called from `cerebro_repartir_envio`, `cerebro_registrar_deposito` and
+  `cerebro_verificar_coherencia_servicio` (after every turn, so the panel sees
+  it).
+- `cerebro_repartir_envio`: a part takes the amount recorded on its operation,
+  never the caller's number; and when no plan exists and the caller gives the
+  deposit holder more than the remainder of the recorded parts, the holder
+  takes the remainder. An under-assigned holder is left alone (deliberate
+  partial split). The plan-existence and under-assignment exceptions keep the
+  facts-not-a-refusal behaviour of 369/370.
+- Assertion `montos-cotizados.sql`: A (no deposit: the plan carries 13,000 /
+  15,600 despite the caller's wrong numbers), D (verified deposit on the Zelle
+  holder: the same correction, one mixed group), B (a person's amount is never
+  overwritten), C (old quotes ignored).
+- Staging: dry-run, apply, assertion, rollback OK (md5 restored). Related:
+  18 with 17 SAME and 1 DIFF by design (`partial-deposit-split` case 4: the
+  cup part's recorded 15,000 replaces the caller's 3,000, so the refusal is the
+  sum-over-deposit one; RED on base, PASS with 418); deposit set 50 with 50/49
+  and the same intentional DIFF.
+- Production: pending the owner's go-ahead.

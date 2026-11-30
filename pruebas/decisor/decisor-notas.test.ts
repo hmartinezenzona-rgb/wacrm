@@ -1320,7 +1320,7 @@ describe('Zelle + tarjeta: la mezcla la registra el bot (2026-11-30)', () => {
     zelle_nombre_cuenta: 'jose@gmail.com',
   };
 
-  it('ordena registrar_envio con el plan completo y no derivar_humano', () => {
+  it('ordena registrar por partes y el plan con repartir_envio', () => {
     // Production shape 2026-11-30: Zelle data plus a Cuban mobile; the 19-digit
     // number the customer sent was not parsed as a card, so only celularCtx is set.
     const s = correrDecisor({
@@ -1328,12 +1328,13 @@ describe('Zelle + tarjeta: la mezcla la registra el bot (2026-11-30)', () => {
     });
     const n = nota(s, 'MEZCLA DE VIAS') as string;
     expect(n).toBeDefined();
-    expect(n).toMatch(/registrar_envio/);
+    expect(n).toMatch(/agregar_servicio/);
+    expect(n).toMatch(/repartir_envio/);
     expect(n).toMatch(/PROHIBIDO llamar derivar_humano/);
     expect(n).toMatch(/Zelle/);
   });
 
-  it('con tarjeta y celular juntos tambien ordena registrar_envio', () => {
+  it('con tarjeta y celular juntos tambien ordena registrar por partes', () => {
     // Production shape 2026-11-30 (conversation 2540b84e): a 16-digit card plus the
     // phone took the beneficiary branch, and the note used to be skipped there.
     const s = correrDecisor({
@@ -1341,7 +1342,24 @@ describe('Zelle + tarjeta: la mezcla la registra el bot (2026-11-30)', () => {
     });
     const n = nota(s, 'MEZCLA DE VIAS') as string;
     expect(n).toBeDefined();
-    expect(n).toMatch(/registrar_envio/);
+    expect(n).toMatch(/repartir_envio/);
+  });
+
+  it('con varias tarjetas y Zelle manda la mezcla, no varios beneficiarios', () => {
+    const s = correrDecisor({
+      snapshot: {
+        ...base,
+        multi_beneficiario: true,
+        tarjetas: ['9227959875460417', '9760123443211234'],
+        celulares: ['53821203'],
+        tarjeta: '9760123443211234',
+        celular: '53821203',
+      },
+    });
+    expect(nota(s, 'ENVIO A VARIOS BENEFICIARIOS')).toBeUndefined();
+    const n = nota(s, 'MEZCLA DE VIAS') as string;
+    expect(n).toBeDefined();
+    expect(n).toMatch(/repartir_envio/);
   });
 
   it('sin datos cubanos no hay nota de mezcla', () => {

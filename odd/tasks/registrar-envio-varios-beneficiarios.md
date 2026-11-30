@@ -56,6 +56,9 @@ per-recipient amounts from the card writer. Tracked as a follow-up.
   rollback OK and `relacionadas` stays green.
 - [x] T4 Production (owner go-ahead 2026-11-30): `previa` VEREDICTO SEGURO, applied
   2026-11-30 18:42:47 UTC, `verificar` 1/1 equal (prod = staging, md5 `f0af7ce1`).
+- [x] T5 Root scope (owner): migration 424 writes several recipients for cards,
+  efectivo, Mexico and recarga, not only Zelle; assertion `registrar-envio-todos.sql`.
+- [ ] T6 Production for 424: `previa`, apply and verify after the owner's go-ahead.
 
 ## Checks
 
@@ -81,10 +84,35 @@ Staging, 2026-11-30 12:33 UTC:
 Production, 2026-11-30 18:42 UTC: `previa` VEREDICTO SEGURO, applied, `verificar`
 1/1 equal (prod md5 `f0af7ce1` = staging). Rollback: `ROLLBACK-423-*.sql`.
 
+## Root scope (owner: "arreglo de raíz, nada de parches")
+
+Owner (2026-11-30): the fix must cover every operation that can carry more than one
+beneficiary, not just Zelle.
+
+Migration 424 (`424_registrar_envio_todos_los_servicios.sql`):
+
+- clasica / tropical / cuban_card with 2-3 parts -> one `cerebro_guardar_reparto` call
+  with every card and its own share (the REPARTO block is the only format that carries
+  several cards); more than 3 is refused with `faltantes`.
+- efectivo_usd -> one recipient per POSITION (342), each with its USD amount.
+- mexico -> the second and later recipients are appended with `agregar` and their
+  amount instead of replacing the first.
+- recarga -> unchanged: `crm_registrar_numeros_recarga` already appends every number.
+- zelle -> 423.
+
+Staging, 2026-11-30 12:47 UTC: assertion `registrar-envio-todos.sql` (cases I cards,
+J cash, K Mexico, L recarga) -> dry-run OK, apply OK, assertion OK, rollback OK (md5
+igual al previo). `relacionadas 'cerebro_registrar_envio|cerebro_guardar_zelle|
+cerebro_guardar_beneficiario|crm_registrar'` -> TOTAL 74 | SAME 74 | DIFF 0.
+
+Pre-existing staging failures seen identically before and after: `saldo-model` case 11,
+`visa-model`, `writers-resolver` (2 cases), `zelle-payee-resave`, `implicit-declaration`.
+They are not caused by this change and are not covered here.
+
 ## Follow-up
 
-Several cards of one service (clasica / tropical) in one `registrar_envio` plan still
-replace each other: `cerebro_guardar_beneficiario` has no `agregar` path and no
-per-recipient amount, and the reparto branch demands the retired
-`registrar_reparto_multiple`. Needs its own migration.
+None known for the tool path. The panel and the calculator still treat a cash or
+Mexico operation with several recipients as one, which is a display concern, not a
+writing gap.
+
 

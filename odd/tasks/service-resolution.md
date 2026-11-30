@@ -443,3 +443,35 @@ or in the data, and the fix must serve the other problems we already have.
   sum-over-deposit one; RED on base, PASS with 418); deposit set 50 with 50/49
   and the same intentional DIFF.
 - Production: pending the owner's go-ahead.
+
+## M15 one writer: registrar_envio leaves the plan (419, staging) - 2026-11-30
+
+Owner's rule applied: the confirmed plan is written by ONE writer, and no
+number comes from the model. `registrar_envio` (411/412) already wrote the parts
+and recipients; `repartir_envio` was a second writer the agent called with
+numbers it computed itself, and the declaration path could split on its own with
+the resolver's minimums.
+
+- Migration 419: `cerebro_registrar_envio` takes each part's amount from the
+  latest quote for its rail (any number in the model's plan is replaced; quotes
+  before the last closed send do not count; the incoming total is ignored), and
+  with two or more parts it calls `_cerebro_reparto_planear` itself. If a
+  deposit was already verified before the plan, it applies it in the same
+  transaction. It sets `wacrm.registrar_envio=1` for its transaction, and
+  `_cerebro_aplicar_servicio_base`'s mixto branch, with that flag, records the
+  part but does NOT split (the single writer owns the split). Response carries
+  `plan` and `plan_aplicado`.
+- Decisor: the MEZCLA note orders ONE `registrar_envio` with both parts and each
+  recipient (amounts from the quote, no numbers); the 325/deposit notes order
+  `registrar_envio` instead of `repartir_envio`; the ENVIO MIXTO note forbids
+  changing the split. 280 tests green, md5 `edbb5d61`; staging published
+  (versionId f1a1c33e == activeVersionId).
+- n8n staging: the `repartir_envio` tool node removed from the agent (133
+  nodes, versionId 18b1269d == activeVersionId). The function stays in the
+  database for the panel and for a person.
+- Assertion `registrar-envio-unico.sql`: A (wrong numbers in the plan, quotes
+  win, plan left), B (deposit verified before the plan, the same call applies
+  it), C (single part, no plan), D (no quote and no amount, faltantes).
+  Related: 3 SAME (registrar-envio*) and 15 SAME (aplicar-servicio path).
+- Production: pending the owner's go-ahead (migration + Decisor + tool
+  removal).

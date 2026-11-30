@@ -11,7 +11,8 @@ BEGIN;
 --      answer says partial, 3,200 left unassigned and the pending part; the deposit is untouched
 --   2  the next verified deposit (15,000) attaches to the pending CUP operation (no new operation, card kept)
 --   3  parts above the verified deposit (44,000 deposited, 68,000 sent): facts, nothing changed, no group
---   4  a part below its minimum (cup 3000 with 80,000 verified): refused naming the part, nothing changed
+--   4  a part below its minimum (cup 3000 with 80,000 verified): 418 replaces the 3,000 with the
+--      recorded 15,000, so it is refused as parts over the deposit; nothing changed
 --   5  one covered part while others wait ("zelle 39000" with 39,000 verified): applied, no group, plan keeps the other two; the
 --      later deposit of exactly their total (44,000) splits them by itself
 --   6  one part and nothing pending: refused as before
@@ -129,7 +130,9 @@ BEGIN
   PERFORM pg_temp.p_datos(c.conv, 4);
   PERFORM pg_temp.p_verifica(c.conv, 80000, '90409990028004');
   v_a := cerebro_repartir_envio(c.conv, 'zelle 70000, cup 3000', 'q4b');
-  PERFORM pg_temp.p_eq('4 refused naming the part', (v_a LIKE 'REPARTO NO APLICADO%' AND v_a LIKE '%tarjeta CUP%' AND v_a LIKE '%3,000%' AND v_a LIKE '%5,000%')::text, 'true');
+  -- 418: the cup part already carries its agreed amount (15,000) from the plan; the caller's
+  -- 3,000 is replaced by the recorded amount, so the refusal is the sum-over-deposit one.
+  PERFORM pg_temp.p_eq('4 refused: recorded amount wins', (v_a LIKE 'REPARTO NO APLICADO%' AND v_a LIKE '%85,000%' AND v_a LIKE '%80,000%' AND v_a LIKE '%tarjeta CUP 15,000%')::text, 'true');
   PERFORM pg_temp.p_eq('4 nothing changed', pg_temp.p_grupos(c.conv) || '/' || (SELECT total_gyd::text FROM cerebro_reparto_planeado WHERE conversation_id = c.conv), '0/83000');
 
   -- 5 a single covered part while the others wait

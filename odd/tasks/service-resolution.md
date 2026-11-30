@@ -324,3 +324,31 @@ activeVersionId in both, Decisor unchanged.
   activeVersionId, Decisor unchanged).
 - Pending: a Decisor note ordering its use (one call with the complete plan before
   asking for the receipt), and a staging test of the mixed case.
+
+## M12 a late deposit opened a second recarga (417, staging) - 2026-11-29
+
+Production case (Mirialis, conversation 566b3200): the recarga was opened on
+11-28 with an AGREED 6,200 GYD (no money) and its number 59139012. The deposit
+arrived 22 h later; the writer opened a second recarga beside it (876d553c, the
+deposit and the number) and left the first one (fc64d2d4) empty until it was
+cancelled by hand on 11-30.
+
+- Reproduced on staging in a rolled-back transaction with the real functions:
+  one open recarga (agreed amount, one number, backdated 22 h) + a 6,200 GYD
+  deposit -> three open operations became two, the receipt on the new one.
+- Cause: 391's freshness window (`completar_ventana_horas`, 6 h) refused the
+  day-old operation as a deposit target even though it was the conversation's
+  only operation of that rail and carried the agreed amount. The resolver
+  already named recarga; the writer reacted by creating a new one.
+- Migration 417 (`cerebro_registrar_deposito`, live body + one eligibility
+  clause): past the window an operation is still this deposit's target when
+  `cerebro_riel_op(ro.id)` equals the service the resolver named and it holds
+  an AGREED amount or is completely empty (no amount, no current recipient).
+  391's protection stays: an operation with a recipient of its own, or another
+  rail, is not reused.
+- Assertion `deposito-reutiliza-acordado.sql`: A stale agreed reused; B foreign
+  rail not reused; C fresh reused; D with money reused; E recipient-only not
+  reused; F empty reused. RED before applying (A and F), green after.
+- Staging cycle: dry-run, apply, assertion, rollback OK (md5 restored);
+  related assertions 49 SAME, 0 DIFF.
+- Production: pending the owner's go-ahead. 414 is not used; next free is 417.

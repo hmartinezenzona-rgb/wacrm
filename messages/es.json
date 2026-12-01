@@ -514,7 +514,8 @@
     },
     "board": {
       "dropDealHere": "Nadie en esta columna",
-      "addDeal": "Nuevo prospecto"
+      "addDeal": "Nuevo prospecto",
+      "total": "Total"
     },
     "card": {
       "noContact": "Sin cliente",

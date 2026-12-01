@@ -14,6 +14,7 @@
  */
 
 export const THEME_IDS = [
+  "teal",
   "tinta",
   "violet",
   "emerald",
@@ -24,10 +25,10 @@ export const THEME_IDS = [
 
 export type ThemeId = (typeof THEME_IDS)[number];
 
-export const DEFAULT_THEME: ThemeId = "tinta";
+export const DEFAULT_THEME: ThemeId = "teal";
 
-// v2: al pasar al estilo Attio (dic 2026) todos arrancan en tinta y claro.
-export const STORAGE_KEY = "wacrm.theme.v2";
+// v3: al pasar al look ligero (dic 2026) todos arrancan en teal y claro.
+export const STORAGE_KEY = "wacrm.theme.v3";
 
 /**
  * MODE — the light/dark dimension, orthogonal to the accent theme.
@@ -69,6 +70,12 @@ export interface ThemeMeta {
 }
 
 export const THEMES: ReadonlyArray<ThemeMeta> = [
+  {
+    id: "teal",
+    name: "Teal",
+    tagline: "Ligero y claro: un solo acento verde azulado, el resto neutro.",
+    swatch: "oklch(0.511 0.086 186)",
+  },
   {
     id: "tinta",
     name: "Tinta",

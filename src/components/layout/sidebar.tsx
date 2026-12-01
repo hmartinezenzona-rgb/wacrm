@@ -101,17 +101,6 @@ const SECCIONES_MENU: Record<Seccion, NavItem> = {
   contacts: { href: "/contacts", labelKey: "contacts", icon: Users },
 };
 
-// Color de cada sección (estilo Attio: el color va en el ícono, no en el fondo).
-const COLOR_SECCION: Record<string, string> = {
-  "/pipelines": "text-orange-500",
-  "/inbox": "text-blue-500",
-  "/catalogo": "text-amber-500",
-  "/cocinar": "text-emerald-500",
-  "/menu": "text-pink-500",
-  "/contacts": "text-violet-500",
-  "/settings": "text-muted-foreground",
-};
-
 const bottomNavItems = [
   { href: "/settings", labelKey: "settings", icon: Settings },
 ];
@@ -201,7 +190,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
         aria-label="Primary"
       >
         {/* Negocio arriba a la izquierda y buscador (estilo Attio). */}
-        <div className="shrink-0 px-3 pb-2 pt-3">
+        <div className="shrink-0 px-3.5 pb-2 pt-5">
           <div className="flex items-center gap-2">
             <Link
               href="/pipelines"
@@ -237,7 +226,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               setTimeout(() => window.dispatchEvent(new Event("buscar-contacto")), 50);
             }}
           >
-            <label className="flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2.5 text-muted-foreground focus-within:border-ring">
+            <label className="flex h-8 items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-muted-foreground focus-within:border-ring">
               <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
               <input
                 value={busqueda}
@@ -251,7 +240,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
         </div>
 
         {/* Main navigation */}
-        <nav className="flex-1 overflow-y-auto px-3 py-2">
+        <nav className="flex-1 overflow-y-auto px-3.5 py-2">
           <ul className="flex flex-col gap-0.5">
             {navItems.map((item) => {
               const isActive =
@@ -274,13 +263,13 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                     href={item.href}
                     className={cn(
                       // Taller on mobile so fingers can hit the row reliably (≥44px).
-                      "flex items-center gap-2.5 rounded-md px-2.5 py-2.5 text-[13.5px] transition-colors lg:py-1.5",
+                      "flex min-h-10 items-center gap-3 rounded-lg px-3 text-[13px] transition-colors",
                       isActive
-                        ? "bg-sidebar-accent font-medium text-foreground"
-                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-foreground",
+                        ? "bg-primary-soft font-semibold text-primary-soft-foreground"
+                        : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground",
                     )}
                   >
-                    <item.icon className={cn("h-4 w-4", COLOR_SECCION[item.href])} />
+                    <item.icon className="h-[18px] w-[18px] shrink-0" />
                     <span className="flex-1">{t(item.labelKey as string)}</span>
                     {item.beta && (
                       <span
@@ -323,13 +312,13 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                   <Link
                     href={item.href}
                     className={cn(
-                      "flex items-center gap-2.5 rounded-md px-2.5 py-2.5 text-[13.5px] transition-colors lg:py-1.5",
+                      "flex min-h-10 items-center gap-3 rounded-lg px-3 text-[13px] transition-colors",
                       isActive
-                        ? "bg-sidebar-accent font-medium text-foreground"
-                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-foreground",
+                        ? "bg-primary-soft font-semibold text-primary-soft-foreground"
+                        : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground",
                     )}
                   >
-                    <item.icon className={cn("h-4 w-4", COLOR_SECCION[item.href])} />
+                    <item.icon className="h-[18px] w-[18px] shrink-0" />
                     {t(item.labelKey as string)}
                   </Link>
                 </li>
@@ -339,7 +328,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
         </nav>
 
         {/* User section */}
-        <div className="shrink-0 border-t border-border p-3">
+        <div className="shrink-0 border-t border-sidebar-border p-3.5">
           {/* Account name display — surfaced only when the account
               name differs from the user's own name (see
               `showAccountStrip`). For a default solo account the two

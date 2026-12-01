@@ -512,7 +512,8 @@
     },
     "board": {
       "dropDealHere": "Sin encargos aquí",
-      "addDeal": "Nuevo encargo"
+      "addDeal": "Nuevo encargo",
+      "total": "Total"
     },
     "card": {
       "noContact": "Sin cliente",

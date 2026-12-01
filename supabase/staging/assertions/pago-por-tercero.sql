@@ -14,6 +14,9 @@
 --            por_tercero_servicio_invalido (ZELLE, COMBO, mixed parts); the operation stays ready_to_transfer; CHECK constraint
 --   case 6   revert + re-complete keeps the mark and the cost, feeds the same cost, consumes nothing (also when the RPC is re-run)
 --   case 7   a rates re-cost of a third-party entry is refused (22023 por_tercero_sin_tasas) and leaves it untouched
+--   case i   p_por_tercero NULL keeps the stored mark (a given cost replaces the stored one; a cost on an unmarked operation is refused)
+--   case j   false together with a cost is refused (por_tercero_costo_invalido)
+--   case h   false clears the stored mark: the USD block applies again, with balance it completes, consumes and books the lot cost
 --   case 8   old overloads are gone, new ones are executable by authenticated and not by anon
 --
 -- Run it as: BEGIN; \i 428_pago_por_tercero.sql; \i this file; ROLLBACK;  (STAGING only). Ends in RAISE EXCEPTION 'ALL PASS (rolled back on purpose)'.
@@ -263,6 +266,47 @@ BEGIN
   v_e := pg_temp.pt_entry(v_op3, 'CUP');
   v_res := pg_temp.pt_try(format('SELECT crm_corregir_tasas_entrada_calculadora(%L, 240)', v_e.id), v_admin);
   v_fail := v_fail + pg_temp.pt_chk('7.control: an entry of an unmarked operation is still re-costed', v_res = 'OK', v_res);
+
+  -- ---- case 9 (i): NULL keeps the stored mark; a given cost replaces the stored one ------------------------------------------------------
+  PERFORM pg_temp.pt_revert(v_op1, v_agent);
+  v_res := pg_temp.pt_try(format('SELECT crm_entregar_operacion(%L, ''{"mode":"skip_proof"}''::jsonb, true, NULL, NULL, 9000)', v_op1), v_agent);
+  v_e := pg_temp.pt_entry(v_op1, 'CLASICA');
+  v_fail := v_fail + pg_temp.pt_chk('i.NULL mark + a cost keeps the mark and replaces the cost (invertido 9000, retorno 17000), nothing consumed',
+    v_res = 'OK' AND v_e.invertido_gyd = 9000 AND v_e.retorno_gyd = 17000 AND v_e.cost_gyd = 9000 AND pg_temp.pt_usd_rows(v_op1) = 0
+    AND pg_temp.pt_flag(v_op1) IN ('true/9000', 'true/9000.00', 'true/9000.0'), format('res=%s inv=%s flag=%s', v_res, v_e.invertido_gyd, pg_temp.pt_flag(v_op1)));
+  v_res := pg_temp.pt_try(format('SELECT crm_entregar_operacion(%L, ''{"mode":"skip_proof"}''::jsonb, true, NULL, NULL, 100)', v_op4), v_agent);
+  v_fail := v_fail + pg_temp.pt_chk('i.NULL mark + a cost on an unmarked operation is refused (por_tercero_costo_invalido)', v_res LIKE '22023|por_tercero_costo_invalido%', v_res);
+  v_res := pg_temp.pt_try(format('SELECT crm_cerrar_operacion_manual(%L, NULL, false, ''clasica'', NULL, NULL, -1)', v_op5), v_admin);
+  v_fail := v_fail + pg_temp.pt_chk('i.a non-positive cost is refused even with a NULL mark', v_res LIKE '22023|por_tercero_costo_invalido%', v_res);
+
+  -- ---- case 10 (j): false together with a cost is refused ---------------------------------------------------------------------------------
+  PERFORM pg_temp.pt_revert(v_op1, v_agent);
+  v_res := pg_temp.pt_try(format('SELECT crm_entregar_operacion(%L, ''{"mode":"skip_proof"}''::jsonb, true, NULL, false, 100)', v_op1), v_agent);
+  v_fail := v_fail + pg_temp.pt_chk('j.false + cost is refused (delivery)', v_res LIKE '22023|por_tercero_costo_invalido%', v_res);
+  v_res := pg_temp.pt_try(format('SELECT crm_cerrar_operacion_manual(%L, NULL, false, ''clasica'', NULL, false, 100)', v_op5), v_admin);
+  v_fail := v_fail + pg_temp.pt_chk('j.false + cost is refused (manual close)', v_res LIKE '22023|por_tercero_costo_invalido%', v_res);
+  v_fail := v_fail + pg_temp.pt_chk('j.the stored mark is untouched by the refusal',
+    pg_temp.pt_flag(v_op1) IN ('true/9000', 'true/9000.00', 'true/9000.0') AND (SELECT status FROM remittance_operations WHERE id = v_op1) = 'ready_to_transfer', pg_temp.pt_flag(v_op1));
+
+  -- ---- case 11 (h): false clears the stored mark and the normal path applies again ---------------------------------------------------------
+  v_res := pg_temp.pt_try(format('SELECT crm_entregar_operacion(%L, ''{"mode":"skip_proof"}''::jsonb, true, NULL, false)', v_op1), v_agent);
+  v_fail := v_fail + pg_temp.pt_chk('h.false on a marked operation with no balance hits the USD block again', v_res LIKE '22023|usd_inventory_insufficient:CLASICA:100%', v_res);
+  v_fail := v_fail + pg_temp.pt_chk('h.the refused call left the stored mark as it was',
+    pg_temp.pt_flag(v_op1) IN ('true/9000', 'true/9000.00', 'true/9000.0'), pg_temp.pt_flag(v_op1));
+  PERFORM pg_temp.pt_claims(v_admin);
+  PERFORM crm_cargar_lote_usd(v_acc, v_ca.id, 100, 100, now() - interval '1 day', 'L428');
+  PERFORM pg_temp.pt_claims(NULL);
+  v_res := pg_temp.pt_try(format('SELECT crm_entregar_operacion(%L, ''{"mode":"skip_proof"}''::jsonb, true, NULL, false)', v_op1), v_agent);
+  v_e := pg_temp.pt_entry(v_op1, 'CLASICA');
+  v_fail := v_fail + pg_temp.pt_chk('h.with balance, false completes: mark and cost cleared, 100 USD consumed, invertido = 100 USDT * 238, cost_gyd NULL',
+    v_res = 'OK' AND pg_temp.pt_flag(v_op1) = 'false/null' AND pg_temp.pt_usd_rows(v_op1) > 0 AND pg_temp.pt_near(v_e.invertido_gyd, 100 * 238) AND v_e.cost_gyd IS NULL,
+    format('res=%s flag=%s inv=%s cost=%s rows=%s', v_res, pg_temp.pt_flag(v_op1), v_e.invertido_gyd, v_e.cost_gyd, pg_temp.pt_usd_rows(v_op1)));
+  v_fail := v_fail + pg_temp.pt_chk('h.the audit row says the mark was cleared',
+    EXISTS (SELECT 1 FROM remittance_admin_audit WHERE row_id = v_op1 AND action = 'human_delivery' AND after ->> 'por_tercero' = 'false'));
+  -- and a plain re-delivery of the unmarked operation stays unmarked (NULL keeps "no mark")
+  PERFORM pg_temp.pt_revert(v_op1, v_agent);
+  v_res := pg_temp.pt_try(format('SELECT crm_entregar_operacion(%L, ''{"mode":"skip_proof"}''::jsonb, true, NULL)', v_op1), v_agent);
+  v_fail := v_fail + pg_temp.pt_chk('h.NULL on an unmarked operation stays unmarked and consumes again', v_res = 'OK' AND pg_temp.pt_flag(v_op1) = 'false/null' AND pg_temp.pt_usd_rows(v_op1) > 0, v_res);
 
   -- ---- case 8: signatures and grants -----------------------------------------------------------------------------------------------------
   v_fail := v_fail + pg_temp.pt_chk('8.the old overloads are gone',

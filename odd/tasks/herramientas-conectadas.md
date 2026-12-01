@@ -69,7 +69,13 @@ Out of scope: the panel, and rewriting the Decisor from scratch.
   on the baseline, 1 flipped green = known noise). Deployed to staging: versionId
   `02dd778e`, prompt byte-identical to the candidate, `verificar-prompt staging`
   OK (10 tools named, all connected).
-- [ ] T6 Production, after go-ahead.
+- [x] T6 Production (owner go-ahead 2026-12-01 08:22 UTC): migration 426 applied
+  and `VERIFICADO: 2/2 iguales`; workflow `f4ba2ed8` active (destino auto wired
+  from `Snapshot final`, `modificar_operacion` connected, 12 tools, Decisor
+  `18215553`), prompt V2 deployed byte-identical, `verificar-prompt produccion`
+  OK. Backup `produccion-...-11ecf1ed-...-20261201-022225.json`.
+- [ ] T7 Docs: close `herramientas-prompt-agente.md` follow-up; engram note; the
+  first real card+phone turn must be observed without `max_iterations`.
 - [ ] T7 Docs: close `herramientas-prompt-agente.md` follow-up; engram note.
 
 ## Checks

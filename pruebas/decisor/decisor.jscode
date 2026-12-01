@@ -313,8 +313,8 @@ const cubanoRegistrado = !!(tarjetaCtx && celularCtx) && regBen.some((b) => b.t 
 // (gate 82, 2026-10-02) REPARTO EN CURSO, MONTO EN GYD DE UN REPARTO Y MINIMOS DE DEPOSITO.
 // Staging test 2 (2026-10-02 03:36 UTC): two cards, one phone, "5 mil a cada una". With the reparto
 // saved, the later bursts are not multi_beneficiario, and the accumulated card + phone (Merge
-// beneficiario) sent the model to gestionar_beneficiario, which replaced the reparto by one card.
-// Migration 184 refuses that in the DB; this note keeps the model on registrar_reparto_multiple.
+// beneficiario) sent the model to a single-card writer, which replaced the reparto by one card.
+// Migration 184 refuses that in the DB; this note keeps the model on registrar_envio.
 // The amount "5 mil a cada una" was ignored: the deposit minimums were not in the context, so the
 // model could not tell that 5,000 GYD per card only fits a CUP remesa (Clasica/Tropical start at
 // 13,000). The minimums come from cerebro_config through `Contexto conversacion` (ctx.minimos).
@@ -337,8 +337,8 @@ const g82NotaReparto = () => {
   return 'REPARTO EN CURSO entre ' + g82Slots.length + ' tarjetas. Guardado ahora: ' + lineas.join('; ') + '. '
     + (faltas.length ? 'FALTA: ' + faltas.join(', ') + '. Pidelo con naturalidad, UNA pregunta por mensaje. '
                      : 'Esta COMPLETO: confirmaselo al cliente con todos los datos en *negrita*. ')
-    + 'Cualquier dato de estas tarjetas (celular, monto) se guarda con registrar_reparto_multiple, por posicion,'
-    + ' con cadena vacia en lo que no cambia. PROHIBIDO llamar gestionar_beneficiario mientras haya un reparto: no'
+    + 'Cualquier dato de estas tarjetas (celular, monto) se guarda con registrar_envio, una parte por tarjeta y en el'
+    + ' orden de las posiciones, con los datos que ya tengas. PROHIBIDO usar otra herramienta para completar el reparto: no'
     + ' completa el reparto. Si el cliente dice que un dato vale para todas ("el celular es el mismo para las dos"),'
     + ' ponlo en TODAS las posiciones. Si da una tarjeta que no esta en el reparto o parece cambiar de idea, PREGUNTALE'
     + ' antes de guardar nada.';
@@ -402,7 +402,7 @@ if (g82EnReparto && g82Montos.length && !g82MonedaDicha) {
   } else if (!(g82Min.cup && g82Min.usd)) {
     g82NotaMonto = base + 'Por tarjeta: ' + porTarjeta.map((v, i) => (i + 1) + ') ' + g82N(v) + ' GYD').join('; ')
       + '. Si no sabes si es CUP o USD (Clasica/Tropical), PREGUNTALO; si es CUP, conviertelo con calcular_envio, guardalo con'
-      + ' registrar_reparto_multiple y confirmaselo.';
+      + ' registrar_envio (una parte por tarjeta, con su monto_gyd) y confirmaselo.';
   } else {
     // Final owner rule (2026-10-02): VALIDITY is per deposit, CURRENCY is per card. The whole reparto is
     // one deposit, so only a TOTAL below the CUP minimum is refused ("3 mil a cada una" = 6,000 GYD is a
@@ -423,7 +423,7 @@ if (g82EnReparto && g82Montos.length && !g82MonedaDicha) {
         + ' GYD), asi que se reparte tal como lo pide el cliente aunque una tarjeta reciba menos de esa cifra.');
       if (cup.length) partes.push('Para ' + pos(cup) + ' el monto no llega al minimo de ningun otro servicio (Clasica/Tropical '
         + g82N(g82Min.usd) + ' GYD), asi que es remesa en CUP: conviertelo a CUP con calcular_envio, guarda los CUP en su'
-        + ' posicion con registrar_reparto_multiple (m1, m2...) y confirmaselo al cliente: GYD que deposita y CUP que recibe.'
+        + ' posicion con registrar_envio (una parte por tarjeta, con su monto_gyd) y confirmaselo al cliente: GYD que deposita y CUP que recibe.'
         + ' PROHIBIDO dejar el monto sin guardar y sin decir nada.');
       if (duda.length) partes.push('Para ' + pos(duda) + ' el monto puede ser remesa en CUP o tarjeta Clasica/Tropical en USD'
         + ' (minimo ' + g82N(g82Min.usd) + ' GYD): PREGUNTA en una linea si lo quiere en CUP o en USD antes de guardar ese monto.');
@@ -767,25 +767,25 @@ if (mezclaZelle) {
   const cuentaMezcla = [s.zelle_nombre ? 'nombre ' + s.zelle_nombre : null,
                         s.zelle_celular ? 'celular de EEUU ' + s.zelle_celular : null,
                         s.zelle_correo ? 'correo ' + s.zelle_correo : null].filter(Boolean).join(' y ');
-  notas.push('MEZCLA DE VIAS EN EL MISMO ENVIO: llegaron datos de Zelle (' + cuentaMezcla + ') y TAMBIEN datos cubanos (tarjeta o celular). ESTO LO REGISTRAS TU, no lo pases a una persona, y en UNA sola llamada: llama registrar_envio con las DOS partes y los datos de cada destinatario: de Zelle, nombre y cuenta; de la parte cubana, SOLO tarjeta y celular (NUNCA nombre; el celular se pide siempre pero si el cliente no lo da se registra igual). NO pongas tu los montos: cada parte toma el monto de la cotizacion que ya diste; si mandas numeros, igual manda la cotizacion. La misma tool deja el plan y, si el deposito ya esta, lo reparte. Al confirmar, la parte cubana va con tarjeta y celular, sin nombre. Si responde ok=false, lee faltantes y pide exactamente eso. No uses agregar_servicio, modificar_operacion ni repartir_envio para esto. PROHIBIDO decir que quedo cubierto antes de que la tool devuelva ok. PROHIBIDO llamar derivar_humano por esta mezcla.');
+  notas.push('MEZCLA DE VIAS EN EL MISMO ENVIO: llegaron datos de Zelle (' + cuentaMezcla + ') y TAMBIEN datos cubanos (tarjeta o celular). ESTO LO REGISTRAS TU, no lo pases a una persona, y en UNA sola llamada: llama registrar_envio con las DOS partes y los datos de cada destinatario: de Zelle, nombre y cuenta; de la parte cubana, SOLO tarjeta y celular (NUNCA nombre; el celular se pide siempre pero si el cliente no lo da se registra igual). NO pongas tu los montos: cada parte toma el monto de la cotizacion que ya diste; si mandas numeros, igual manda la cotizacion. La misma tool deja el plan y, si el deposito ya esta, lo reparte. Al confirmar, la parte cubana va con tarjeta y celular, sin nombre. Si responde ok=false, lee faltantes y pide exactamente eso. No uses modificar_operacion para esto. PROHIBIDO decir que quedo cubierto antes de que la tool devuelva ok. PROHIBIDO llamar derivar_humano por esta mezcla.');
   toolsPendientes.push('registrar_envio con las dos partes y los datos de cada destinatario');
 }
 if (s.multi_beneficiario && !mezclaZelle) {
   const nt = (s.tarjetas || []).length;
-  notas.push('ENVIO A VARIOS BENEFICIARIOS: el cliente dio ' + nt + ' tarjetas (' + (s.tarjetas || []).join(', ') + ')' + ((s.celulares || []).length ? ' y estos celulares (' + s.celulares.join(', ') + ')' : ' y ningun celular todavia') + '. NO se registro nada automaticamente. ESTO LO ATIENDES TU: NO llames derivar_humano. Faltan dos cosas y las pides con naturalidad, UNA pregunta por mensaje: el celular que corresponde a cada tarjeta, y CUANTOS CUP recibe cada persona. Llama registrar_reparto_multiple YA con lo que tengas (cadena vacia en lo que falte) y otra vez con cada dato nuevo; pide lo que la herramienta diga que FALTA. Si el cliente quiere repartir entre MAS DE 3 personas, ahi si llama derivar_humano.');
+  notas.push('ENVIO A VARIOS BENEFICIARIOS: el cliente dio ' + nt + ' tarjetas (' + (s.tarjetas || []).join(', ') + ')' + ((s.celulares || []).length ? ' y estos celulares (' + s.celulares.join(', ') + ')' : ' y ningun celular todavia') + '. NO se registro nada automaticamente. ESTO LO ATIENDES TU: NO llames derivar_humano. Faltan dos cosas y las pides con naturalidad, UNA pregunta por mensaje: el celular que corresponde a cada tarjeta, y CUANTOS CUP recibe cada persona. Llama registrar_envio YA con una parte por tarjeta y lo que tengas (sin monto_gyd si todavia no lo sabes) y otra vez con cada dato nuevo; pide lo que la herramienta diga que FALTA. Si el cliente quiere repartir entre MAS DE 3 personas, ahi si llama derivar_humano.');
   if (g82RepartoVigente) notas.push(g82NotaReparto());
 } else if (g82RepartoVigente) {
   notas.push(g82NotaReparto());
 } else if (tarjetaCtx && celularCtx && regBenDisponible && !cubanoRegistrado) {
-  notas.push('TARJETA Y CELULAR DETECTADOS PERO NO REGISTRADOS: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + '. Todavia NO estan guardados en el envio. Llama gestionar_beneficiario EN ESTE MISMO TURNO con esos datos y confirmaselos al cliente con la tarjeta y el celular COMPLETOS en *negrita*. PROHIBIDO decir anotado sin haber llamado la herramienta.');
-  toolsPendientes.push('gestionar_beneficiario con tarjeta "' + tarjetaCtx + '" y celular "' + celularCtx + '"');
+  notas.push('TARJETA Y CELULAR DETECTADOS PERO NO REGISTRADOS: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + '. Todavia NO estan guardados en el envio. Llama registrar_envio EN ESTE MISMO TURNO con una parte para esa tarjeta y ese celular y confirmaselos al cliente con la tarjeta y el celular COMPLETOS en *negrita*. PROHIBIDO decir anotado sin haber llamado la herramienta.');
+  toolsPendientes.push('registrar_envio con una parte para la tarjeta "' + tarjetaCtx + '" y el celular "' + celularCtx + '"');
 } else if (tarjetaCtx && celularCtx) {
   if (soloAcuse) {
     notas.push('Beneficiario YA REGISTRADO automaticamente en el tablero: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + '. El cliente solo acusa recibo: responde en UNA frase corta confirmando que quedo registrado; NO repitas tarjeta ni celular si ya se confirmaron en el turno anterior.');
   } else if (veniaDeAntes) {
     notas.push('Beneficiario YA REGISTRADO automaticamente en el tablero: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + ' (uno de los dos lo dio antes en esta misma conversacion; el sistema los junto). El beneficiario YA se confirmo en un turno anterior: NO repitas tarjeta ni celular; confirma solo lo nuevo (el deposito y/o el reparto).');
   } else {
-    notas.push('Beneficiario YA REGISTRADO automaticamente en el tablero: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + (veniaDeAntes ? ' (uno de los dos lo dio antes en esta misma conversacion; el sistema los junto)' : '') + '. NO llames gestionar_beneficiario (ya esta hecho, igual que el deposito). OBLIGATORIO: tu respuesta a ESTE lote DEBE incluir la confirmacion de estos datos con palabras, tarjeta y celular COMPLETOS en *negrita* — aunque el lote traiga ademas un audio o texto hablando de otra cosa, la confirmacion va en el mismo mensaje. Responder solo al resto (un "aqui estoy pendiente" pelado) es un ERROR GRAVE. PROHIBIDO pedirle los datos del beneficiario: ya los dio.');
+    notas.push('Beneficiario YA REGISTRADO automaticamente en el tablero: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + (veniaDeAntes ? ' (uno de los dos lo dio antes en esta misma conversacion; el sistema los junto)' : '') + '. NO llames registrar_envio para esto (ya esta hecho, igual que el deposito). OBLIGATORIO: tu respuesta a ESTE lote DEBE incluir la confirmacion de estos datos con palabras, tarjeta y celular COMPLETOS en *negrita* — aunque el lote traiga ademas un audio o texto hablando de otra cosa, la confirmacion va en el mismo mensaje. Responder solo al resto (un "aqui estoy pendiente" pelado) es un ERROR GRAVE. PROHIBIDO pedirle los datos del beneficiario: ya los dio.');
   }
 } else if (visaEnCurso) {
   notas.push('OPERACION EN CURSO: EXTENSION DE VISA, no remesa. NO hace falta ningun dato de destino: PROHIBIDO pedir tarjeta, celular, cuenta o datos de quien recibe. El cliente llena el formulario de la extension (https://acortar.link/extension_de_visa) y paga 5,000 GYD por persona por MMG, todo por adelantado; la captura del deposito la manda por aqui. Si confirma que quiere hacerla, llama abrir_extension_visa con cuantas personas. Despues de pagar, el equipo sube la aplicacion y le avisa.');
@@ -816,7 +816,7 @@ if (s.multi_beneficiario && !mezclaZelle) {
 
 // ZELLE: el beneficiario no recibe CUP en una tarjeta, recibe DOLARES.
 if (zelleVarios) {
-  notas.push('VARIAS CUENTAS ZELLE DETECTADAS: ' + zelleCuentas.join(', ') + '. NO registres ninguna todavía ni mezcles un nombre con un número. Confirma con el cliente, UNA por UNA, qué nombre va con cada cuenta y cuánto va a cada una; después registra cada cuenta por separado con registrar_beneficiario_zelle (posicion/agregar/monto). PROHIBIDO asumir que el primer nombre va con el primer número.');
+  notas.push('VARIAS CUENTAS ZELLE DETECTADAS: ' + zelleCuentas.join(', ') + '. NO registres ninguna todavía ni mezcles un nombre con un número. Confirma con el cliente, UNA por UNA, qué nombre va con cada cuenta y cuánto va a cada una; después registra cada cuenta por separado con registrar_envio (una parte de servicio zelle por cuenta, con su nombre y su zelle_cuenta). PROHIBIDO asumir que el primer nombre va con el primer número.');
 }
 if (s.datos_zelle && !zelleVarios) {
   const cuenta = [s.zelle_nombre ? 'nombre ' + s.zelle_nombre : null,
@@ -839,9 +839,9 @@ if (s.datos_zelle && !zelleVarios) {
     // tool no sirve de nada y encima es una llamada mas que intentar — o sea, una
     // oportunidad mas de que salga el DSML. Solo se pide cuando no cuajo.
     if (!zelleRegistrado && zelleNomCtx && zelleCtaCtx) {
-      toolsPendientes.push('registrar_beneficiario_zelle con nombre "' + zelleNomCtx + '" y cuenta LITERAL "' + zelleCtaCtx + '"');
+      toolsPendientes.push('registrar_envio con una parte de servicio zelle: nombre "' + zelleNomCtx + '" y zelle_cuenta LITERAL "' + zelleCtaCtx + '"');
     }
-    notas.push('DATOS DE ZELLE DETECTADOS: ' + cuenta + '. ' + (zelleMixto ? "El cliente quiere ZELLE y ADEMAS el resto en CUP/tarjeta: NO le digas que no hay CUP ni le prohibas pedir la tarjeta; confirma la cuenta Zelle y pide la tarjeta y el celular de la parte CUP." : "Este cliente quiere ZELLE (no CUP ni tarjeta Clasica/Tropical). PROHIBIDO pedirle tarjeta ni celular cubano.") + ' Confirmaselos COPIADOS TAL CUAL, sin cambiar ni un caracter, en *negrita*. El NOMBRE de la cuenta es OBLIGATORIO: si no lo ha dado, pideselo.' + (zelleRegistrado ? ' YA ESTA REGISTRADO EN EL TABLERO: NO hay ninguna tool que llamar para esto, solo confirmaselo con palabras.' : ' NO ESTA REGISTRADO TODAVIA. Llama registrar_beneficiario_zelle EN ESTE MISMO TURNO con lo que haya (el nombre y/o la cuenta, la cuenta LITERAL tal como esta aqui arriba) y pide lo que falte.'));
+    notas.push('DATOS DE ZELLE DETECTADOS: ' + cuenta + '. ' + (zelleMixto ? "El cliente quiere ZELLE y ADEMAS el resto en CUP/tarjeta: NO le digas que no hay CUP ni le prohibas pedir la tarjeta; confirma la cuenta Zelle y pide la tarjeta y el celular de la parte CUP." : "Este cliente quiere ZELLE (no CUP ni tarjeta Clasica/Tropical). PROHIBIDO pedirle tarjeta ni celular cubano.") + ' Confirmaselos COPIADOS TAL CUAL, sin cambiar ni un caracter, en *negrita*. El NOMBRE de la cuenta es OBLIGATORIO: si no lo ha dado, pideselo.' + (zelleRegistrado ? ' YA ESTA REGISTRADO EN EL TABLERO: NO hay ninguna tool que llamar para esto, solo confirmaselo con palabras.' : ' NO ESTA REGISTRADO TODAVIA. Llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio zelle (el nombre y/o la zelle_cuenta, la cuenta LITERAL tal como esta aqui arriba) y pide lo que falte.'));
   }
 }
 }
@@ -1112,15 +1112,15 @@ if (!sabeDestino && !s.multi_beneficiario && datosAMedias) {
   // A customer waiting for a third party's data is not asked again (esperaTercero note): save, ask nothing.
   const g83Pide = esperaTercero ? ', sin pedirle nada mas: espera los datos de otra persona. ' : ' y pide lo que te responda que FALTA. ';
   const g83Guardar = tarjetaCtx
-    ? 'Las herramientas aceptan datos a medias: llama gestionar_beneficiario EN ESTE MISMO TURNO con la tarjeta ' + tarjetaCtx
+    ? 'Las herramientas aceptan datos a medias: llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio ' + ((R && (rielR || declaradoR)) || 'cuban_card') + ' y la tarjeta ' + tarjetaCtx
       + (celularCtx ? ' y el celular ' + celularCtx : ' (celular vacio)') + g83Pide
     : (zelleNomCtx || zelleCtaCtx)
-      ? 'Las herramientas aceptan datos a medias: llama registrar_beneficiario_zelle EN ESTE MISMO TURNO con lo que haya' + g83Pide
+      ? 'Las herramientas aceptan datos a medias: llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio zelle: el nombre y/o la zelle_cuenta que haya' + g83Pide
       : (R && (rielR || declaradoR) === 'recarga')
-        ? 'Es una RECARGA: llama registrar_numeros_recarga EN ESTE MISMO TURNO con el numero (sin tarjeta, una recarga no la lleva). PROHIBIDO pedir tarjeta o datos de tarjeta para una recarga: el unico dato es el NUMERO cubano. '
+        ? 'Es una RECARGA: llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio recarga y numeros_recarga con el numero (sin tarjeta, una recarga no la lleva). PROHIBIDO pedir tarjeta o datos de tarjeta para una recarga: el unico dato es el NUMERO cubano. '
         : (R && (rielR || declaradoR) === 'mexico')
-          ? 'Es un envio a MEXICO: el celular solo sirve para el retiro sin tarjeta; guarda con registrar_destinatario_mexico cuando tengas la CLABE completa (cuenta) o solo el banco, Bancoppel o BBVA (retiro). En el retiro NO pidas nombre ni telefono de quien retira: el codigo se manda al cliente que pago. No uses la herramienta de la tarjeta cubana. '
-          : 'Si es para una remesa (no una recarga), llama gestionar_beneficiario con el celular y pide la tarjeta. ';
+          ? 'Es un envio a MEXICO: el celular solo sirve para el retiro sin tarjeta; guarda con registrar_envio, una parte de servicio mexico, cuando tengas la CLABE completa (cuenta, tipo_mexico cuenta) o solo el banco, Bancoppel o BBVA (retiro, tipo_mexico retiro). En el retiro NO pidas nombre ni telefono de quien retira: el codigo se manda al cliente que pago. No uses la herramienta de la tarjeta cubana. '
+          : 'Si es para una remesa (no una recarga), llama registrar_envio con una parte de servicio ' + ((R && (rielR || declaradoR)) || 'cuban_card') + ' y el celular, y pide la tarjeta. ';
   notas.push('TODAVIA NO HAY BENEFICIARIO REGISTRADO: el sistema NO ha guardado a quien recibe. ' + g83Guardar + 'Hasta que la herramienta responda que quedo guardado, PROHIBIDO decir "anotado", "queda confirmado", "ya quedo registrado", "lo tengo guardado" ni ninguna formula que suene a que los datos de quien recibe ya estan en el sistema. Puedes repetirle un dato PREGUNTANDO para que te lo confirme, pero nunca afirmando que lo guardaste. Y si el cliente YA te lo confirmo y aun asi ves esta nota, no es un despiste: es que el dato que dio NO es valido y el sistema lo rechazo.' + formato);
 }
 if (s.comprobante && !sabeDestino) {
@@ -1187,7 +1187,7 @@ if (h && Number(h.envios_previos) > 0) {
   } else {
     hn += ' NO hay una cuenta de deposito habitual clara para este cliente (no repite lo suficiente, o deposita por vias distintas). Si pregunta "al mismo numero de siempre" o similar, PROHIBIDO adivinar una cuenta: preguntale desde donde va a depositar, con naturalidad, como harias con cualquiera.';
   }
-  hn += ' COMO USAR ESTE HISTORIAL (regla estricta): es material de CONSULTA, no una sugerencia que ofrecer. PROHIBIDO mencionar, proponer o preguntar por la tarjeta del historial por iniciativa propia. Solo usala si el CLIENTE pide el destino habitual ("a donde mismo", "la de siempre", "la misma", "tu sabes a quien"): ahi confirmas con la tarjeta COMPLETA y, cuando confirme, llamas gestionar_beneficiario. Si el cliente dice que te va a dar la tarjeta o esta por darla, ESPERA a que la de: no le propongas la vieja. Quien decide a que tarjeta va el dinero es el cliente, siempre.';
+  hn += ' COMO USAR ESTE HISTORIAL (regla estricta): es material de CONSULTA, no una sugerencia que ofrecer. PROHIBIDO mencionar, proponer o preguntar por la tarjeta del historial por iniciativa propia. Solo usala si el CLIENTE pide el destino habitual ("a donde mismo", "la de siempre", "la misma", "tu sabes a quien"): ahi confirmas con la tarjeta COMPLETA y, cuando confirme, llamas registrar_envio con una parte para esa tarjeta. Si el cliente dice que te va a dar la tarjeta o esta por darla, ESPERA a que la de: no le propongas la vieja. Quien decide a que tarjeta va el dinero es el cliente, siempre.';
   notas.push(hn);
 }
 // Estado del ciclo: decide como tratar un gracias/acuse.
@@ -1257,7 +1257,7 @@ if (R && !planR && Array.isArray(R.operaciones)) {
     notas.push(txt.trim());
   }
 }
-if (rielOp) { notas.push('VIA ACTUAL DE LA OPERACION: ' + ({zelle:'Zelle',clasica:'tarjeta Clasica',tropical:'tarjeta Tropical',cuban_card:'CUP (tarjeta en pesos)',efectivo_usd:'efectivo en USD',recarga:'recarga',combo:'combo',visa:'visa',saldo:'saldo movil',mexico:'Mexico'}[rielOp] || rielOp) + '. Si el cliente DECIDE otra en lugar de esta, llama cambiar_servicio; si quiere otra ADEMAS de esta, llama agregar_servicio; una pregunta de precio o hablar de otra persona NO es un cambio.'); }
+if (rielOp) { notas.push('VIA ACTUAL DE LA OPERACION: ' + ({zelle:'Zelle',clasica:'tarjeta Clasica',tropical:'tarjeta Tropical',cuban_card:'CUP (tarjeta en pesos)',efectivo_usd:'efectivo en USD',recarga:'recarga',combo:'combo',visa:'visa',saldo:'saldo movil',mexico:'Mexico'}[rielOp] || rielOp) + '. Si el cliente DECIDE otra en lugar de esta, llama cambiar_servicio; si quiere otra ADEMAS de esta, llama registrar_envio con una parte por cada servicio; una pregunta de precio o hablar de otra persona NO es un cambio.'); }
 
 // (25-oct-2026) Dos reglas del dueno: nombrar el servicio (nunca "USD" a secas)
 // y no pedir tarjeta cuando lo que pide es una recarga.
@@ -1274,7 +1274,7 @@ if (/\brecarg/i.test(texto) && !rielOp) {
 }
 if (R) {
   // S4: the agent's declared intent comes from the resolved state (one row per conversation), not from a pending flag.
-  if (declaradoR && declaradoR !== rielOp) { notas.push('EL CLIENTE YA DECLARO ' + declaradoR + ' (anotado con declarar_servicio' + (rielOp ? ', pero la operacion abierta sigue en ' + rielOp : ', todavia no hay envio abierto de ese servicio') + '). NO se lo vuelvas a preguntar; si cambia de idea, declara de nuevo.'); }
+  if (declaradoR && declaradoR !== rielOp) { notas.push('EL CLIENTE YA DECLARO ' + declaradoR + ' (ya declarado por el cliente' + (rielOp ? ', pero la operacion abierta sigue en ' + rielOp : ', todavia no hay envio abierto de ese servicio') + '). NO se lo vuelvas a preguntar; si cambia de idea, declara de nuevo.'); }
   // SERVICIO POR CONFIRMAR: the resolver says the declared service cannot be applied as is (the deposit does not cover it, or the
   // target operation is ambiguous). The bot tells the facts the database gave and asks; it never decides or promises the change.
   const motivosPorConfirmar = ['deposito_bajo_minimo', 'varias_operaciones', 'depositos_separados'];
@@ -1455,7 +1455,7 @@ if (expR && String(expR.estado) === 'incident') {
     + 'PROHIBIDO decir que el envio esta listo, que la transferencia sale, que ya se completo o dar un plazo. '
     + 'Pide al cliente, en UNA sola pregunta corta, que confirme la via correcta de la tarjeta (por ejemplo: '
     + '"la tarjeta que enviaste parece de Clasica, pero el envio figura como CUP; confirmame cual es"). '
-    + 'No cambies el servicio tu mismo, no uses cambiar_servicio ni repartir_envio para resolverlo, y no prometas cuando se resuelve: '
+    + 'No cambies el servicio tu mismo, no uses cambiar_servicio para resolverlo, y no prometas cuando se resuelve: '
     + 'un operador lo revisa. Si el cliente confirma, dile que lo estas verificando con el equipo.');
 }
 let mensaje = texto || '(el cliente envio solo imagenes, sin texto)';

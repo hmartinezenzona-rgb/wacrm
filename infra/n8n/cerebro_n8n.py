@@ -223,6 +223,70 @@ def prompt_tool_problems(workflow: dict) -> list:
     return problems
 
 
+# 2026-12-01: the static prompt was clean and the loop kept happening. The Decisor
+# builds per-turn notes that order tools by name; a dead name there loops the agent
+# exactly like a dead name in the prompt. Every Code node is scanned for the names of
+# tools that exist in the workflow but are not wired to the agent, ignoring comments.
+EXTRA_TOOL_NAMES = {"repartir_envio"}
+
+
+def strip_js_comments(code: str) -> str:
+    """Remove // and /* */ comments, leaving string and template literals intact."""
+    out, i, n, quote = [], 0, len(code), None
+    while i < n:
+        c = code[i]
+        if quote:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(code[i + 1])
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c in "'\"`":
+            quote = c
+            out.append(c)
+            i += 1
+            continue
+        if c == "/" and i + 1 < n and code[i + 1] == "/":
+            while i < n and code[i] != "\n":
+                i += 1
+            continue
+        if c == "/" and i + 1 < n and code[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (code[i] == "*" and code[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def code_tool_problems(workflow: dict) -> list:
+    """Tool names a Code node emits in code (never comments) that the agent lacks."""
+    tool_nodes = {n.get("name") for n in workflow.get("nodes", [])
+                  if str(n.get("type", "")).endswith("postgresTool")}
+    vocabulary = tool_nodes | EXTRA_TOOL_NAMES
+    connected = connected_tool_names(workflow)
+    problems = []
+    for node in workflow.get("nodes", []):
+        if node.get("type") != "n8n-nodes-base.code":
+            continue
+        code = strip_js_comments(((node.get("parameters") or {}).get("jsCode") or ""))
+        for name in sorted(vocabulary):
+            if re.search(r"(?<![\w.$-])" + re.escape(name) + r"\b", code) and name not in connected:
+                problems.append(f"{node.get('name')}: menciona {name}, que NO esta conectada al agente")
+    return problems
+
+
+def tool_reference_problems(workflow: dict) -> list:
+    """Every name the model can be told to use, checked against the agent's tools."""
+    return prompt_tool_problems(workflow) + code_tool_problems(workflow)
+
+
 # --- Command handlers ---
 
 
@@ -246,13 +310,14 @@ def cmd_verificar_prompt(args) -> int:
     base = get_base_url()
     wf = api_request("GET", f"/api/v1/workflows/{wid}", base, api_key)
 
-    problems = prompt_tool_problems(wf)
+    problems = tool_reference_problems(wf)
     if problems:
         for line in problems:
             print(f"REFUSED: {line}")
         return 1
     refs = prompt_tool_references(agent_system_message(wf))
-    print(f"OK: las {len(refs)} herramientas que nombra el prompt estan conectadas al agente")
+    print(f"OK: las {len(refs)} herramientas que nombra el prompt estan conectadas al agente"
+          " y ningun nodo Code nombra una que falte")
     return 0
 
 

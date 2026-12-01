@@ -367,6 +367,39 @@ class CerebroTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("no existe como nodo", r.stdout)
 
+    def _decisor_workflow(self, code, connected=(), existing=()):
+        """Agent prompt is clean; `code` runs as a Code node that builds the notes."""
+        wf = self._agent_workflow(STAGING, "Sin herramientas aqui.", connected=connected,
+                                  existing=existing)
+        wf["nodes"].append({"id": "dec", "name": "Decisor", "type": "n8n-nodes-base.code",
+                            "parameters": {"jsCode": code}})
+        return wf
+
+    def test_verificar_prompt_refuses_a_tool_a_code_node_names(self):
+        self._decisor_workflow(
+            "notas.push('TOOL OBLIGATORIA: gestionar_beneficiario con la tarjeta.');",
+            connected=["calcular_envio"], existing=["calcular_envio", "gestionar_beneficiario"])
+        r = self.run_cli("verificar-prompt", "staging")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("gestionar_beneficiario", r.stdout)
+
+    def test_verificar_prompt_ignores_a_tool_named_only_in_a_comment(self):
+        self._decisor_workflow(
+            "// antes se llamaba gestionar_beneficiario\n"
+            "/* y registrar_reparto_multiple */\n"
+            "notas.push('Llama calcular_envio con el monto.');",
+            connected=["calcular_envio"], existing=["calcular_envio", "gestionar_beneficiario",
+                                                    "registrar_reparto_multiple"])
+        r = self.run_cli("verificar-prompt", "staging")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_verificar_prompt_accepts_a_connected_tool_in_a_code_node(self):
+        self._decisor_workflow(
+            "notas.push('Llama registro_envio con las partes.'); notas.push('usa registrar_envio');",
+            connected=["registrar_envio"], existing=["registrar_envio"])
+        r = self.run_cli("verificar-prompt", "staging")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

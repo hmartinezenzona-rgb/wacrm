@@ -525,7 +525,7 @@ describe('S4: las notas de servicio salen SOLO del estado resuelto (servicio_res
     const via = nota(s, 'VIA ACTUAL DE LA OPERACION') as string;
     expect(via).toMatch(/Clasica/);
     expect(via).toMatch(/cambiar_servicio/);
-    expect(via).toMatch(/agregar_servicio/);
+    expect(via).toMatch(/registrar_envio con una parte por cada servicio/);
   });
 
   it('el estado real del envio sale de la operacion resuelta, no del historial', () => {
@@ -656,24 +656,26 @@ describe('S5b: el servicio declarado decide que herramienta de datos se nombra',
     evidencia: { declarado: svc, deposito: 0 },
   });
 
-  it('recarga declarada con un numero suelto: registrar_numeros_recarga, nunca gestionar_beneficiario con el celular', () => {
+  it('recarga declarada con un numero suelto: ordena una parte de servicio recarga', () => {
     const s = correrDecisor({
       ctx: { servicio_resuelto: declarado('recarga') },
       snapshot: { texto_completo: '55599180', celular: '55599180' },
     });
     const n = nota(s, 'TODAVIA NO HAY BENEFICIARIO REGISTRADO') as string;
     expect(n).toBeDefined();
-    expect(n).toMatch(/registrar_numeros_recarga/);
+    expect(n).toMatch(/registrar_envio/);
+    expect(n).toMatch(/servicio recarga/);
     expect(n).not.toMatch(/gestionar_beneficiario con el celular/);
   });
 
-  it('mexico declarado: nombra registrar_destinatario_mexico y no pide tarjeta', () => {
+  it('mexico declarado: ordena una parte de servicio mexico y no pide tarjeta', () => {
     const s = correrDecisor({
       ctx: { servicio_resuelto: declarado('mexico') },
       snapshot: { texto_completo: '55599180', celular: '55599180' },
     });
     const n = nota(s, 'TODAVIA NO HAY BENEFICIARIO REGISTRADO') as string;
-    expect(n).toMatch(/registrar_destinatario_mexico/);
+    expect(n).toMatch(/registrar_envio/);
+    expect(n).toMatch(/servicio mexico/);
     expect(n).not.toMatch(/gestionar_beneficiario/);
   });
 });
@@ -1293,7 +1295,8 @@ describe('varias cuentas Zelle: no forzar una pareja nombre-cuenta', () => {
       },
     });
     const tools = nota(s, 'TOOL OBLIGATORIA') as string;
-    expect(tools).toContain('registrar_beneficiario_zelle');
+    expect(tools).toContain('registrar_envio');
+    expect(tools).toContain('servicio zelle');
     expect(tools).toContain('9544253182');
   });
 
@@ -1329,7 +1332,7 @@ describe('Zelle + tarjeta: la mezcla la registra el bot (2026-11-30)', () => {
     const n = nota(s, 'MEZCLA DE VIAS') as string;
     expect(n).toBeDefined();
     expect(n).toMatch(/registrar_envio/);
-    expect(n).toMatch(/ni repartir_envio para esto/);
+    expect(n).toMatch(/No uses modificar_operacion para esto/);
     expect(n).toMatch(/NUNCA nombre/);
     expect(n).toMatch(/si el cliente no lo da se registra igual/);
     expect(n).toMatch(/PROHIBIDO llamar derivar_humano/);

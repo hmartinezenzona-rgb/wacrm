@@ -38,7 +38,7 @@ export const DECISOR_MD5_AL_FIJARLO = 'c2ed1d13c177dc368fbfd63150e706e7';
 // repartir_envio antes del deposito (patron del mixto que ya funciona, 277/369). La nota va
 // antes de la cadena de beneficiario y anula la de varios beneficiarios para esta mezcla.
 // md5 de la copia del repo: 27f1720d96d114f24d5cbc5acd6b309f.
-export const DECISOR_MD5_ESPERADO = 'c49e5d82570ad1395be365320bc1aa12';
+export const DECISOR_MD5_ESPERADO = '1821555323fc1d988f75210f09ecc796';
 
 export const ORIGEN = join(
   dirname(fileURLToPath(import.meta.url)),

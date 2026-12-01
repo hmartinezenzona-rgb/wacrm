@@ -77,14 +77,25 @@ function LoginPageInner() {
               <UsersRound className="h-6 w-6 text-primary" />
             </div>
           ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src="/logo-onlinefreedom.svg"
-              alt="Onlinefreedom"
-              width={262}
-              height={64}
-              className="mb-4 h-14 w-auto"
-            />
+            <>
+              {/* Logo con letras oscuras en modo claro y claras en modo oscuro. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo-onlinefreedom-claro.svg"
+                alt="Onlinefreedom"
+                width={262}
+                height={64}
+                className="mb-4 h-14 w-auto dark:hidden"
+              />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo-onlinefreedom.svg"
+                alt="Onlinefreedom"
+                width={262}
+                height={64}
+                className="mb-4 hidden h-14 w-auto dark:block"
+              />
+            </>
           )}
           <CardTitle className="text-xl text-foreground">
             {inviteToken ? t('titleAccept') : t('titleWelcome')}

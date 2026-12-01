@@ -208,14 +208,13 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               aria-label={t("title")}
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-sidebar-accent"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={negocio.logo.src}
-                alt=""
-                width={negocio.logo.ancho}
-                height={negocio.logo.alto}
-                className="h-6 w-6 shrink-0 rounded-md object-contain"
-              />
+              {/* Cuadrito con la inicial del negocio, como el ícono de espacio de Attio. */}
+              <span
+                aria-hidden
+                className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-primary text-[11px] font-semibold text-primary-foreground"
+              >
+                {nombreNegocio.charAt(0).toUpperCase()}
+              </span>
               <span className="truncate text-sm font-semibold text-foreground">{nombreNegocio}</span>
             </Link>
             <button

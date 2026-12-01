@@ -19,6 +19,7 @@
 - Owner staging browser test (minimal version) OK: op 994f631f completed with the mark, no USD/CUP consumption, line `verified_pending` `{tasaTercero}`, audit `por_tercero: true`. Staging cleaned (completed entry voided first, then limpieza.sql for both conversations, PRUEBA usd_card deleted); every count 0.
 - Production previa 427+428+429: the five functions are EQUAL; verdict REVISAR (2) only for `remittance_operations.deposit_account_id` + its FK, which exist on staging only, are created by no migration file, and are not referenced by 427-429.
 - The panel publish would also ship a3a43d1a (inbox group/filter by operation status), which is not released yet.
+- 2026-12-01 PRODUCTION (owner go-ahead): aplicar OK 427_efectivo_costo_domicilio 20261201160443, 428_pago_por_tercero 20261201160444, 429_feed_pago_por_tercero 20261201160512. verificar 428+429: VERIFICADO 5/5 iguales. 427 hechos md5 prod == staging (c6d1ad94). Panel NOT yet published (separate go-ahead).
 - (done) Staging fixtures that were cleaned: conversations 3b642ed6-d92e-4d94-a4af-baf9bac0a052 (0428) and a5ccd82f-9dfb-4091-aace-24113e2c6541 (0429, op 994f631f), plus usd_card 29015f13-3b18-4af8-b0d9-f1d17f99e34c.
 
 ## Scope

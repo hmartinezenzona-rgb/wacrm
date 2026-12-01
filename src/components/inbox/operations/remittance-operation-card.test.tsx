@@ -15,6 +15,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatNumber } from "@/lib/format-number";
 import en from "../../../../messages/en.json";
 import type {
   ConversationQuoteRead,
@@ -2431,6 +2432,61 @@ describe("RemittanceOperationCard closing actions", () => {
     );
 
     expect(node.textContent).toContain(en.Inbox.operationsPanel.history.closedManually);
+    await act(async () => root.unmount());
+  });
+});
+
+describe("RemittanceOperationCard: paid through a third party (migration 428)", () => {
+  const T = en.Inbox.operationsPanel.completeTransfer;
+  const completeButton = (node: Element) =>
+    Array.from(node.querySelectorAll("button")).find((b) => b.textContent?.trim() === T.button) as HTMLButtonElement;
+
+  it("passes the stored mark and cost to the completion section of a CUP / Clasica / Tropical operation", async () => {
+    const { node, root } = await render(
+      operation({ id: "op-1", status: "ready_to_transfer", deliveryMethod: "tropical", pagadoPorTercero: true, costoTerceroGyd: 4500 }),
+    );
+    await act(async () => completeButton(node).click());
+    expect(CompleteTransferContainer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ thirdParty: { marked: true, costGyd: 4500 } }),
+    );
+    await act(async () => root.unmount());
+  });
+
+  it("passes an unmarked start when nothing is stored", async () => {
+    const { node, root } = await render(operation({ id: "op-1", status: "ready_to_transfer", deliveryMethod: "cuban_card" }));
+    await act(async () => completeButton(node).click());
+    expect(CompleteTransferContainer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ thirdParty: { marked: false, costGyd: null } }),
+    );
+    await act(async () => root.unmount());
+  });
+
+  it("passes no third-party option for a service that cannot be paid that way", async () => {
+    const { node, root } = await render(operation({ id: "op-1", status: "ready_to_transfer", deliveryMethod: "zelle" }));
+    await act(async () => completeButton(node).click());
+    const props = CompleteTransferContainer.mock.calls.at(-1)![0] as unknown as { thirdParty?: unknown };
+    expect(props.thirdParty).toBeUndefined();
+    await act(async () => root.unmount());
+  });
+
+  it("shows 'Paid through a third party' with the cost on a completed operation", async () => {
+    const { node, root } = await render(
+      operation({
+        status: "completed", isHistory: true, deliveryMode: "no_proof", deliveryMethod: "clasica",
+        completedAt: "2026-10-02T10:00:00Z", pagadoPorTercero: true, costoTerceroGyd: 4500,
+      }),
+      { role: "owner", expanded: false },
+    );
+    expect(node.textContent).toContain(en.Inbox.operationsPanel.thirdParty.paidLine.replace("{cost}", formatNumber(4500)));
+    await act(async () => root.unmount());
+  });
+
+  it("shows no such line when the operation was not marked", async () => {
+    const { node, root } = await render(
+      operation({ status: "completed", isHistory: true, deliveryMode: "no_proof", completedAt: "2026-10-02T10:00:00Z" }),
+      { role: "owner", expanded: false },
+    );
+    expect(node.textContent).not.toContain("third party");
     await act(async () => root.unmount());
   });
 });

@@ -12,6 +12,8 @@ import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
 import { NotifyToggle } from "./notify-toggle";
 import { CupPlanBlock } from "./cup-plan-block";
 import { MethodIcon } from "./operation-icons";
+import { ThirdPartyField } from "./third-party-field";
+import { isThirdPartyService, thirdPartyChoice, validThirdPartyCost, type ThirdPartyInitial } from "@/lib/remittance-operations/third-party";
 
 /** Clásica, Tropical, cash, recharge, mobile balance, combo and visa share one "cash" kind in MethodIcon (the cards show them alike); the service picker
  *  must tell them apart, so they get their own icons here. CUP card and Zelle keep the cards' icons. */
@@ -37,6 +39,9 @@ interface OperationClosingControlProps {
   /** Close only: the remesa has no beneficiary and no delivery method, so the
    *  calculator needs the service picked before the close can be confirmed. */
   needsService?: boolean;
+  /** Migration 428: the stored "paid through a third party" mark and cost of a CUP / Clásica / Tropical operation; absent
+   *  = no toggle. When the service is picked here (`needsService`), the toggle follows the picked service instead. */
+  thirdParty?: ThirdPartyInitial;
 }
 
 /**
@@ -46,7 +51,7 @@ interface OperationClosingControlProps {
  * The server re-checks role and status, so a refusal (e.g. a remesa holding
  * a consumed deposit) surfaces here as its message.
  */
-export function OperationClosingControl({ operationId, kind, onDone, onCancel, needsService = false }: OperationClosingControlProps) {
+export function OperationClosingControl({ operationId, kind, onDone, onCancel, needsService = false, thirdParty }: OperationClosingControlProps) {
   const t = useTranslations("Inbox.operationsPanel");
   const serviceName = useServiceName();
   const [notify, setNotify] = useState(false);
@@ -55,20 +60,38 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
   const [cupSourceCardId, setCupSourceCardId] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [thirdPartyOn, setThirdPartyOn] = useState(thirdParty?.marked ?? false);
+  const [thirdPartyCost, setThirdPartyCost] = useState(thirdParty?.costGyd != null ? String(thirdParty.costGyd) : "");
 
   const isClose = kind === "close";
   const askService = isClose && needsService;
+  // (428) Without a service yet, the toggle follows the picked one; otherwise the operation's own service decides.
+  const thirdPartyInitial: ThirdPartyInitial | null = !isClose
+    ? null
+    : askService
+      ? isThirdPartyService(service)
+        ? { marked: false, costGyd: null }
+        : null
+      : (thirdParty ?? null);
+  const paidByThirdParty = thirdPartyInitial !== null && thirdPartyOn;
+  const thirdPartyCostValid = validThirdPartyCost(thirdPartyCost) !== null;
   const confirmLabel = isClose ? t("closing.closeConfirm") : t("closing.deleteConfirm");
 
   async function handleConfirm() {
     setError(null);
     setPending(true);
+    const choice = thirdPartyChoice(thirdPartyInitial, thirdPartyOn, thirdPartyCost);
+    const pickedService = askService && service ? service : undefined;
+    // A third-party payment has no sending card.
+    const cardId = paidByThirdParty ? null : cupSourceCardId;
     const result = isClose
-      ? await (cupSourceCardId
-          ? cerrarOperacionManual(operationId, notify, askService && service ? service : undefined, cupSourceCardId)
-          : askService && service
-            ? cerrarOperacionManual(operationId, notify, service)
-            : cerrarOperacionManual(operationId, notify))
+      ? await (choice
+          ? cerrarOperacionManual(operationId, notify, pickedService, cardId, choice)
+          : cardId
+            ? cerrarOperacionManual(operationId, notify, pickedService, cardId)
+            : pickedService
+              ? cerrarOperacionManual(operationId, notify, pickedService)
+              : cerrarOperacionManual(operationId, notify))
       : await eliminarOperacion(operationId);
     setPending(false);
 
@@ -124,14 +147,28 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
         </div>
       )}
 
-      {isClose && <CupPlanBlock operationId={operationId} sourceCardId={cupSourceCardId} onSourceCardChange={setCupSourceCardId} />}
+      {thirdPartyInitial && (
+        <ThirdPartyField
+          operationId={operationId}
+          on={thirdPartyOn}
+          onChange={setThirdPartyOn}
+          cost={thirdPartyCost}
+          onCostChange={setThirdPartyCost}
+          costValid={thirdPartyCostValid}
+          disabled={pending}
+        />
+      )}
+
+      {isClose && !paidByThirdParty && (
+        <CupPlanBlock operationId={operationId} sourceCardId={cupSourceCardId} onSourceCardChange={setCupSourceCardId} />
+      )}
 
       <ConfirmCancelButtons
         onCancel={onCancel}
         onConfirm={handleConfirm}
         confirmLabel={confirmLabel}
         pending={pending}
-        confirmDisabled={askService && service === null}
+        confirmDisabled={(askService && service === null) || (paidByThirdParty && !thirdPartyCostValid)}
       >
         {isClose && <NotifyToggle notify={notify} onChange={setNotify} disabled={pending} />}
       </ConfirmCancelButtons>

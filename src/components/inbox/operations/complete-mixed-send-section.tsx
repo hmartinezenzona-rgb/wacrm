@@ -11,6 +11,7 @@
 import { useCallback, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
+import type { ThirdPartyInitial } from "@/lib/remittance-operations/third-party";
 import { CompleteTransferContainer, type CompletePartHandle } from "./complete-transfer-container";
 import { NotifyToggle } from "./notify-toggle";
 import { MethodIcon } from "./operation-icons";
@@ -23,6 +24,8 @@ export interface CompleteMixedSendPart {
   method: string | null;
   isZelle: boolean;
   beneficiaries: { id: string; isZelle: boolean }[];
+  /** Migration 428: the stored third-party mark of a CUP / Clásica / Tropical part; absent = no toggle. */
+  thirdParty?: ThirdPartyInitial;
 }
 
 export interface CompleteMixedSendSectionProps {
@@ -116,6 +119,7 @@ export function CompleteMixedSendSection({ conversationId, parts, onClose }: Com
                 conversationId={conversationId}
                 isZelle={part.isZelle}
                 beneficiaries={part.beneficiaries}
+                thirdParty={part.thirdParty}
                 onDone={() => markDone(part.id)}
                 onCancel={() => {}}
                 part={{

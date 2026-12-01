@@ -119,6 +119,7 @@ interface RenderOptions {
   beneficiaries?: { id: string; isZelle: boolean }[];
   onDone?: () => void;
   onCancel?: () => void;
+  thirdParty?: { marked: boolean; costGyd: number | null };
 }
 
 async function renderContainer(options: RenderOptions = {}) {
@@ -135,6 +136,7 @@ async function renderContainer(options: RenderOptions = {}) {
         conversationId={CONVERSATION_ID}
         isZelle={options.isZelle ?? false}
         beneficiaries={options.beneficiaries ?? []}
+        thirdParty={options.thirdParty}
         onDone={onDone}
         onCancel={onCancel}
       />,
@@ -701,6 +703,144 @@ describe("CompleteTransferContainer: Clásica / Tropical balance block", () => {
 
     expect(node.textContent).not.toContain("150 USD missing");
     expect(submitButton(node).disabled).toBe(false);
+    await act(async () => root.unmount());
+  });
+});
+
+describe("CompleteTransferContainer: paid through a third party (migration 428)", () => {
+  const blockedPlan = {
+    state: "plan", estimate: true, cubaMonth: "2026-11-01", blocked: true,
+    services: [{ service: "TROPICAL", neededUsd: 400, plannedUsd: 0, missingUsd: 400, blocked: true, investedUsdt: 0, lines: [] }],
+  };
+
+  function stubUsdBlocked() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        url.includes("/usd-plan")
+          ? Promise.resolve(new Response(JSON.stringify({ usdPlan: blockedPlan }), { status: 200 }))
+          : Promise.resolve(readyOperationsResponse()),
+      ),
+    );
+  }
+
+  function toggle(node: Element) {
+    return node.querySelector<HTMLInputElement>('[data-testid="third-party-toggle"]');
+  }
+  function costInput(node: Element) {
+    return node.querySelector<HTMLInputElement>('[data-testid="third-party-cost"]');
+  }
+  async function flipToggle(node: Element) {
+    await act(async () => toggle(node)!.click());
+  }
+  async function typeCost(node: Element, value: string) {
+    const input = costInput(node)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  async function confirm(node: Element) {
+    await act(async () => submitButton(node).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await flush();
+  }
+
+  it("shows no toggle when the operation cannot be paid through a third party", async () => {
+    const { node, root } = await renderContainer();
+    await flush();
+    expect(toggle(node)).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("with a zero USD balance, turning it on and typing a cost enables confirm and sends the mark with the cost", async () => {
+    stubUsdBlocked();
+    deliverOperation.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
+    const { node, root } = await renderContainer({ thirdParty: { marked: false, costGyd: null } });
+    await flush();
+    expect(submitButton(node).disabled).toBe(true);
+
+    await flipToggle(node);
+    await flush();
+    expect(node.textContent).not.toContain("missing on Tropical");
+    expect(node.querySelector('[data-testid="usd-plan"]')).toBeNull();
+    expect(submitButton(node).disabled).toBe(true);
+
+    await typeCost(node, "4500");
+    expect(submitButton(node).disabled).toBe(false);
+
+    await confirm(node);
+    expect(deliverOperation).toHaveBeenCalledWith(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: true, costoTerceroGyd: 4500 });
+    await act(async () => root.unmount());
+  });
+
+  it.each([["", "no cost"], ["0", "a zero cost"], ["abc", "a non-number"]])("keeps confirm disabled with %j (%s)", async (typed) => {
+    const { node, root } = await renderContainer({ thirdParty: { marked: false, costGyd: null } });
+    await flush();
+    await flipToggle(node);
+    await typeCost(node, typed);
+    expect(submitButton(node).disabled).toBe(true);
+    await act(async () => root.unmount());
+  });
+
+  it("starts from the stored mark and cost, and an unchanged mark sends nothing", async () => {
+    deliverOperation.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
+    const { node, root } = await renderContainer({ thirdParty: { marked: true, costGyd: 4500 } });
+    await flush();
+    expect(toggle(node)!.checked).toBe(true);
+    expect(costInput(node)!.value).toBe("4500");
+
+    await confirm(node);
+    expect(deliverOperation).toHaveBeenCalledWith(OPERATION_ID, { mode: "no_proof" }, true);
+    await act(async () => root.unmount());
+  });
+
+  it("a changed stored cost sends the new cost", async () => {
+    deliverOperation.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
+    const { node, root } = await renderContainer({ thirdParty: { marked: true, costGyd: 4500 } });
+    await flush();
+    await typeCost(node, "5000");
+    await confirm(node);
+    expect(deliverOperation).toHaveBeenCalledWith(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: true, costoTerceroGyd: 5000 });
+    await act(async () => root.unmount());
+  });
+
+  it("turning off a stored mark sends porTercero false without a cost", async () => {
+    deliverOperation.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
+    const { node, root } = await renderContainer({ thirdParty: { marked: true, costGyd: 4500 } });
+    await flush();
+    await flipToggle(node);
+    expect(costInput(node)).toBeNull();
+    await confirm(node);
+    expect(deliverOperation).toHaveBeenCalledWith(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: false });
+    await act(async () => root.unmount());
+  });
+
+  it("hides the CUP plan block while the toggle is on", async () => {
+    const { mapCupPanel } = await import("@/lib/cup-inventory/panel");
+    const plan = mapCupPanel({
+      state: "plan", total_cup: 50000, planned_cup: 50000, missing_cup: 0, cuba_day: "2026-10-20", effective_rate: 960, source_card_id: null,
+      cards: [
+        { id: "card-a", name: "Tarjeta A", last4: "1111", balance_cup: 380000, remaining_limit_today_cup: 20000 },
+        { id: "card-b", name: "Tarjeta B", last4: "2222", balance_cup: 250000, remaining_limit_today_cup: 120000 },
+      ],
+      beneficiaries: [{ beneficiary_id: "b1", position: 1, name: "Ana", amount_cup: 50000, missing_cup: 0,
+        lines: [{ card_id: "card-a", card_name: "Tarjeta A", last4: "1111", lot_id: "l1", amount_cup: 50000, lot_rate: 960 }] }],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        url.includes("/cup-plan")
+          ? Promise.resolve(new Response(JSON.stringify({ cupPlan: plan }), { status: 200 }))
+          : Promise.resolve(readyOperationsResponse()),
+      ),
+    );
+    const { node, root } = await renderContainer({ thirdParty: { marked: false, costGyd: null } });
+    await flush();
+    expect(node.querySelector("select")).not.toBeNull();
+
+    await flipToggle(node);
+    await flush();
+    expect(node.querySelector("select")).toBeNull();
     await act(async () => root.unmount());
   });
 });

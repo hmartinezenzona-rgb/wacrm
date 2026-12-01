@@ -524,6 +524,12 @@
           "notAdmin": "Solo un administrador puede eliminar operaciones."
         }
       },
+      "thirdParty": {
+        "toggle": "Pagado por tercero",
+        "cost": "Costo pagado al tercero (GYD)",
+        "costInvalid": "Escribe un costo mayor que 0.",
+        "paidLine": "Pagado por tercero · {cost} GYD"
+      },
       "completeTransfer": {
         "title": "Completar transferencia",
         "button": "Completar transferencia",

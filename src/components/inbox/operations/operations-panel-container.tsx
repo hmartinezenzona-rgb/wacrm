@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useServiceName } from "@/hooks/use-service-name";
 import { formatNumber } from "@/lib/format-number";
 import { currentServiceOf } from "@/lib/remittance-operations/services";
+import { canBePaidByThirdParty, thirdPartyInitialOf } from "@/lib/remittance-operations/third-party";
 import { createClient } from "@/lib/supabase/client";
 import { Skeleton } from "@/components/dashboard/skeleton";
 import { readPrefetchedConversationOperations } from "@/lib/remittance-operations/panel-prefetch";
@@ -301,6 +302,7 @@ export function OperationsPanelContainer({ conversationId }: OperationsPanelCont
     title: `${serviceName(currentServiceOf(member))} · ${formatNumber(member.quotedSourceAmount ?? 0)} GYD`,
     isZelle: isZelleOperation(member),
     beneficiaries: member.beneficiaries.map((b) => ({ id: b.id, isZelle: b.beneficiaryType === "zelle" })),
+    thirdParty: canBePaidByThirdParty(member) ? thirdPartyInitialOf(member) : undefined,
   });
 
   const toggleHandlerFor = (operationId: string) => () =>

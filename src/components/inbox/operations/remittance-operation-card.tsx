@@ -10,6 +10,7 @@ import { corregirBeneficiario } from "@/lib/remittance-operations/commands";
 import { effectiveStatus } from "@/lib/remittance-operations/effective-status";
 import { buildMexicoBeneficiaryChanges, isMexicoBeneficiaryType } from "@/lib/remittance-operations/mexico";
 import { SALDO_UNIT_CUP, currentServiceOf, saldoPackages } from "@/lib/remittance-operations/services";
+import { canBePaidByThirdParty, thirdPartyInitialOf } from "@/lib/remittance-operations/third-party";
 import type {
   ConversationQuoteRead,
   OperationDeliveryMode,
@@ -674,6 +675,12 @@ export function RemittanceOperationCard({
       )}
       </div>
 
+      {operation.status === "completed" && operation.pagadoPorTercero && operation.costoTerceroGyd != null && (
+        <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
+          {t("thirdParty.paidLine", { cost: formatNumber(operation.costoTerceroGyd) })}
+        </p>
+      )}
+
       {expanded && (
         <div className="mt-3 space-y-2.5">
           {closedEditable && <ClosedEditBanner />}
@@ -1000,6 +1007,7 @@ export function RemittanceOperationCard({
                   id: b.id,
                   isZelle: b.beneficiaryType === "zelle",
                 }))}
+                thirdParty={canBePaidByThirdParty(operation) ? thirdPartyInitialOf(operation) : undefined}
                 onDone={handleChanged}
                 onCancel={() => setOpenForm(null)}
               />
@@ -1020,6 +1028,7 @@ export function RemittanceOperationCard({
                 operationId={operation.id}
                 kind="close"
                 needsService={needsServiceToClose(operation)}
+                thirdParty={canBePaidByThirdParty(operation) ? thirdPartyInitialOf(operation) : undefined}
                 onDone={handleChanged}
                 onCancel={() => setOpenForm(null)}
               />

@@ -51,6 +51,7 @@ async function render(
   onDone = vi.fn(),
   onCancel = vi.fn(),
   needsService?: boolean,
+  thirdParty?: { marked: boolean; costGyd: number | null },
 ) {
   const { OperationClosingControl } = await import("./operation-closing-control");
   const node = document.createElement("div");
@@ -64,6 +65,7 @@ async function render(
         onDone={onDone}
         onCancel={onCancel}
         needsService={needsService}
+        thirdParty={thirdParty}
       />,
     ),
   );
@@ -362,5 +364,77 @@ describe("OperationClosingControl service icons are told apart", () => {
     await act(async () => buttonByLabel(node, t.deleteConfirm).click());
 
     expect(node.textContent).toContain("an operation that is transferring cannot be deleted");
+  });
+});
+
+describe("OperationClosingControl: paid through a third party (migration 428)", () => {
+  const T = en.Inbox.operationsPanel.thirdParty;
+  const toggle = (node: Element) => node.querySelector<HTMLInputElement>('[data-testid="third-party-toggle"]');
+  const cost = (node: Element) => node.querySelector<HTMLInputElement>('[data-testid="third-party-cost"]');
+  async function type(node: Element, value: string) {
+    const input = cost(node)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  it("shows no toggle for an operation that cannot be paid through a third party", async () => {
+    const { node, root } = await render("close");
+    expect(toggle(node)).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("never shows the toggle on delete", async () => {
+    const { node, root } = await render("delete", vi.fn(), vi.fn(), false, { marked: false, costGyd: null });
+    expect(toggle(node)).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("turning it on hides the CUP plan, keeps confirm disabled without a cost, then sends the mark with the cost", async () => {
+    cerrarOperacionManual.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
+    const { node, root } = await render("close", vi.fn(), vi.fn(), false, { marked: false, costGyd: null });
+    expect(node.querySelector('[data-testid="cup-plan-stub"]')).not.toBeNull();
+    expect(node.textContent).toContain(T.toggle);
+
+    await act(async () => toggle(node)!.click());
+    expect(node.querySelector('[data-testid="cup-plan-stub"]')).toBeNull();
+    expect(buttonByLabel(node, t.closeConfirm).disabled).toBe(true);
+
+    await type(node, "3200");
+    expect(buttonByLabel(node, t.closeConfirm).disabled).toBe(false);
+    await act(async () => buttonByLabel(node, t.closeConfirm).click());
+
+    expect(cerrarOperacionManual).toHaveBeenCalledWith("op-1", false, undefined, null, { porTercero: true, costoTerceroGyd: 3200 });
+    await act(async () => root.unmount());
+  });
+
+  it("an unchanged stored mark sends the old call", async () => {
+    cerrarOperacionManual.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
+    const { node, root } = await render("close", vi.fn(), vi.fn(), false, { marked: true, costGyd: 3200 });
+    expect(toggle(node)!.checked).toBe(true);
+    expect(cost(node)!.value).toBe("3200");
+    await act(async () => buttonByLabel(node, t.closeConfirm).click());
+    expect(cerrarOperacionManual).toHaveBeenCalledWith("op-1", false);
+    await act(async () => root.unmount());
+  });
+
+  it("turning off a stored mark sends porTercero false", async () => {
+    cerrarOperacionManual.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
+    const { node, root } = await render("close", vi.fn(), vi.fn(), false, { marked: true, costGyd: 3200 });
+    await act(async () => toggle(node)!.click());
+    await act(async () => buttonByLabel(node, t.closeConfirm).click());
+    expect(cerrarOperacionManual).toHaveBeenCalledWith("op-1", false, undefined, null, { porTercero: false });
+    await act(async () => root.unmount());
+  });
+
+  it("when the service is picked in the close, the toggle follows the picked service", async () => {
+    const { node, root } = await render("close", vi.fn(), vi.fn(), true);
+    expect(toggle(node)).toBeNull();
+    await act(async () => buttonByLabel(node, SERVICE_LABELS.efectivo_usd).click());
+    expect(toggle(node)).toBeNull();
+    await act(async () => buttonByLabel(node, SERVICE_LABELS.tropical).click());
+    expect(toggle(node)).not.toBeNull();
+    await act(async () => root.unmount());
   });
 });

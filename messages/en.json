@@ -524,6 +524,12 @@
           "notAdmin": "Only an admin can delete operations."
         }
       },
+      "thirdParty": {
+        "toggle": "Paid through a third party",
+        "cost": "Cost paid to the third party (GYD)",
+        "costInvalid": "Enter a cost greater than 0.",
+        "paidLine": "Paid through a third party · {cost} GYD"
+      },
       "completeTransfer": {
         "title": "Complete transfer",
         "button": "Complete transfer",

@@ -626,6 +626,49 @@ describe("CUP source card (migration 257)", () => {
   });
 });
 
+describe("paid through a third party (migration 428)", () => {
+  it("deliverOperation sends the third-party option only when set", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ ok: true, newStatus: "completed", completedAt: null }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true, newStatus: "completed", completedAt: null }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true, newStatus: "completed", completedAt: null }));
+
+    await deliverOperation(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: true, costoTerceroGyd: 4500 });
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[0]![1]!.body as string)).toEqual({
+      evidence: { mode: "no_proof" },
+      notify: true,
+      porTercero: true,
+      costoTerceroGyd: 4500,
+    });
+
+    await deliverOperation(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: false });
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[1]![1]!.body as string)).toEqual({
+      evidence: { mode: "no_proof" },
+      notify: true,
+      porTercero: false,
+    });
+
+    await deliverOperation(OPERATION_ID, { mode: "no_proof" }, true, null, null);
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[2]![1]!.body as string)).toEqual({ evidence: { mode: "no_proof" }, notify: true });
+  });
+
+  it("cerrarOperacionManual sends the third-party option only when set", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ ok: true, newStatus: "completed", completedAt: null }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true, newStatus: "completed", completedAt: null }));
+
+    await cerrarOperacionManual(OPERATION_ID, false, undefined, null, { porTercero: true, costoTerceroGyd: 900 });
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[0]![1]!.body as string)).toEqual({
+      notify: false,
+      porTercero: true,
+      costoTerceroGyd: 900,
+    });
+
+    await cerrarOperacionManual(OPERATION_ID, false);
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[1]![1]!.body as string)).toEqual({ notify: false });
+  });
+});
+
 describe("quitarBeneficiario", () => {
   it("POSTs to the remove route and returns the id and whether the operation is still complete", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ ok: true, id: BENEFICIARY_ID, complete: false }));

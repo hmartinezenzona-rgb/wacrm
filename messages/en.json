@@ -549,7 +549,11 @@
           "fundingMissing": "Deposit not verified yet: it has {deposited} of {required} GYD",
           "recipientsMismatch": "The recipients add up to {sum} {currency} but the operation sends {sent} {currency}. Complete them before delivering.",
           "proofsMissing": "Missing delivery proofs: {count}",
-          "usdInventoryInsufficient": "{missing} USD missing on {service}. Buy balance in the card inventory before completing."
+          "usdInventoryInsufficient": "{missing} USD missing on {service}. Buy balance in the card inventory before completing.",
+          "porTerceroCostoInvalido": "The third party's cost must be greater than 0.",
+          "porTerceroConTarjetaOrigen": "A source card cannot be chosen when a third party paid.",
+          "porTerceroServicioInvalido": "Only CUP, Clásica or Tropical can be paid through a third party.",
+          "porTerceroSinTasas": "A third party paid this line: correct its invested amount by hand, not by rates."
         },
         "proof": {
           "dropHint": "Paste (Ctrl+V), drop or choose a screenshot",

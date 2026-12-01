@@ -350,3 +350,66 @@ describe("POST /api/remittance-operations/[operationId]/deliver: optional CUP so
     expect((await response.json()).error).toContain("active cards");
   });
 });
+
+describe("POST /api/remittance-operations/[operationId]/deliver: paid through a third party (migration 428)", () => {
+  it("porTercero true + cost -> the RPC gets p_por_tercero and p_costo_tercero_gyd", async () => {
+    const { POST } = await import("./route");
+    const callCtx = ctx(ENABLED_PROFILE, { data: DELIVER_RPC_RESULT, error: null });
+    requireRole.mockResolvedValueOnce(callCtx);
+
+    const response = await POST(request({ ...VALID_EVIDENCE, porTercero: true, costoTerceroGyd: 4500.5 }), paramsFor(OPERATION_ID));
+
+    expect(response.status).toBe(200);
+    expect(callCtx.supabase.rpc).toHaveBeenCalledWith("crm_entregar_operacion", {
+      p_operation_id: OPERATION_ID,
+      p_evidence: { mode: "proof_sent", wamid: "wamid.ABC", path: "account-1/x.png" },
+      p_notify: true,
+      p_por_tercero: true,
+      p_costo_tercero_gyd: 4500.5,
+    });
+  });
+
+  it("porTercero false (clear) without a cost -> only p_por_tercero is sent", async () => {
+    const { POST } = await import("./route");
+    const callCtx = ctx(ENABLED_PROFILE, { data: DELIVER_RPC_RESULT, error: null });
+    requireRole.mockResolvedValueOnce(callCtx);
+
+    await POST(request({ ...VALID_EVIDENCE, porTercero: false }), paramsFor(OPERATION_ID));
+
+    const args = (callCtx.supabase.rpc.mock.calls[0] as unknown[])[1] as Record<string, unknown>;
+    expect(args.p_por_tercero).toBe(false);
+    expect("p_costo_tercero_gyd" in args).toBe(false);
+  });
+
+  it.each([
+    ["absent", undefined],
+    ["null", null],
+  ])("porTercero and costoTerceroGyd %s -> the RPC call keeps its old shape", async (_label, value) => {
+    const { POST } = await import("./route");
+    const callCtx = ctx(ENABLED_PROFILE, { data: DELIVER_RPC_RESULT, error: null });
+    requireRole.mockResolvedValueOnce(callCtx);
+
+    await POST(request({ ...VALID_EVIDENCE, porTercero: value, costoTerceroGyd: value }), paramsFor(OPERATION_ID));
+
+    const args = (callCtx.supabase.rpc.mock.calls[0] as unknown[])[1] as Record<string, unknown>;
+    expect("p_por_tercero" in args).toBe(false);
+    expect("p_costo_tercero_gyd" in args).toBe(false);
+  });
+
+  it.each([
+    [{ porTercero: "yes" }],
+    [{ porTercero: 1 }],
+    [{ porTercero: true, costoTerceroGyd: "10" }],
+    [{ porTercero: true, costoTerceroGyd: 0 }],
+    [{ porTercero: true, costoTerceroGyd: -5 }],
+  ])("malformed %j -> 400 and the RPC is never called", async (extra) => {
+    const { POST } = await import("./route");
+    const callCtx = ctx(ENABLED_PROFILE, { data: null, error: null });
+    requireRole.mockResolvedValueOnce(callCtx);
+
+    const response = await POST(request({ ...VALID_EVIDENCE, ...extra }), paramsFor(OPERATION_ID));
+
+    expect(response.status).toBe(400);
+    expect(callCtx.supabase.rpc).not.toHaveBeenCalled();
+  });
+});

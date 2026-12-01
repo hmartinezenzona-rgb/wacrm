@@ -89,6 +89,27 @@ export function parseCupSourceCardId(value: unknown): string | null | undefined 
   return typeof value === "string" && UUID_RE.test(value) ? value : null;
 }
 
+/** The optional "paid through a third party" mark (migration 428): `undefined` when absent or null (the RPC keeps the
+ *  stored mark), `null` (the caller answers 400) when present but not a boolean. */
+export function parsePorTercero(value: unknown): boolean | null | undefined {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === "boolean" ? value : null;
+}
+
+/** The optional real GYD cost paid to the third party: `undefined` when absent or null, `null` (400) when present but
+ *  not a positive finite number. */
+export function parseCostoTerceroGyd(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export function invalidPorTerceroResponse(): NextResponse {
+  return NextResponse.json(
+    { error: "porTercero, when sent, must be a boolean and costoTerceroGyd a positive number" },
+    { status: 400 },
+  );
+}
+
 export function invalidCupSourceCardResponse(): NextResponse {
   return NextResponse.json({ error: "cupSourceCardId, when sent, must be a UUID" }, { status: 400 });
 }

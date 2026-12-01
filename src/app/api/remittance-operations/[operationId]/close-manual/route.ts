@@ -16,9 +16,12 @@ import {
   UUID_RE,
   invalidCupSourceCardResponse,
   invalidNotifyResponse,
+  invalidPorTerceroResponse,
   isOperationsPanelEnabled,
+  parseCostoTerceroGyd,
   parseCupSourceCardId,
   parseNotify,
+  parsePorTercero,
   rpcErrorResponse,
 } from "@/lib/remittance-operations/route-helpers";
 
@@ -97,12 +100,19 @@ export async function POST(
     const cupSourceCardId = parseCupSourceCardId((body as { cupSourceCardId?: unknown } | null)?.cupSourceCardId);
     if (cupSourceCardId === null) return invalidCupSourceCardResponse();
 
+    // (428) Optional: paid through a third party with its real GYD cost. Absent = the RPC keeps the stored mark.
+    const porTercero = parsePorTercero((body as { porTercero?: unknown } | null)?.porTercero);
+    const costoTerceroGyd = parseCostoTerceroGyd((body as { costoTerceroGyd?: unknown } | null)?.costoTerceroGyd);
+    if (porTercero === null || costoTerceroGyd === null) return invalidPorTerceroResponse();
+
     const { data, error } = await ctx.supabase.rpc("crm_cerrar_operacion_manual", {
       p_operation_id: operationId,
       p_motivo: reason ?? null,
       p_notify: notify,
       ...(deliveryMethod ? { p_delivery_method: deliveryMethod } : {}),
       ...(cupSourceCardId ? { p_cup_source_card_id: cupSourceCardId } : {}),
+      ...(porTercero !== undefined ? { p_por_tercero: porTercero } : {}),
+      ...(costoTerceroGyd !== undefined ? { p_costo_tercero_gyd: costoTerceroGyd } : {}),
     });
     if (error) {
       const errorResponse = rpcErrorResponse(error);

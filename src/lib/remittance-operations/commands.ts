@@ -327,17 +327,33 @@ export type DeliverOperationCommandResult =
   | { ok: true; newStatus: string; completedAt: string | null }
   | { ok: false; status: number; error: string };
 
+/** (428) The "paid through a third party" choice sent with a delivery or manual close. Left out (null/undefined) = keep
+ *  the stored mark; `porTercero: true` needs the real GYD cost; `porTercero: false` clears the mark. */
+export interface ThirdPartyOption {
+  porTercero: boolean;
+  costoTerceroGyd?: number | null;
+}
+
+function thirdPartyBody(option?: ThirdPartyOption | null): Record<string, unknown> {
+  if (!option) return {};
+  return {
+    porTercero: option.porTercero,
+    ...(option.costoTerceroGyd != null ? { costoTerceroGyd: option.costoTerceroGyd } : {}),
+  };
+}
+
 export async function deliverOperation(
   operationId: string,
   evidence: DeliveryEvidenceRpc,
   notify = true,
   cupSourceCardId?: string | null,
+  thirdParty?: ThirdPartyOption | null,
 ): Promise<DeliverOperationCommandResult> {
   // (257) cupSourceCardId: the sending card the operator chose for a CUP transfer; left out = allocation by priority.
   const response = await postJsonResult<{ newStatus: string; completedAt: string | null }>(
     `/api/remittance-operations/${operationId}/deliver`,
     "POST",
-    cupSourceCardId ? { evidence, notify, cupSourceCardId } : { evidence, notify },
+    { evidence, notify, ...(cupSourceCardId ? { cupSourceCardId } : {}), ...thirdPartyBody(thirdParty) },
   );
   if (!response.ok) return response;
   return { ok: true, newStatus: response.data.newStatus, completedAt: response.data.completedAt };
@@ -384,11 +400,12 @@ export async function cerrarOperacionManual(
   notify = false,
   deliveryMethod?: string,
   cupSourceCardId?: string | null,
+  thirdParty?: ThirdPartyOption | null,
 ): Promise<ManualCloseCommandResult> {
   const response = await postJsonResult<{ newStatus: string; completedAt: string | null }>(
     `/api/remittance-operations/${operationId}/close-manual`,
     "POST",
-    { notify, ...(deliveryMethod ? { deliveryMethod } : {}), ...(cupSourceCardId ? { cupSourceCardId } : {}) },
+    { notify, ...(deliveryMethod ? { deliveryMethod } : {}), ...(cupSourceCardId ? { cupSourceCardId } : {}), ...thirdPartyBody(thirdParty) },
   );
   if (!response.ok) return response;
   return { ok: true, newStatus: response.data.newStatus, completedAt: response.data.completedAt };

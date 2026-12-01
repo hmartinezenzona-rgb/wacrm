@@ -549,7 +549,11 @@
           "fundingMissing": "Falta verificar el depósito: tiene {deposited} de {required} GYD",
           "recipientsMismatch": "Los beneficiarios suman {sum} {currency} pero la operación envía {sent} {currency}. Complétalos antes de entregar.",
           "proofsMissing": "Faltan los comprobantes de entrega: {count}",
-          "usdInventoryInsufficient": "Faltan {missing} USD en {service}. Compra saldo en el inventario de tarjetas antes de completar."
+          "usdInventoryInsufficient": "Faltan {missing} USD en {service}. Compra saldo en el inventario de tarjetas antes de completar.",
+          "porTerceroCostoInvalido": "El costo del tercero debe ser mayor que 0.",
+          "porTerceroConTarjetaOrigen": "No se puede elegir tarjeta de origen si lo pagó un tercero.",
+          "porTerceroServicioInvalido": "Solo CUP, Clásica o Tropical se pueden pagar por un tercero.",
+          "porTerceroSinTasas": "Esta línea la pagó un tercero: corrige su invertido a mano, no por tasas."
         },
         "proof": {
           "dropHint": "Pega (Ctrl+V), suelta o elige una captura",

@@ -1611,3 +1611,22 @@ describe('partes declaradas sin monto (409)', () => {
     expect(nota(s, 'REGISTRA EL ENVIO COMPLETO')).toBeUndefined();
   });
 });
+
+describe('2026-11-30: tarjeta y celular sin registrar no ordena ninguna herramienta muerta', () => {
+  it('ordena una parte de registrar_envio con la tarjeta y el celular (ejecucion 902392)', () => {
+    const s = correrDecisor({
+      ctx: { beneficiarios_registrados: [] },
+      snapshot: {
+        texto_completo: '9224 1299 7070 6212 53587989',
+        tarjeta: '9224129970706212',
+        celular: '53587989',
+      },
+    });
+    const tools = nota(s, 'TOOL OBLIGATORIA') as string;
+    expect(tools).toBeDefined();
+    expect(tools).toContain('registrar_envio');
+    expect(tools).toContain('9224129970706212');
+    expect(tools).toContain('53587989');
+    expect(tools).not.toMatch(/gestionar_beneficiario|registrar_reparto_multiple|registrar_beneficiario_zelle/);
+  });
+});

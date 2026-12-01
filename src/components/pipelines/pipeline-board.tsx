@@ -234,7 +234,7 @@ function StageColumn({
     // restore the flex-1 share-the-row behavior. The droppable ref is
     // on the inner messages region below — intentionally NOT here, so
     // a drag over the column header doesn't highlight the whole column.
-    <div className="flex w-[82vw] min-w-[248px] max-w-[300px] shrink-0 snap-start flex-col rounded-xl bg-muted/40 p-2 lg:w-auto lg:max-w-none lg:flex-1 lg:basis-[230px] lg:shrink lg:snap-none">
+    <div className="flex w-[82vw] min-w-[248px] max-w-[300px] shrink-0 snap-start flex-col rounded-xl bg-muted/50 p-2 lg:w-auto lg:max-w-none lg:flex-1 lg:basis-[230px] lg:shrink lg:snap-none">
       {/* Encabezado compacto: punto de color, nombre, cuántas y total */}
       <div className="px-1.5 pb-2 pt-1">
         <div className="flex items-center gap-2">

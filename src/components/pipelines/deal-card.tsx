@@ -105,6 +105,24 @@ export function DealCard({
 
   const valor = Number(deal.value || 0);
 
+  // Avatar con iniciales y un tono estable por persona (estilo Attio).
+  const nombreAvatar = mostrarContacto ? contacto : titulo;
+  const iniciales = nombreAvatar
+    .split(/\s+/)
+    .filter((p) => /[A-Za-zÁÉÍÓÚÑáéíóúñ0-9]/.test(p))
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join("") || "?";
+  const tonos = [
+    "bg-orange-500/12 text-orange-700 dark:text-orange-300",
+    "bg-blue-500/12 text-blue-700 dark:text-blue-300",
+    "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+    "bg-pink-500/12 text-pink-700 dark:text-pink-300",
+    "bg-violet-500/12 text-violet-700 dark:text-violet-300",
+  ];
+  const tono = tonos[[...nombreAvatar].reduce((a, c) => a + c.charCodeAt(0), 0) % tonos.length];
+  const chip = "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium";
+
   return (
     <div
       role="button"
@@ -116,81 +134,86 @@ export function DealCard({
         e.stopPropagation();
         onEdit(deal);
       }}
-      className={`group w-full cursor-pointer rounded-lg border bg-card px-3 py-2.5 text-left transition-colors ${
+      className={`group w-full cursor-pointer rounded-lg border bg-card p-3 text-left shadow-[0_1px_2px_rgba(16,24,40,0.05)] transition-colors ${
         estancada ? "border-red-500/40" : "border-border"
-      } ${isOverlay ? "shadow-xl ring-1 ring-primary/40" : "hover:border-primary/50 hover:bg-muted/40"}`}
+      } ${isOverlay ? "shadow-xl ring-2 ring-ring/40" : "hover:border-foreground/20"}`}
     >
-      {/* 1. Empresa + etiquetas */}
-      <div className="flex items-start gap-1.5">
-        <h4 className="line-clamp-2 flex-1 text-[13px] font-semibold leading-snug text-foreground">
-          {titulo}
-        </h4>
-        {urgente && (
-          <span className="shrink-0 rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-red-500">
-            URGENTE
-          </span>
-        )}
-        {hasProof && (
-          <Paperclip className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-label={t("proofPrepared")} />
-        )}
-        {deal.status === "won" && (
-          <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-500">
-            <Check className="h-3 w-3" />
-            {t("won")}
-          </span>
-        )}
-        {deal.status === "lost" && (
-          <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-red-500">
-            <X className="h-3 w-3" />
-            {t("lost")}
-          </span>
-        )}
+      {/* 1. Quién, qué y cuánto */}
+      <div className="flex items-start gap-2.5">
+        <span
+          aria-hidden
+          className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${tono}`}
+        >
+          {iniciales}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h4 className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">{titulo}</h4>
+          {mostrarContacto && <p className="truncate text-xs text-muted-foreground">{contacto}</p>}
+        </div>
+        <span
+          className={`shrink-0 text-[13px] font-semibold tabular-nums ${valor > 0 ? "text-foreground" : "text-muted-foreground/60"}`}
+        >
+          {valor > 0 ? formatCurrency(valor, deal.currency) : "Sin monto"}
+        </span>
       </div>
 
-      {/* 2. Quién y por dónde */}
-      {(mostrarContacto || origen) && (
-        <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-          {origen === "whatsapp" && (
-            <MessageCircle className="h-3 w-3 shrink-0 text-emerald-500" aria-label="Llegó por WhatsApp" />
-          )}
-          {origen === "web" && <Globe className="h-3 w-3 shrink-0 text-sky-500" aria-label="Llegó por la página" />}
-          {mostrarContacto && <span className="truncate">{contacto}</span>}
-        </div>
-      )}
-
-      {/* 3. Qué piden */}
+      {/* 2. Qué piden */}
       {cuantos > 0 && (
-        <p className="mt-1 truncate text-xs text-muted-foreground/90">
+        <p className="mt-2 truncate text-xs text-muted-foreground">
           <span className="font-medium text-foreground/80">
             {cuantos} {cuantos === 1 ? "producto" : "productos"}
           </span>
           {lineas.length > 0 && <> · {lineas.slice(0, 2).join(", ")}{lineas.length > 2 ? "…" : ""}</>}
         </p>
       )}
+      {cuantos === 0 && perfil && <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{perfil}</p>}
 
-      {cuantos === 0 && perfil && (
-        <p className="mt-1 line-clamp-2 text-xs text-muted-foreground/90">{perfil}</p>
-      )}
-      {destacados.map((d) => (
-        <p key={d.etiqueta} className="mt-1 truncate text-xs font-medium text-sky-500">
-          {d.etiqueta}: {d.valor}
-        </p>
-      ))}
-
-      {/* 4. Monto y tiempo en la columna */}
-      <div className="mt-2 flex items-center justify-between gap-2">
-        <span className={`text-[13px] font-semibold ${valor > 0 ? "text-foreground" : "text-muted-foreground/60"}`}>
-          {valor > 0 ? formatCurrency(valor, deal.currency) : "Sin monto"}
-        </span>
+      {/* 3. Etiquetas: origen, estado, destacados y tiempo en la columna */}
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        {origen === "whatsapp" && (
+          <span className={`${chip} bg-emerald-500/12 text-emerald-700 dark:text-emerald-300`}>
+            <MessageCircle className="h-3 w-3" aria-hidden />
+            WhatsApp
+          </span>
+        )}
+        {origen === "web" && (
+          <span className={`${chip} bg-violet-500/12 text-violet-700 dark:text-violet-300`}>
+            <Globe className="h-3 w-3" aria-hidden />
+            Página
+          </span>
+        )}
+        {urgente && <span className={`${chip} bg-red-500/12 text-red-700 dark:text-red-300`}>Urgente</span>}
+        {deal.status === "won" && (
+          <span className={`${chip} bg-emerald-500/12 text-emerald-700 dark:text-emerald-300`}>
+            <Check className="h-3 w-3" aria-hidden />
+            {t("won")}
+          </span>
+        )}
+        {deal.status === "lost" && (
+          <span className={`${chip} bg-red-500/12 text-red-700 dark:text-red-300`}>
+            <X className="h-3 w-3" aria-hidden />
+            {t("lost")}
+          </span>
+        )}
+        {destacados.map((d) => (
+          <span key={d.etiqueta} className={`${chip} max-w-full truncate bg-blue-500/12 text-blue-700 dark:text-blue-300`}>
+            {d.etiqueta}: {d.valor}
+          </span>
+        ))}
+        {hasProof && (
+          <span className={`${chip} bg-muted text-muted-foreground`}>
+            <Paperclip className="h-3 w-3" aria-label={t("proofPrepared")} />
+          </span>
+        )}
         {dias !== null && desde && (
           <span
             title={estancada ? "Lleva demasiado en esta columna" : "Tiempo en esta columna"}
-            className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+            className={`${chip} ml-auto tabular-nums ${
               estancada
-                ? "bg-red-500/15 text-red-500"
+                ? "bg-red-500/12 text-red-700 dark:text-red-300"
                 : porVencer
-                  ? "bg-amber-500/15 text-amber-500"
-                  : "bg-muted text-muted-foreground"
+                  ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                  : "border border-border text-muted-foreground"
             }`}
           >
             {textoAntiguedad(dias, desde)}

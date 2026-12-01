@@ -97,10 +97,9 @@ export function isComboCostPending(entry: PendingShape): boolean {
   );
 }
 
-/** Whether a pending line can be completed by supplying rates
- *  (`crm_resolve_pending_entry`). Never for COMBO or VISA: they have no rates, and the
- *  procedure would ask for USDT ones. RECARGA and SALDO_MOVIL lines can: the procedure has their own branch (migration
- *  223) that prices them with their USDT cost per unit instead of as a USD service. */
+/** Whether a pending line waits for the account's global rates, which the finanzas "Poner tasa" button edits. Never for COMBO or
+ *  VISA (they have no rates; a COMBO waits for its cost entered in the conversation panel) nor for a third-party line (it waits
+ *  for the third party's own rate). RECARGA and SALDO_MOVIL lines do wait for rates: their USDT cost per unit is one of them. */
 export function canResolveWithRates(entry: PendingShape): boolean {
   // (428) A third-party line waits for the third party's own rate, set by the line's rates edit: global rates would invent its cost.
   return entry.status === "verified_pending" && entry.service !== COMBO_SERVICE && entry.service !== VISA_SERVICE && !isThirdPartyCostPending(entry);

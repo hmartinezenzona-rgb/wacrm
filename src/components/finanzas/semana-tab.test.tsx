@@ -2356,6 +2356,21 @@ describe("calculator chat operations (investment rates of one entry)", () => {
     await act(async () => root.unmount());
   });
 
+  it("a rates re-cost refused because a third party paid the line says why, not the raw server text", async () => {
+    const fetchMock = fixture({
+      ratesEntryPost: () => ({ status: 400, body: { error: "por_tercero_sin_tasas: the entry was paid through a third party" } }),
+    });
+    const { node, root } = await renderPage(fetchMock);
+    await openEditor(node, "entry-cup");
+    act(() => setInputValue(node, "editVentaUsdtCup-entry-cup", "960"));
+    await save(node, "entry-cup");
+
+    expect(node.textContent).toContain(esMessages.Inbox.operationsPanel.completeTransfer.refusal.porTerceroSinTasas);
+    expect(node.textContent).not.toContain("por_tercero_sin_tasas");
+    expect(node.querySelector("#guardarEntry-entry-cup")).not.toBeNull();
+    await act(async () => root.unmount());
+  });
+
   it("rejects a non-positive rate client-side without a network call", async () => {
     const fetchMock = fixture();
     const { node, root } = await renderPage(fetchMock);

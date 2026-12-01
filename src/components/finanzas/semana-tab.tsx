@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { Check, Loader2, Pencil, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { parseDeliveryRefusal } from "@/lib/remittance-operations/delivery-refusal";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { canResolveWithRates, pendingReason, type CalculatorRates } from "@/lib/calculator/ledger-read-model";
@@ -113,6 +114,7 @@ type StoredEntryFigures = Pick<ChatCalculatorEntry, "id" | "facturadoGyd" | "inv
 export function SemanaTab() {
   const tr = useTranslations("Finanzas.semana.registros");
   const tc = useTranslations("Finanzas.semana.cierre");
+  const tRefusal = useTranslations("Inbox.operationsPanel.completeTransfer.refusal");
   const { weekdayShort, dayNumber } = useDateLabels();
   const dayLabel = (day: string) => `${weekdayShort(day)} ${dayNumber(day)}`;
   const [rawText, setRawText] = useState("");
@@ -534,9 +536,15 @@ export function SemanaTab() {
       }
       if (!response.ok) {
         const data = await response.json().catch(() => ({}) as { error?: string });
+        const serverError = (data as { error?: string }).error;
+        // A third-party line refuses a rates re-cost (428): say why in the owner's words, not the raw server text.
+        const known = serverError ? parseDeliveryRefusal(serverError) : null;
         setEntryActionMessage({
           entryId,
-          text: (data as { error?: string }).error ?? "No se pudieron corregir las tasas de la operación.",
+          text:
+            known?.key === "porTerceroSinTasas"
+              ? tRefusal("porTerceroSinTasas")
+              : (serverError ?? "No se pudieron corregir las tasas de la operación."),
         });
         return;
       }

@@ -20,6 +20,7 @@
 - Production previa 427+428+429: the five functions are EQUAL; verdict REVISAR (2) only for `remittance_operations.deposit_account_id` + its FK, which exist on staging only, are created by no migration file, and are not referenced by 427-429.
 - The panel publish would also ship a3a43d1a (inbox group/filter by operation status), which is not released yet.
 - 2026-12-01 PRODUCTION (owner go-ahead): aplicar OK 427_efectivo_costo_domicilio 20261201160443, 428_pago_por_tercero 20261201160444, 429_feed_pago_por_tercero 20261201160512. verificar 428+429: VERIFICADO 5/5 iguales. 427 hechos md5 prod == staging (c6d1ad94). Panel NOT yet published (separate go-ahead).
+- Panel release prepared (not published): served sha d3e27377 has 12 commits this branch lacks (media egress, auth context RPC) and already includes a3a43d1a, so publishing this branch's HEAD would have reverted them. Branch `release/prod-pago-por-tercero` in prod-build = d3e27377 + cherry-picks (-x) of 5a638255 a3461863 ea013057 5cc14ce4 97f1920b, no conflicts. vitest 342 files / 4671 passed, tsc clean, no lockfile change. compilar: sha 432f6594, build_id TtMp3cVjj5HQSsJ-tge9W. Rollback target: d3e27377. Waiting for the owner's go-ahead to `publicar 432f6594`.
 - (done) Staging fixtures that were cleaned: conversations 3b642ed6-d92e-4d94-a4af-baf9bac0a052 (0428) and a5ccd82f-9dfb-4091-aace-24113e2c6541 (0429, op 994f631f), plus usd_card 29015f13-3b18-4af8-b0d9-f1d17f99e34c.
 
 ## Scope

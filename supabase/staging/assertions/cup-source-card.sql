@@ -285,12 +285,12 @@ BEGIN
   v_fail := v_fail + pg_temp.csc_chk('10.deleting the chosen card clears the column (ON DELETE SET NULL)',
     (SELECT cup_source_card_id FROM remittance_operations WHERE id = v_opf) IS NULL);
   v_fail := v_fail + pg_temp.csc_chk('10.grants: the RPCs are authenticated + service_role, never anon; the allocators stay internal',
-    has_function_privilege('authenticated', 'public.crm_entregar_operacion(uuid, jsonb, boolean, uuid)', 'EXECUTE')
-    AND has_function_privilege('service_role', 'public.crm_entregar_operacion(uuid, jsonb, boolean, uuid)', 'EXECUTE')
-    AND NOT has_function_privilege('anon', 'public.crm_entregar_operacion(uuid, jsonb, boolean, uuid)', 'EXECUTE')
-    AND has_function_privilege('authenticated', 'public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid)', 'EXECUTE')
-    AND has_function_privilege('service_role', 'public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid)', 'EXECUTE')
-    AND NOT has_function_privilege('anon', 'public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid)', 'EXECUTE')
+    has_function_privilege('authenticated', 'public.crm_entregar_operacion(uuid, jsonb, boolean, uuid, boolean, numeric)', 'EXECUTE')
+    AND has_function_privilege('service_role', 'public.crm_entregar_operacion(uuid, jsonb, boolean, uuid, boolean, numeric)', 'EXECUTE')
+    AND NOT has_function_privilege('anon', 'public.crm_entregar_operacion(uuid, jsonb, boolean, uuid, boolean, numeric)', 'EXECUTE')
+    AND has_function_privilege('authenticated', 'public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid, boolean, numeric)', 'EXECUTE')
+    AND has_function_privilege('service_role', 'public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid, boolean, numeric)', 'EXECUTE')
+    AND NOT has_function_privilege('anon', 'public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid, boolean, numeric)', 'EXECUTE')
     AND has_function_privilege('authenticated', 'public.crm_inventario_cup_operacion(uuid, uuid)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public.crm_inventario_cup_operacion(uuid, uuid)', 'EXECUTE')
     AND NOT has_function_privilege('service_role', 'public.crm_inventario_cup_operacion(uuid, uuid)', 'EXECUTE')

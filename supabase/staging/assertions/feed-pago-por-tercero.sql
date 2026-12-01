@@ -1,11 +1,10 @@
 \set ON_ERROR_STOP on
 BEGIN;
 -- =====================================================================
--- Assertion for migration 429: crm_operaciones_de_conversacion returns operation_pagado_por_tercero and
--- operation_costo_tercero_gyd.
+-- Assertion for migration 429: crm_operaciones_de_conversacion returns operation_pagado_por_tercero.
 -- Self-reverting: BEGIN ... ROLLBACK is in this file; any failure RAISEs. Run it wrapped as
 --   BEGIN; <this file without its own BEGIN/ROLLBACK/\set>; ROLLBACK;
--- Cases: 1 a marked operation returns true + its cost; 2 an unmarked one returns false + NULL; 3 the pre-existing
+-- Cases: 1 a marked operation returns true; 2 an unmarked one returns false; 3 the pre-existing
 -- columns of the fixture are unchanged (status, service, amounts, beneficiary, history flag, mixed group id).
 -- odd/tasks/pago-por-tercero.md (T3b). Needs 428 applied.
 -- =====================================================================
@@ -24,8 +23,8 @@ BEGIN
     VALUES (gen_random_uuid(), v_user, v_ct, v_acc) RETURNING id INTO v_cv;
 
   INSERT INTO remittance_operations (id, account_id, conversation_id, contact_id, status, service_type, delivery_method,
-                                     source_currency, quoted_source_amount, pagado_por_tercero, costo_tercero_gyd)
-  VALUES (gen_random_uuid(), v_acc, v_cv, v_ct, 'collecting_information', 'remesa', 'clasica', 'GYD', 18200, true, 17500.50)
+                                     source_currency, quoted_source_amount, pagado_por_tercero)
+  VALUES (gen_random_uuid(), v_acc, v_cv, v_ct, 'collecting_information', 'remesa', 'clasica', 'GYD', 18200, true)
   RETURNING id INTO v_marked;
   INSERT INTO remittance_operations (id, account_id, conversation_id, contact_id, status, service_type, delivery_method,
                                      source_currency, quoted_source_amount)
@@ -37,18 +36,18 @@ BEGIN
 
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_user, 'role', 'authenticated')::text, true);
 
-  -- 1. marked operation: true + its cost
+  -- 1. marked operation: true
   SELECT * INTO v_r FROM crm_operaciones_de_conversacion(v_cv) WHERE operation_id = v_marked;
   IF v_r.operation_id IS NULL THEN RAISE EXCEPTION 'FAIL 1: marked operation missing'; END IF;
-  IF v_r.operation_pagado_por_tercero IS DISTINCT FROM true OR v_r.operation_costo_tercero_gyd IS DISTINCT FROM 17500.50 THEN
-    RAISE EXCEPTION 'FAIL 1b: marked returned % / %', v_r.operation_pagado_por_tercero, v_r.operation_costo_tercero_gyd;
+  IF v_r.operation_pagado_por_tercero IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'FAIL 1b: marked returned %', v_r.operation_pagado_por_tercero;
   END IF;
 
-  -- 2. unmarked operation: false + NULL
+  -- 2. unmarked operation: false
   SELECT * INTO v_r FROM crm_operaciones_de_conversacion(v_cv) WHERE operation_id = v_plain;
   IF v_r.operation_id IS NULL THEN RAISE EXCEPTION 'FAIL 2: unmarked operation missing'; END IF;
-  IF v_r.operation_pagado_por_tercero IS DISTINCT FROM false OR v_r.operation_costo_tercero_gyd IS NOT NULL THEN
-    RAISE EXCEPTION 'FAIL 2b: unmarked returned % / %', v_r.operation_pagado_por_tercero, v_r.operation_costo_tercero_gyd;
+  IF v_r.operation_pagado_por_tercero IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL 2b: unmarked returned %', v_r.operation_pagado_por_tercero;
   END IF;
 
   -- 3. pre-existing columns unchanged for the fixture

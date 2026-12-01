@@ -1,10 +1,11 @@
 -- ROLLBACK of 428_pago_por_tercero.sql: restores the exact previous (live staging 2026-12-01, migration 356 / 242) bodies of
 -- calculator_feed_operation and crm_corregir_tasas_entrada_calculadora, the 4- and 5-argument crm_entregar_operacion /
--- crm_cerrar_operacion_manual with their ACLs, drops the 6- and 7-argument overloads and the two columns (and their CHECK).
--- Third-party marks already written are lost with the columns; entries they fed keep their figures. No BEGIN/COMMIT.
+-- crm_cerrar_operacion_manual with their ACLs, drops the 5- and 6-argument overloads and the pagado_por_tercero column.
+-- Third-party marks already written are lost with the column; entries they fed keep their figures (a still-pending third-party line
+-- stays pending). No BEGIN/COMMIT.
 
-DROP FUNCTION IF EXISTS public.crm_entregar_operacion(uuid, jsonb, boolean, uuid, boolean, numeric);
-DROP FUNCTION IF EXISTS public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid, boolean, numeric);
+DROP FUNCTION IF EXISTS public.crm_entregar_operacion(uuid, jsonb, boolean, uuid, boolean);
+DROP FUNCTION IF EXISTS public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid, boolean);
 
 CREATE OR REPLACE FUNCTION public.calculator_feed_operation(p_operation_id uuid)
  RETURNS uuid
@@ -793,6 +794,4 @@ END $function$;
 REVOKE ALL ON FUNCTION public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid) TO authenticated, service_role;
 
-ALTER TABLE public.remittance_operations DROP CONSTRAINT IF EXISTS remittance_operations_tercero_costo_chk;
-ALTER TABLE public.remittance_operations DROP COLUMN IF EXISTS costo_tercero_gyd;
 ALTER TABLE public.remittance_operations DROP COLUMN IF EXISTS pagado_por_tercero;

@@ -8,21 +8,24 @@
 --   shortfall at the global rate), and the cost was a rate result, not what was really paid.
 --
 -- WHAT
---   * remittance_operations.pagado_por_tercero boolean NOT NULL DEFAULT false and costo_tercero_gyd
---     numeric NULL, tied by a CHECK: the mark needs a cost > 0, no mark means no cost.
---   * crm_entregar_operacion and crm_cerrar_operacion_manual gain p_por_tercero / p_costo_tercero_gyd
---     (old overloads dropped, same ACL). With the mark: single CUP / Clasica / Tropical part only,
---     cost > 0, no sending card, no usd_verificar_saldo; the mark and the cost are written in the SAME
---     UPDATE that completes the operation (the calculator feed trigger reads that row image) and go to
---     the audit row. Machine prefixes (22023): por_tercero_servicio_invalido, por_tercero_costo_invalido,
---     por_tercero_con_tarjeta_origen. p_por_tercero is tri-state: true marks, false clears a stored mark (the balance
---     block and the inventory apply again; a cost together with false is refused), NULL keeps the
---     stored mark and cost (a given cost replaces it), so a revert + re-complete feeds the same cost and
---     still consumes nothing.
---   * calculator_feed_operation: a marked operation takes nothing from the CUP / USD inventory (and
---     raises no alert), invertido_gyd = costo_tercero_gyd, retorno = facturado - cost, cost_gyd = cost.
---     A live line whose figures differ is voided and revived, like the combo cost.
---   * crm_corregir_tasas_entrada_calculadora refuses (por_tercero_sin_tasas) a marked operation's entry.
+--   "Paid through a third party" is ONLY a mark: the admin enters no cost and no rate when he completes or
+--   manually closes the operation. The real cost is unknown at that moment, so the ledger line does not invent one.
+--   * remittance_operations.pagado_por_tercero boolean NOT NULL DEFAULT false.
+--   * crm_entregar_operacion and crm_cerrar_operacion_manual gain p_por_tercero (old overloads dropped, same ACL).
+--     With the mark: single CUP / Clasica / Tropical part only, no sending card, no usd_verificar_saldo; the mark is
+--     written in the SAME UPDATE that completes the operation (the calculator feed trigger reads that row image) and
+--     goes to the audit row. Machine prefixes (22023): por_tercero_servicio_invalido, por_tercero_con_tarjeta_origen.
+--     p_por_tercero is tri-state: true marks, false clears a stored mark (the balance block and the inventory apply
+--     again), NULL keeps the stored mark, so a revert + re-complete feeds the same pending line and consumes nothing.
+--   * calculator_feed_operation: a marked CUP / Clasica / Tropical line takes nothing from the CUP / USD inventory
+--     (and raises no alert) and is written as a PENDING line, the existing "waiting" mechanism: status
+--     verified_pending, missing_inputs = {tasaTercero}, facturado / invertido / retorno NULL (the table's own CHECK),
+--     the real amount and the deposit share (basis_gyd) kept. It shows under the finanzas "Pendientes" filter
+--     (it is not a global-rate gap, so it is not a "Sin tasa" line).
+--   * crm_corregir_tasas_entrada_calculadora (the existing rate edit) completes that pending line: CUP needs the
+--     third party's CUP-per-USDT rate (invertido = (amount / cup_rate) * usdt_buy_gyd), the other services their
+--     buy rate (amount * usdt_buy_gyd); status becomes completed, facturado = the deposit share, retorno follows,
+--     missing_inputs is cleared. It never touches the inventory. No refusal remains for a third-party line.
 --
 -- GUARD / IDEMPOTENT: ADD COLUMN IF NOT EXISTS, constraint added only when missing, functions by
 --   CREATE OR REPLACE; the old overloads are dropped, so a second run fails on the DROP: use the ROLLBACK first.
@@ -30,22 +33,12 @@
 -- =====================================================================
 
 ALTER TABLE public.remittance_operations
-  ADD COLUMN IF NOT EXISTS pagado_por_tercero boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS costo_tercero_gyd numeric;
-
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'remittance_operations_tercero_costo_chk' AND conrelid = 'public.remittance_operations'::regclass) THEN
-    ALTER TABLE public.remittance_operations
-      ADD CONSTRAINT remittance_operations_tercero_costo_chk
-      CHECK ((pagado_por_tercero AND coalesce(costo_tercero_gyd, 0) > 0) OR (NOT pagado_por_tercero AND costo_tercero_gyd IS NULL));
-  END IF;
-END $$;
+  ADD COLUMN IF NOT EXISTS pagado_por_tercero boolean NOT NULL DEFAULT false;
 
 DROP FUNCTION public.crm_entregar_operacion(uuid, jsonb, boolean, uuid);
 DROP FUNCTION public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid);
 
-CREATE OR REPLACE FUNCTION public.crm_entregar_operacion(p_operation_id uuid, p_evidence jsonb, p_notify boolean DEFAULT true, p_cup_source_card_id uuid DEFAULT NULL::uuid, p_por_tercero boolean DEFAULT NULL::boolean, p_costo_tercero_gyd numeric DEFAULT NULL::numeric)
+CREATE OR REPLACE FUNCTION public.crm_entregar_operacion(p_operation_id uuid, p_evidence jsonb, p_notify boolean DEFAULT true, p_cup_source_card_id uuid DEFAULT NULL::uuid, p_por_tercero boolean DEFAULT NULL::boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -95,18 +88,9 @@ BEGIN
     RAISE EXCEPTION 'evidence must be a JSON object' USING ERRCODE = '22023';
   END IF;
 
-  -- (428) Paid through a third party: a positive real GYD cost is required and no CUP sending card applies (the admin's cards were not used).
-  -- p_por_tercero is tri-state: true marks it, false clears a stored mark, NULL keeps what the row has (a given cost then replaces the stored one).
-  IF p_por_tercero IS FALSE AND p_costo_tercero_gyd IS NOT NULL THEN
-    RAISE EXCEPTION 'por_tercero_costo_invalido: a cost cannot be given together with clearing the third-party mark' USING ERRCODE = '22023';
-  END IF;
-  IF p_costo_tercero_gyd IS NOT NULL AND NOT (p_costo_tercero_gyd > 0 AND p_costo_tercero_gyd < 1e15) THEN
-    RAISE EXCEPTION 'por_tercero_costo_invalido: the third-party cost in GYD must be greater than zero' USING ERRCODE = '22023';
-  END IF;
+  -- (428) Paid through a third party: no CUP sending card applies (the admin's cards were not used) and no cost is entered here.
+  -- p_por_tercero is tri-state: true marks it, false clears a stored mark, NULL keeps what the row has.
   IF p_por_tercero IS TRUE THEN
-    IF p_costo_tercero_gyd IS NULL THEN
-      RAISE EXCEPTION 'por_tercero_costo_invalido: a delivery paid through a third party needs its real cost in GYD, greater than zero' USING ERRCODE = '22023';
-    END IF;
     IF p_cup_source_card_id IS NOT NULL THEN
       RAISE EXCEPTION 'por_tercero_con_tarjeta_origen: a delivery paid through a third party uses no sending card' USING ERRCODE = '22023';
     END IF;
@@ -253,9 +237,6 @@ BEGIN
   -- (428) A third-party delivery (this call, or the mark an earlier completion left on the row) needs a single CUP / Clasica / Tropical part and
   -- skips the balance block: nothing is taken from the inventory (the feed skips it too).
   v_tercero := coalesce(p_por_tercero, v_op_usd.pagado_por_tercero);
-  IF p_por_tercero IS NULL AND p_costo_tercero_gyd IS NOT NULL AND NOT v_op_usd.pagado_por_tercero THEN
-    RAISE EXCEPTION 'por_tercero_costo_invalido: a cost was given but the operation is not marked as paid through a third party' USING ERRCODE = '22023';
-  END IF;
   IF v_tercero THEN
     SELECT count(*), min(p.service) INTO v_nserv, v_serv
       FROM calculator_operation_parts(v_op_usd, calculator_rates_vigentes(v_account_id)) p;
@@ -280,10 +261,8 @@ BEGIN
          delivered_by = auth.uid(),
          -- (257) In the SAME statement, so the calculator feed (AFTER UPDATE OF status) sees the chosen card.
          cup_source_card_id = p_cup_source_card_id,
-         -- (428) In the SAME statement too. NULL keeps the stored mark and cost (revert + re-complete keeps them), false clears them.
-         pagado_por_tercero = coalesce(p_por_tercero, pagado_por_tercero),
-         costo_tercero_gyd = CASE WHEN p_por_tercero IS FALSE THEN NULL
-                                  ELSE coalesce(p_costo_tercero_gyd, costo_tercero_gyd) END
+         -- (428) In the SAME statement too. NULL keeps the stored mark (revert + re-complete keeps it), false clears it.
+         pagado_por_tercero = coalesce(p_por_tercero, pagado_por_tercero)
    WHERE id = p_operation_id
      AND status = 'ready_to_transfer'
   RETURNING status, completed_at INTO v_status_after, v_completed_at;
@@ -298,19 +277,18 @@ BEGIN
           jsonb_build_object('status', 'ready_to_transfer'),
           jsonb_build_object('status', 'completed', 'evidence', p_evidence)
             || CASE WHEN p_cup_source_card_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('cup_source_card_id', p_cup_source_card_id) END
-            -- (428) The third-party mark and the cost the admin paid are visible in the audit row.
+            -- (428) The third-party mark (set or cleared) is visible in the audit row.
             || CASE WHEN NOT v_tercero AND v_op_usd.pagado_por_tercero THEN jsonb_build_object('por_tercero', false)
                     WHEN NOT v_tercero THEN '{}'::jsonb
-                    ELSE jsonb_build_object('por_tercero', true,
-                           'costo_tercero_gyd', (SELECT o.costo_tercero_gyd FROM remittance_operations o WHERE o.id = p_operation_id)) END);
+                    ELSE jsonb_build_object('por_tercero', true) END);
 
   RETURN jsonb_build_object('new_status', 'completed', 'completed_at', v_completed_at);
 END $function$;
 
-REVOKE ALL ON FUNCTION public.crm_entregar_operacion(uuid, jsonb, boolean, uuid, boolean, numeric) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.crm_entregar_operacion(uuid, jsonb, boolean, uuid, boolean, numeric) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.crm_entregar_operacion(uuid, jsonb, boolean, uuid, boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.crm_entregar_operacion(uuid, jsonb, boolean, uuid, boolean) TO authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.crm_cerrar_operacion_manual(p_operation_id uuid, p_motivo text DEFAULT NULL::text, p_notify boolean DEFAULT false, p_delivery_method text DEFAULT NULL::text, p_cup_source_card_id uuid DEFAULT NULL::uuid, p_por_tercero boolean DEFAULT NULL::boolean, p_costo_tercero_gyd numeric DEFAULT NULL::numeric)
+CREATE OR REPLACE FUNCTION public.crm_cerrar_operacion_manual(p_operation_id uuid, p_motivo text DEFAULT NULL::text, p_notify boolean DEFAULT false, p_delivery_method text DEFAULT NULL::text, p_cup_source_card_id uuid DEFAULT NULL::uuid, p_por_tercero boolean DEFAULT NULL::boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -340,18 +318,9 @@ BEGIN
   IF length(v_motivo) > 500 THEN
     RAISE EXCEPTION 'the reason must be at most 500 characters' USING ERRCODE = '22023';
   END IF;
-  -- (428) Paid through a third party: a positive real GYD cost is required and no CUP sending card applies (the admin's cards were not used).
-  -- p_por_tercero is tri-state: true marks it, false clears a stored mark, NULL keeps what the row has (a given cost then replaces the stored one).
-  IF p_por_tercero IS FALSE AND p_costo_tercero_gyd IS NOT NULL THEN
-    RAISE EXCEPTION 'por_tercero_costo_invalido: a cost cannot be given together with clearing the third-party mark' USING ERRCODE = '22023';
-  END IF;
-  IF p_costo_tercero_gyd IS NOT NULL AND NOT (p_costo_tercero_gyd > 0 AND p_costo_tercero_gyd < 1e15) THEN
-    RAISE EXCEPTION 'por_tercero_costo_invalido: the third-party cost in GYD must be greater than zero' USING ERRCODE = '22023';
-  END IF;
+  -- (428) Paid through a third party: no CUP sending card applies (the admin's cards were not used) and no cost is entered here.
+  -- p_por_tercero is tri-state: true marks it, false clears a stored mark, NULL keeps what the row has.
   IF p_por_tercero IS TRUE THEN
-    IF p_costo_tercero_gyd IS NULL THEN
-      RAISE EXCEPTION 'por_tercero_costo_invalido: a delivery paid through a third party needs its real cost in GYD, greater than zero' USING ERRCODE = '22023';
-    END IF;
     IF p_cup_source_card_id IS NOT NULL THEN
       RAISE EXCEPTION 'por_tercero_con_tarjeta_origen: a delivery paid through a third party uses no sending card' USING ERRCODE = '22023';
     END IF;
@@ -386,9 +355,6 @@ BEGIN
   -- (428) A third-party close (this call, or the mark an earlier completion left on the row) needs a single CUP / Clasica / Tropical part, as the
   -- UPDATE below will leave the operation, and skips the balance block: nothing is taken from the inventory (the feed skips it too).
   v_tercero := coalesce(p_por_tercero, v_op_usd.pagado_por_tercero);
-  IF p_por_tercero IS NULL AND p_costo_tercero_gyd IS NOT NULL AND NOT v_op_usd.pagado_por_tercero THEN
-    RAISE EXCEPTION 'por_tercero_costo_invalido: a cost was given but the operation is not marked as paid through a third party' USING ERRCODE = '22023';
-  END IF;
   IF v_tercero THEN
     SELECT count(*), min(p.service) INTO v_nserv, v_serv
       FROM calculator_operation_parts(v_op_usd, calculator_rates_vigentes(v_account_id)) p;
@@ -413,10 +379,8 @@ BEGIN
          customer_notice_muted_for = CASE WHEN p_notify THEN NULL ELSE 'completed' END,
          -- (257) In the SAME statement, so the calculator feed (AFTER UPDATE OF status) sees the chosen card.
          cup_source_card_id = p_cup_source_card_id,
-         -- (428) In the SAME statement too. NULL keeps the stored mark and cost (revert + re-complete keeps them), false clears them.
-         pagado_por_tercero = coalesce(p_por_tercero, pagado_por_tercero),
-         costo_tercero_gyd = CASE WHEN p_por_tercero IS FALSE THEN NULL
-                                  ELSE coalesce(p_costo_tercero_gyd, costo_tercero_gyd) END
+         -- (428) In the SAME statement too. NULL keeps the stored mark (revert + re-complete keeps it), false clears it.
+         pagado_por_tercero = coalesce(p_por_tercero, pagado_por_tercero)
    WHERE id = p_operation_id
   RETURNING completed_at INTO v_completed_at;
 
@@ -430,17 +394,16 @@ BEGIN
             || CASE WHEN v_service_after IS DISTINCT FROM v_service_before
                     THEN jsonb_build_object('service_type', v_service_after, 'service_type_before', v_service_before)
                     ELSE '{}'::jsonb END
-            -- (428) The third-party mark and the cost the admin paid are visible in the audit row.
+            -- (428) The third-party mark (set or cleared) is visible in the audit row.
             || CASE WHEN NOT v_tercero AND v_op_usd.pagado_por_tercero THEN jsonb_build_object('por_tercero', false)
                     WHEN NOT v_tercero THEN '{}'::jsonb
-                    ELSE jsonb_build_object('por_tercero', true,
-                           'costo_tercero_gyd', (SELECT o.costo_tercero_gyd FROM remittance_operations o WHERE o.id = p_operation_id)) END);
+                    ELSE jsonb_build_object('por_tercero', true) END);
 
   RETURN jsonb_build_object('new_status', 'completed', 'completed_at', v_completed_at);
 END $function$;
 
-REVOKE ALL ON FUNCTION public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid, boolean, numeric) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid, boolean, numeric) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid, boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.crm_cerrar_operacion_manual(uuid, text, boolean, text, uuid, boolean) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.calculator_feed_operation(p_operation_id uuid)
  RETURNS uuid
@@ -469,7 +432,7 @@ DECLARE
   v_rcost     numeric;   -- (242) USDT cost of ONE recharge of this line, by its promotion tier
   v_usd_done  boolean;   -- (356) Clasica / Tropical USD was taken from the inventory for this part and still has to be linked to its entry
   v_usd_inv   record;
-  v_tercero   boolean;   -- (428) this operation was paid through a third party: no inventory, its real cost is the investment
+  v_tercero   boolean;   -- (428) this operation was paid through a third party: no inventory, and its real cost is not known yet
 BEGIN
   SELECT * INTO v_op FROM remittance_operations WHERE id = p_operation_id;
   IF NOT FOUND OR v_op.status <> 'completed' THEN
@@ -589,9 +552,14 @@ BEGIN
       END IF;
     END IF;
 
-    -- (428) A third-party line: the admin paid someone else, so the investment is the real cost typed at completion, whatever the rates say.
-    IF v_tercero AND v_part.service IN ('CUP', 'CLASICA', 'TROPICAL') AND v_facturado IS NOT NULL THEN
-      v_invertido := v_op.costo_tercero_gyd;
+    -- (428) A third-party line: the admin paid someone else and the real cost is not known at completion, so none is invented. The line
+    -- waits as a pending one (the table's CHECK keeps facturado / invertido / retorno NULL while it is verified_pending) naming
+    -- 'tasaTercero', with its real amount and deposit share kept; the admin completes it later with the rates edit
+    -- (crm_corregir_tasas_entrada_calculadora). It takes nothing from the inventory below (v_missing is not empty).
+    IF v_tercero AND v_part.service IN ('CUP', 'CLASICA', 'TROPICAL') THEN
+      v_facturado := NULL;
+      v_invertido := NULL;
+      v_missing   := v_missing || ARRAY['tasaTercero'];
     END IF;
 
     -- (209) The cost of a combo is entered by hand and can change. Completed lines are append-only (149), so a live COMBO
@@ -602,18 +570,6 @@ BEGIN
          SET status = 'void', voided_at = clock_timestamp(), void_reason = 'combo cost or deposit changed; re-fed'
        WHERE e.account_id = v_op.account_id AND e.operation_id = v_op.id AND e.source = 'completed_operation'
          AND e.service = 'COMBO' AND e.status <> 'void'
-         AND (e.status IS DISTINCT FROM CASE WHEN coalesce(array_length(v_missing, 1), 0) = 0 THEN 'completed' ELSE 'verified_pending' END
-              OR e.amount IS DISTINCT FROM v_amount OR e.facturado_gyd IS DISTINCT FROM v_facturado
-              OR e.invertido_gyd IS DISTINCT FROM v_invertido OR e.basis_gyd IS DISTINCT FROM v_basis);
-    END IF;
-
-    -- (428) The cost of a third-party line is fixed when the operation is completed. Like the combo above, a live line whose figures differ
-    -- is VOIDED here and the upsert below revives that row with the new ones (a plain re-feed with the same figures touches nothing).
-    IF v_tercero AND v_part.service IN ('CUP', 'CLASICA', 'TROPICAL') THEN
-      UPDATE remittance_calculator_entries e
-         SET status = 'void', voided_at = clock_timestamp(), void_reason = 'third-party cost or deposit changed; re-fed'
-       WHERE e.account_id = v_op.account_id AND e.operation_id = v_op.id AND e.source = 'completed_operation'
-         AND e.service = v_part.service AND e.status <> 'void'
          AND (e.status IS DISTINCT FROM CASE WHEN coalesce(array_length(v_missing, 1), 0) = 0 THEN 'completed' ELSE 'verified_pending' END
               OR e.amount IS DISTINCT FROM v_amount OR e.facturado_gyd IS DISTINCT FROM v_facturado
               OR e.invertido_gyd IS DISTINCT FROM v_invertido OR e.basis_gyd IS DISTINCT FROM v_basis);
@@ -720,8 +676,6 @@ BEGIN
       CASE WHEN v_part.service = 'RECARGA' THEN v_rcost
            WHEN v_part.service = 'SALDO_MOVIL' THEN v_rates.saldo_costo_usdt
            WHEN v_part.service = 'COMBO' THEN v_op.combo_costo_gyd
-           -- (428) a third-party line records the real cost it was paid with
-           WHEN v_tercero AND v_part.service IN ('CUP', 'CLASICA', 'TROPICAL') THEN v_op.costo_tercero_gyd
            WHEN v_part.service = 'VISA' THEN 0 END,
       CASE WHEN v_part.service IN ('RECARGA', 'SALDO_MOVIL') THEN v_sell
            WHEN v_part.service IN ('COMBO', 'VISA') THEN v_facturado END
@@ -800,6 +754,8 @@ DECLARE
   v_pct       numeric := 0;
   v_cost      numeric;
   v_cost_text text;
+  v_pending   boolean := false;   -- (428) a pending third-party line: this edit completes it
+  v_facturado numeric;
 BEGIN
   SELECT * INTO v_entry FROM remittance_calculator_entries WHERE id = p_entry_id FOR UPDATE;
   IF NOT FOUND THEN
@@ -814,16 +770,16 @@ BEGIN
     RAISE EXCEPTION 'only a chat-fed or a manual entry has investment rates to correct' USING ERRCODE = '22023';
   END IF;
 
-  IF v_entry.status <> 'completed' THEN
-    RAISE EXCEPTION 'entry is % and its rates cannot be corrected here', v_entry.status USING ERRCODE = '22023';
+  -- (428) The pending line of a delivery paid through a third party (the feed left it waiting for 'tasaTercero' alone, with its real amount
+  -- and deposit share) is completed by this edit: its rates are the third party's, typed by the admin.
+  IF v_entry.status = 'verified_pending' AND v_entry.source = 'completed_operation' AND v_entry.missing_inputs = ARRAY['tasaTercero']
+     AND v_entry.service IN ('CUP', 'CLASICA', 'TROPICAL') AND v_entry.operation_id IS NOT NULL
+     AND EXISTS (SELECT 1 FROM remittance_operations o WHERE o.id = v_entry.operation_id AND o.pagado_por_tercero) THEN
+    v_pending := true;
   END IF;
 
-  -- (428) The cost of a delivery paid through a third party is the real amount the admin paid, not a rate result: re-costing it from rates
-  -- would overwrite it. The figures stay editable by hand (crm_corregir_entrada_calculadora).
-  IF v_entry.operation_id IS NOT NULL
-     AND EXISTS (SELECT 1 FROM remittance_operations o WHERE o.id = v_entry.operation_id AND o.pagado_por_tercero) THEN
-    RAISE EXCEPTION 'por_tercero_sin_tasas: the entry was paid through a third party; its cost is the real amount paid and is not derived from rates'
-      USING ERRCODE = '22023';
+  IF v_entry.status <> 'completed' AND NOT v_pending THEN
+    RAISE EXCEPTION 'entry is % and its rates cannot be corrected here', v_entry.status USING ERRCODE = '22023';
   END IF;
 
   IF EXISTS (SELECT 1 FROM remittance_calculator_week_entries we WHERE we.entry_id = v_entry.id) THEN
@@ -832,6 +788,13 @@ BEGIN
 
   IF p_usdt_buy_gyd IS NULL AND p_cup_rate IS NULL AND p_costo_usdt IS NULL THEN
     RAISE EXCEPTION 'at least one rate is required' USING ERRCODE = '22023';
+  END IF;
+
+  -- (428) Completing a pending third-party line takes the rate the third party charged, never a global snapshot: CUP needs its CUP-per-USDT
+  -- rate, Clasica / Tropical their USDT buy rate.
+  IF v_pending AND ((v_entry.service = 'CUP' AND p_cup_rate IS NULL) OR (v_entry.service <> 'CUP' AND p_usdt_buy_gyd IS NULL)) THEN
+    RAISE EXCEPTION 'a pending third-party entry needs %', CASE WHEN v_entry.service = 'CUP' THEN 'its cup_rate (CUP per USDT)' ELSE 'its usdt_buy_gyd' END
+      USING ERRCODE = '22023';
   END IF;
 
   -- (242) The USDT cost of one recharge / of one saldo package of an entry.
@@ -926,7 +889,10 @@ BEGIN
     v_invertido := calculator_invertido(v_entry.service, v_entry.amount, NULL, v_buy);
   END IF;
 
-  IF v_invertido IS NULL OR v_invertido < 0 OR v_invertido >= 1e15 OR v_entry.facturado_gyd IS NULL THEN
+  -- (235) A line bills the deposit share that came in for it; a pending third-party line has no facturado yet, so it is that share.
+  v_facturado := CASE WHEN v_pending THEN v_entry.basis_gyd ELSE v_entry.facturado_gyd END;
+
+  IF v_invertido IS NULL OR v_invertido < 0 OR v_invertido >= 1e15 OR v_facturado IS NULL OR v_entry.amount IS NULL OR v_entry.amount <= 0 THEN
     RAISE EXCEPTION 'the entry cannot be costed with these rates' USING ERRCODE = '22023';
   END IF;
 
@@ -940,8 +906,12 @@ BEGIN
                               ELSE cup_rate END,
          -- (242) the unit cost used is stored on a RECARGA / SALDO_MOVIL row (chat: the snapshot, manual: first time it is stored)
          cost_gyd      = CASE WHEN service IN ('RECARGA', 'SALDO_MOVIL') THEN v_cost ELSE cost_gyd END,
+         -- (428) completing a pending third-party line: status, facturado and the cleared missing_inputs go with the figures
+         status        = CASE WHEN v_pending THEN 'completed' ELSE status END,
+         facturado_gyd = v_facturado,
+         missing_inputs = CASE WHEN v_pending THEN NULL ELSE missing_inputs END,
          invertido_gyd = v_invertido,
-         retorno_gyd   = facturado_gyd - v_invertido
+         retorno_gyd   = v_facturado - v_invertido
    WHERE id = p_entry_id
   RETURNING * INTO v_entry;
 

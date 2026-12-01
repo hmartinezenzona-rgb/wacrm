@@ -1,5 +1,5 @@
 -- Rollback of 429: crm_operaciones_de_conversacion goes back to the live staging body of 2026-12-01 (migration 271's body,
--- without operation_pagado_por_tercero / operation_costo_tercero_gyd) with the grants 288 gave it.
+-- without operation_pagado_por_tercero) with the grants 288 gave it.
 
 DROP FUNCTION public.crm_operaciones_de_conversacion(uuid);
 

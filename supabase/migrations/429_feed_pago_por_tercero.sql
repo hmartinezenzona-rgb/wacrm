@@ -1,6 +1,6 @@
--- 429: crm_operaciones_de_conversacion also returns operation_pagado_por_tercero and operation_costo_tercero_gyd (the
--- columns 428 added to remittance_operations), so the panel can show an operation paid through a third party. Nothing
--- else changes: the body is the live staging body of 2026-12-01 plus the two columns, appended at the END of the
+-- 429: crm_operaciones_de_conversacion also returns operation_pagado_por_tercero (the
+-- column 428 added to remittance_operations), so the panel can show an operation paid through a third party. Nothing
+-- else changes: the body is the live staging body of 2026-12-01 plus the column, appended at the END of the
 -- RETURNS TABLE so positional consumers keep working. A function's return type cannot change in place, so it is dropped
 -- and created again with the grants 288 gave it (authenticated and service_role only).
 -- odd/tasks/pago-por-tercero.md (T3b).
@@ -8,7 +8,7 @@
 DROP FUNCTION public.crm_operaciones_de_conversacion(uuid);
 
 CREATE FUNCTION public.crm_operaciones_de_conversacion(p_conversation_id uuid)
- RETURNS TABLE(resolver_resultado text, resolver_operation_id uuid, resolver_candidatas integer, operation_id uuid, operation_status text, operation_service_type text, operation_source_currency text, operation_destination_currency text, operation_delivery_method text, operation_deposit_method text, operation_quoted_source_amount numeric, operation_quoted_destination_amount numeric, operation_admin_locked_fields jsonb, operation_created_at timestamp with time zone, operation_completed_at timestamp with time zone, beneficiary_id uuid, beneficiary_type text, beneficiary_name text, beneficiary_card_number text, beneficiary_phone text, beneficiary_zelle_account text, beneficiary_delivery_method text, beneficiary_amount numeric, beneficiary_currency text, beneficiary_position integer, operation_quoted_destination_rate numeric, operation_quoted_destination_origin text, beneficiary_amount_origin text, operation_is_history boolean, operation_beneficiaries_complete boolean, operation_delivery_mode text, operation_delivered_at timestamp with time zone, beneficiary_address text, beneficiary_id_photo_wamid text, beneficiary_id_photo_url text, beneficiary_reference text, beneficiary_contact_phone text, operation_combo_costo_gyd numeric, operation_mixed_group_id uuid, beneficiary_clabe text, beneficiary_bank_name text, operation_pagado_por_tercero boolean, operation_costo_tercero_gyd numeric)
+ RETURNS TABLE(resolver_resultado text, resolver_operation_id uuid, resolver_candidatas integer, operation_id uuid, operation_status text, operation_service_type text, operation_source_currency text, operation_destination_currency text, operation_delivery_method text, operation_deposit_method text, operation_quoted_source_amount numeric, operation_quoted_destination_amount numeric, operation_admin_locked_fields jsonb, operation_created_at timestamp with time zone, operation_completed_at timestamp with time zone, beneficiary_id uuid, beneficiary_type text, beneficiary_name text, beneficiary_card_number text, beneficiary_phone text, beneficiary_zelle_account text, beneficiary_delivery_method text, beneficiary_amount numeric, beneficiary_currency text, beneficiary_position integer, operation_quoted_destination_rate numeric, operation_quoted_destination_origin text, beneficiary_amount_origin text, operation_is_history boolean, operation_beneficiaries_complete boolean, operation_delivery_mode text, operation_delivered_at timestamp with time zone, beneficiary_address text, beneficiary_id_photo_wamid text, beneficiary_id_photo_url text, beneficiary_reference text, beneficiary_contact_phone text, operation_combo_costo_gyd numeric, operation_mixed_group_id uuid, beneficiary_clabe text, beneficiary_bank_name text, operation_pagado_por_tercero boolean)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
@@ -125,9 +125,8 @@ BEGIN
     -- (271) a México recipient: CLABE and bank (the holder is in name, the phone in phone).
     b.clabe,
     b.bank_name,
-    -- (429) the third-party mark of 428: the delivery was paid through a third party, and its real GYD cost.
-    o.pagado_por_tercero,
-    o.costo_tercero_gyd
+    -- (429) the third-party mark of 428: the delivery was paid through a third party.
+    o.pagado_por_tercero
   -- A single synthetic one-row source (no FROM) rather than a set-returning
   -- call, so the resolver values still surface even when zero operations
   -- match below (the 'ninguna' case) — LEFT JOIN against zero rows on the

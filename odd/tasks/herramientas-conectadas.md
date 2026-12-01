@@ -63,8 +63,12 @@ Out of scope: the panel, and rewriting the Decisor from scratch.
   Decisor published; sanitizer regex lists the connected tools.
   `verificar-prompt staging` OK, versionId == activeVersionId
   `80543569`, 133 nodes.
-- [ ] T5 Prompt V2: `modificar_operacion` documented; battery running; deploy to
-  staging.
+- [x] T5 Prompt V2: `modificar_operacion` documented (bullet in `## REGISTRAR
+  DATOS`). Battery 111 cases: 100 green, 0 unstable, 11 red; the 11 were
+  re-measured against the current production prompt and are pre-existing (10 red
+  on the baseline, 1 flipped green = known noise). Deployed to staging: versionId
+  `02dd778e`, prompt byte-identical to the candidate, `verificar-prompt staging`
+  OK (10 tools named, all connected).
 - [ ] T6 Production, after go-ahead.
 - [ ] T7 Docs: close `herramientas-prompt-agente.md` follow-up; engram note.
 

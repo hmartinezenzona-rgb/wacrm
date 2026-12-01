@@ -92,6 +92,9 @@ export function ContactDetailView({
   const [savingCustom, setSavingCustom] = useState(false);
   const [loadingCustom, setLoadingCustom] = useState(false);
 
+  // Actividad: últimos mensajes de WhatsApp del contacto
+  const [mensajes, setMensajes] = useState<{ id: string; texto: string; quien: string; ia: boolean; fecha: string }[]>([]);
+
   // Deals tab
   const [deals, setDeals] = useState<Deal[]>([]);
   const [loadingDeals, setLoadingDeals] = useState(false);
@@ -178,6 +181,32 @@ export function ContactDetailView({
     setDeals((data ?? []) as Deal[]);
     setLoadingDeals(false);
   }, [contactId, supabase]);
+
+  const fetchMensajes = useCallback(async () => {
+    if (!contactId) return;
+    const { data: convs } = await supabase.from('conversations').select('id').eq('contact_id', contactId);
+    const ids = (convs ?? []).map((c) => c.id);
+    if (ids.length === 0) { setMensajes([]); return; }
+    const { data } = await supabase
+      .from('messages')
+      .select('id, content_text, content_type, sender_type, ai_generated, created_at')
+      .in('conversation_id', ids)
+      .order('created_at', { ascending: false })
+      .limit(8);
+    setMensajes(
+      (data ?? []).map((m) => ({
+        id: m.id,
+        texto: m.content_text || (m.content_type === 'image' ? '(foto)' : m.content_type === 'audio' ? '(nota de voz)' : '(mensaje)'),
+        quien: m.sender_type,
+        ia: !!m.ai_generated,
+        fecha: m.created_at,
+      })),
+    );
+  }, [contactId, supabase]);
+
+  useEffect(() => {
+    if (open && contactId) fetchMensajes();
+  }, [open, contactId, fetchMensajes]);
 
   useEffect(() => {
     if (open && contactId) {
@@ -387,7 +416,7 @@ export function ContactDetailView({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="bg-popover border-border text-popover-foreground sm:max-w-lg w-full p-0"
+        className="bg-background border-border text-foreground sm:max-w-3xl w-full p-0"
       >
         {loading || !contact ? (
           <div className="flex items-center justify-center h-full">
@@ -396,20 +425,35 @@ export function ContactDetailView({
         ) : (
           <div className="flex flex-col h-full">
             {/* Header */}
-            <SheetHeader className="p-4 border-b border-border/50">
+            <SheetHeader className="px-5 py-4 border-b border-border">
               <div className="flex items-center gap-3">
-                <Avatar className="size-12 bg-muted border border-border">
-                  <AvatarFallback className="bg-primary/10 text-primary text-sm font-medium">
+                <Avatar className="size-12">
+                  <AvatarFallback className="bg-orange-500/12 text-orange-700 dark:text-orange-300 text-sm font-semibold">
                     {getInitials(contact.name)}
                   </AvatarFallback>
                 </Avatar>
                 <div className="flex-1 min-w-0">
-                  <SheetTitle className="text-popover-foreground truncate">
+                  <SheetTitle className="text-foreground truncate text-lg font-semibold">
                     {contact.name || t('unnamed')}
                   </SheetTitle>
-                  <SheetDescription className="text-muted-foreground text-xs mt-0.5">
+                  <SheetDescription className="sr-only">
                     {t('contactDetailsDesc')}
                   </SheetDescription>
+                  {contactTagIds.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {allTags
+                        .filter((tg) => contactTagIds.includes(tg.id))
+                        .map((tg) => (
+                          <span
+                            key={tg.id}
+                            className="rounded-md px-1.5 py-0.5 text-[11px] font-medium"
+                            style={{ backgroundColor: `${tg.color}22`, color: tg.color }}
+                          >
+                            {tg.name}
+                          </span>
+                        ))}
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-muted-foreground">
                     <button
                       onClick={copyPhone}
@@ -455,40 +499,107 @@ export function ContactDetailView({
               </div>
             </SheetHeader>
 
+            <div className="flex flex-1 min-h-0">
             {/* Tabs */}
-            <Tabs defaultValue="details" className="flex-1 flex flex-col min-h-0">
-              <TabsList className="bg-muted/50 border-b border-border mx-4 mt-3">
+            <Tabs defaultValue="resumen" className="flex-1 flex flex-col min-h-0 min-w-0">
+              <TabsList variant="line" className="mx-5 mt-2 h-10 justify-start gap-4 rounded-none border-b border-border bg-transparent p-0">
+                <TabsTrigger value="resumen" className="flex-none px-0 text-muted-foreground data-active:text-foreground">
+                  Resumen
+                </TabsTrigger>
                 <TabsTrigger
                   value="details"
-                  className="data-active:bg-muted data-active:text-primary text-muted-foreground"
+                  className="flex-none px-0 text-muted-foreground data-active:text-foreground"
                 >
                   {t('tabs.details')}
                 </TabsTrigger>
                 <TabsTrigger
                   value="tags"
-                  className="data-active:bg-muted data-active:text-primary text-muted-foreground"
+                  className="flex-none px-0 text-muted-foreground data-active:text-foreground"
                 >
                   {t('tabs.tags', { fallback: 'Tags' })}
                 </TabsTrigger>
                 <TabsTrigger
                   value="notes"
-                  className="data-active:bg-muted data-active:text-primary text-muted-foreground"
+                  className="flex-none px-0 text-muted-foreground data-active:text-foreground"
                 >
                   {t('tabs.notes')}
                 </TabsTrigger>
                 <TabsTrigger
                   value="custom"
-                  className="data-active:bg-muted data-active:text-primary text-muted-foreground"
+                  className="flex-none px-0 text-muted-foreground data-active:text-foreground"
                 >
                   {t('tabs.custom')}
                 </TabsTrigger>
                 <TabsTrigger
                   value="deals"
-                  className="data-active:bg-muted data-active:text-primary text-muted-foreground"
+                  className="flex-none px-0 text-muted-foreground data-active:text-foreground"
                 >
                   {t('tabs.deals')}
                 </TabsTrigger>
               </TabsList>
+
+              {/* Resumen (estilo Attio): datos a la vista y sus encargos */}
+              <TabsContent value="resumen" className="flex-1 overflow-y-auto px-5 py-4">
+                <h3 className="mb-1 text-xs font-semibold text-muted-foreground">Datos</h3>
+                <dl className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+                  {[
+                    ['WhatsApp', contact.phone],
+                    ['Correo', contact.email || '—'],
+                    ['Empresa', contact.company || '—'],
+                    ['Cliente desde', new Date(contact.created_at).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' })],
+                    ['Encargos', String(deals.length)],
+                    ['Total', formatCurrency(deals.reduce((a, d) => a + Number(d.value || 0), 0), deals[0]?.currency || defaultCurrency)],
+                  ].map(([k, v]) => (
+                    <div key={k} className="flex items-center gap-3 border-b border-border/70 py-2 text-[13px]">
+                      <dt className="w-28 shrink-0 text-muted-foreground">{k}</dt>
+                      <dd className="min-w-0 truncate font-medium tabular-nums">{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <h3 className="mb-2 mt-6 text-xs font-semibold text-muted-foreground">{t('tabs.deals')}</h3>
+                {deals.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">{t('dealsTab.noDeals')}</p>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-border">
+                    <table className="w-full min-w-[420px] border-collapse text-[13px]">
+                      <thead>
+                        <tr className="bg-muted/50 text-left text-muted-foreground">
+                          <th className="px-3 py-2 font-medium">Encargo</th>
+                          <th className="px-3 py-2 font-medium">Etapa</th>
+                          <th className="px-3 py-2 text-right font-medium">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {deals.slice(0, 8).map((deal) => (
+                          <tr key={deal.id} className="border-t border-border/70">
+                            <td className="px-3 py-2">
+                              <span className="block truncate font-medium">{deal.title}</span>
+                              <span className="text-xs text-muted-foreground">
+                                {new Date(deal.created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2">
+                              {deal.stage && (
+                                <span
+                                  className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium"
+                                  style={{ backgroundColor: `${deal.stage.color}22`, color: deal.stage.color }}
+                                >
+                                  <span className="size-1.5 rounded-full" style={{ backgroundColor: deal.stage.color }} />
+                                  {deal.stage.name}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-right font-medium tabular-nums">
+                              {formatCurrency(deal.value ?? 0, deal.currency || defaultCurrency)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </TabsContent>
 
               {/* Details Tab */}
               <TabsContent value="details" className="flex-1 overflow-y-auto px-4 py-3">
@@ -751,6 +862,67 @@ export function ContactDetailView({
                 )}
               </TabsContent>
             </Tabs>
+
+            {/* Actividad: mensajes, encargos y notas en orden (estilo Attio) */}
+            <aside className="hidden w-72 shrink-0 flex-col overflow-y-auto border-l border-border px-4 py-4 md:flex">
+              <h3 className="mb-3 text-xs font-semibold text-muted-foreground">Actividad</h3>
+              {(() => {
+                const items = [
+                  ...mensajes.map((m) => ({
+                    key: `m-${m.id}`,
+                    fecha: m.fecha,
+                    quien: m.quien === 'customer' ? (contact.name || 'Cliente') : m.ia ? 'El agente' : 'Tú',
+                    accion: m.quien === 'customer' ? 'escribió' : 'contestó',
+                    cita: m.texto,
+                    tono: m.quien === 'customer' ? 'bg-orange-500/12 text-orange-700 dark:text-orange-300' : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+                  })),
+                  ...deals.map((d) => ({
+                    key: `d-${d.id}`,
+                    fecha: d.created_at,
+                    quien: 'Nuevo encargo',
+                    accion: d.title,
+                    cita: '',
+                    tono: 'bg-blue-500/12 text-blue-700 dark:text-blue-300',
+                  })),
+                  ...notes.map((n) => ({
+                    key: `n-${n.id}`,
+                    fecha: n.created_at,
+                    quien: 'Nota',
+                    accion: '',
+                    cita: n.note_text,
+                    tono: 'bg-violet-500/12 text-violet-700 dark:text-violet-300',
+                  })),
+                ]
+                  .sort((a, b) => b.fecha.localeCompare(a.fecha))
+                  .slice(0, 14);
+                if (items.length === 0) return <p className="text-xs text-muted-foreground">Sin actividad todavía.</p>;
+                return (
+                  <ol className="flex flex-col gap-4">
+                    {items.map((it) => (
+                      <li key={it.key} className="flex gap-2.5">
+                        <span className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-semibold ${it.tono}`}>
+                          {it.quien.charAt(0).toUpperCase()}
+                        </span>
+                        <div className="min-w-0 flex-1 text-[13px] leading-snug">
+                          <p>
+                            <span className="font-semibold">{it.quien}</span> {it.accion}
+                          </p>
+                          {it.cita && (
+                            <p className="mt-1 line-clamp-3 rounded-md border border-border bg-muted/50 px-2 py-1.5 text-xs text-foreground/80">
+                              {it.cita}
+                            </p>
+                          )}
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            {new Date(it.fecha).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                );
+              })()}
+            </aside>
+            </div>
           </div>
         )}
       </SheetContent>

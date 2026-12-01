@@ -73,6 +73,16 @@ export default function ContactsPage() {
   const [contacts, setContacts] = useState<ContactWithTags[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  // Búsqueda que llega desde el buscador de la barra lateral (?buscar=…).
+  useEffect(() => {
+    const leer = () => {
+      const q = new URLSearchParams(window.location.search).get('buscar');
+      if (q !== null) setSearch(q);
+    };
+    leer();
+    window.addEventListener('buscar-contacto', leer);
+    return () => window.removeEventListener('buscar-contacto', leer);
+  }, []);
   const [page, setPage] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
   // Tag filter — contacts shown must have ANY of these tags (OR).

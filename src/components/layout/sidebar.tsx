@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { useTotalUnread } from "@/hooks/use-total-unread";
@@ -13,6 +13,7 @@ import {
   GitBranch,
   Package,
   LogOut,
+  Search,
   MessageSquare,
   Settings,
   Shield,
@@ -100,6 +101,17 @@ const SECCIONES_MENU: Record<Seccion, NavItem> = {
   contacts: { href: "/contacts", labelKey: "contacts", icon: Users },
 };
 
+// Color de cada sección (estilo Attio: el color va en el ícono, no en el fondo).
+const COLOR_SECCION: Record<string, string> = {
+  "/pipelines": "text-orange-500",
+  "/inbox": "text-blue-500",
+  "/catalogo": "text-amber-500",
+  "/cocinar": "text-emerald-500",
+  "/menu": "text-pink-500",
+  "/contacts": "text-violet-500",
+  "/settings": "text-muted-foreground",
+};
+
 const bottomNavItems = [
   { href: "/settings", labelKey: "settings", icon: Settings },
 ];
@@ -119,6 +131,9 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   const navItems = negocio.menu.map((s) => SECCIONES_MENU[s]);
   const { profile, profileLoading, account, accountRole, signOut } = useAuth();
   const totalUnread = useTotalUnread();
+  const router = useRouter();
+  const [busqueda, setBusqueda] = useState("");
+  const nombreNegocio = negocio.nombre || account?.name || t("title");
   const unreadNotifications = useUnreadNotifications();
   // Only surface the account-name strip when it actually carries
   // information. A solo user's personal account is named after them
@@ -177,7 +192,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
       <aside
         className={cn(
           // Mobile: fixed drawer that slides in from the left.
-          "fixed inset-y-0 left-0 z-40 flex h-full w-64 flex-col border-r border-border bg-card",
+          "fixed inset-y-0 left-0 z-40 flex h-full w-64 flex-col border-r border-sidebar-border bg-sidebar",
           "transition-transform duration-200 ease-out will-change-transform",
           open ? "translate-x-0" : "-translate-x-full",
           // Desktop: static, always visible — reset all the mobile framing.
@@ -185,36 +200,60 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
         )}
         aria-label="Primary"
       >
-        {/* Logo row. On mobile we put a close button here; on desktop the
-            close button is hidden since the sidebar is always-visible. */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <Link
-            href="/pipelines"
-            aria-label={t("title")}
-            className="flex flex-1 items-center justify-center"
+        {/* Negocio arriba a la izquierda y buscador (estilo Attio). */}
+        <div className="shrink-0 px-3 pb-2 pt-3">
+          <div className="flex items-center gap-2">
+            <Link
+              href="/pipelines"
+              aria-label={t("title")}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-sidebar-accent"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={negocio.logo.src}
+                alt=""
+                width={negocio.logo.ancho}
+                height={negocio.logo.alto}
+                className="h-6 w-6 shrink-0 rounded-md object-contain"
+              />
+              <span className="truncate text-sm font-semibold text-foreground">{nombreNegocio}</span>
+            </Link>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t("closeMenu")}
+              className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <form
+            role="search"
+            className="mt-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = busqueda.trim();
+              router.push(q ? `/contacts?buscar=${encodeURIComponent(q)}` : "/contacts");
+              // Si ya estamos en Clientes la página no se vuelve a montar: le avisamos.
+              setTimeout(() => window.dispatchEvent(new Event("buscar-contacto")), 50);
+            }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={negocio.logo.src}
-              alt={t("title")}
-              width={negocio.logo.ancho}
-              height={negocio.logo.alto}
-              className="h-10 w-auto"
-            />
-          </Link>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t("closeMenu")}
-            className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
-          >
-            <X className="h-5 w-5" />
-          </button>
+            <label className="flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2.5 text-muted-foreground focus-within:border-ring">
+              <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <input
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                placeholder="Buscar cliente…"
+                aria-label="Buscar cliente"
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+              />
+            </label>
+          </form>
         </div>
 
         {/* Main navigation */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4">
-          <ul className="flex flex-col gap-1">
+        <nav className="flex-1 overflow-y-auto px-3 py-2">
+          <ul className="flex flex-col gap-0.5">
             {navItems.map((item) => {
               const isActive =
                 pathname === item.href ||
@@ -236,13 +275,13 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                     href={item.href}
                     className={cn(
                       // Taller on mobile so fingers can hit the row reliably (≥44px).
-                      "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors lg:py-2",
+                      "flex items-center gap-2.5 rounded-md px-2.5 py-2.5 text-[13.5px] transition-colors lg:py-1.5",
                       isActive
-                        ? "bg-primary/10 text-primary"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        ? "bg-sidebar-accent font-medium text-foreground"
+                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-foreground",
                     )}
                   >
-                    <item.icon className="h-4 w-4" />
+                    <item.icon className={cn("h-4 w-4", COLOR_SECCION[item.href])} />
                     <span className="flex-1">{t(item.labelKey as string)}</span>
                     {item.beta && (
                       <span
@@ -275,7 +314,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
             })}
           </ul>
 
-          <div className="my-4 border-t border-border" />
+          <div className="my-3 border-t border-sidebar-border" />
 
           <ul className="flex flex-col gap-1">
             {bottomNavItems.map((item) => {
@@ -285,13 +324,13 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                   <Link
                     href={item.href}
                     className={cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors lg:py-2",
+                      "flex items-center gap-2.5 rounded-md px-2.5 py-2.5 text-[13.5px] transition-colors lg:py-1.5",
                       isActive
-                        ? "bg-primary/10 text-primary"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        ? "bg-sidebar-accent font-medium text-foreground"
+                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-foreground",
                     )}
                   >
-                    <item.icon className="h-4 w-4" />
+                    <item.icon className={cn("h-4 w-4", COLOR_SECCION[item.href])} />
                     {t(item.labelKey as string)}
                   </Link>
                 </li>

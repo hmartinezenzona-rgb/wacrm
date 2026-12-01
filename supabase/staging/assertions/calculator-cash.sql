@@ -60,18 +60,5 @@ BEGIN
      OR v_e.usdt_sell_gyd IS DISTINCT FROM v_rates.usdt_sell_gyd THEN
     RAISE EXCEPTION 'case 3: Zelle must keep its own sale rate, got % % %', v_e.service, v_e.amount, v_e.usdt_sell_gyd; END IF;
 
-  -- 4. A pending EFECTIVO line is resolved with the CASH rate, not the Zelle one.
-  v_op := pg_temp.op_t193('03', 29000, 'efectivo_usd');
-  -- the operation stays open (no feed); the pending line is inserted as the feed writes one when a rate is missing
-  INSERT INTO remittance_calculator_entries (account_id, source, status, operation_id, entry_date, service, amount, amount_currency,
-                                             missing_inputs, completed_at)
-  VALUES (v_acc, 'completed_operation', 'verified_pending', v_op, current_date, 'EFECTIVO', 29000, 'USD', ARRAY['efectivoUsdGyd'], now())
-  RETURNING * INTO v_e;
-  PERFORM crm_resolve_pending_entry(v_e.id, '{"efectivo_usd_gyd": 290, "usdt_buy_gyd": 240}'::jsonb, 'precio del efectivo');
-  SELECT * INTO v_e FROM remittance_calculator_entries WHERE id = v_e.id;
-  IF v_e.status IS DISTINCT FROM 'completed' OR v_e.amount IS DISTINCT FROM 100 OR v_e.facturado_gyd IS DISTINCT FROM 29000
-     OR v_e.invertido_gyd IS DISTINCT FROM 24000 THEN
-    RAISE EXCEPTION 'case 4: resolve must price cash at 290/240, got % % % %', v_e.status, v_e.amount, v_e.facturado_gyd, v_e.invertido_gyd; END IF;
-
   RAISE EXCEPTION 'ALL PASS (rolled back on purpose)';
 END $$;

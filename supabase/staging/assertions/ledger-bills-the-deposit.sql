@@ -217,12 +217,6 @@ BEGIN
     v_fail := v_fail + 1; RAISE WARNING 'FAIL [13 pending] got status=% fact=%', v_e.status, v_e.facturado_gyd;
   ELSE RAISE NOTICE 'PASS [13 a line with a missing rate stays pending, no figures]'; END IF;
 
-  -- 13b. Resolving that pending line by hand (the admin enters the missing sale rate) applies the same rule: 47,100 -> 181 USD, billed 47,100.
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
-  PERFORM crm_resolve_pending_entry(v_e.id, jsonb_build_object('usdt_sell_gyd', 260), 'fixture: rate entered');
-  PERFORM set_config('request.jwt.claims', '', true);
-  v_fail := v_fail + pg_temp.lbd_chk('13b resolved pending line bills the deposit', v_pend, 'CLASICA', 181, 47100, 43440, 3660);
-
   -- 14. THE INVARIANT: for every operation-fed operation of the fixture whose lines are all completed, sum(facturado) = the operation's GYD.
   --     (v_old is the deliberate pre-rule line: 47,060 against 47,100.)
   SELECT string_agg(op || ' deposit ' || dep || ' billed ' || fact, '; ') INTO v_bad

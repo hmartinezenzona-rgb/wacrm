@@ -185,19 +185,5 @@ BEGIN
      OR v_e.usdt_sell_gyd IS DISTINCT FROM v_rates.usdt_sell_gyd THEN
     RAISE EXCEPTION 'case 10: CLASICA must keep the single rate, got % % %', v_e.service, v_e.amount, v_e.usdt_sell_gyd; END IF;
 
-  -- 11. A pending ZELLE line resolved later is priced by tier too.
-  v_op := pg_temp.zt_op('15', 250000);
-  INSERT INTO remittance_calculator_entries (account_id, source, status, operation_id, entry_date, service, amount, amount_currency,
-                                             missing_inputs, completed_at)
-  SELECT account_id, 'completed_operation', 'verified_pending', id, current_date, 'ZELLE', 250000, 'USD', ARRAY['usdtSellGyd'], now()
-    FROM remittance_operations WHERE id = v_op
-  RETURNING * INTO v_e;
-  PERFORM crm_resolve_pending_entry(v_e.id, '{"usdt_sell_gyd": 260, "usdt_buy_gyd": 240}'::jsonb, 'tiered zelle');
-  SELECT * INTO v_e FROM remittance_calculator_entries WHERE id = v_e.id;
-  IF v_e.status IS DISTINCT FROM 'completed' OR v_e.amount IS DISTINCT FROM 1000 OR v_e.facturado_gyd IS DISTINCT FROM 250000
-     OR v_e.invertido_gyd IS DISTINCT FROM 240000 OR v_e.usdt_sell_gyd IS DISTINCT FROM 250 THEN
-    RAISE EXCEPTION 'case 11: pending ZELLE must resolve to 1000 USD billed 250000 at 250, got % % % % %',
-      v_e.status, v_e.amount, v_e.facturado_gyd, v_e.invertido_gyd, v_e.usdt_sell_gyd; END IF;
-
   RAISE EXCEPTION 'ALL PASS (rolled back on purpose)';
 END $$;

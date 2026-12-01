@@ -133,20 +133,6 @@ BEGIN
   IF v_e.amount IS DISTINCT FROM 1038 OR v_e.usdt_sell_gyd IS DISTINCT FROM 250 OR v_e.facturado_gyd IS DISTINCT FROM 259740 THEN
     RAISE EXCEPTION 'case 8: no objective, ZELLE line must be 1038 USD billed 259740 (235: the deposit; was 1038 x 250 = 259500) at 250, got % % %', v_e.amount, v_e.usdt_sell_gyd, v_e.facturado_gyd; END IF;
 
-  -- 9. A pending ZELLE line resolved later follows the objective too.
-  SELECT * INTO v_r FROM pg_temp.zo_op('14', 259740, 999); v_op := v_r.o_op;
-  INSERT INTO remittance_calculator_entries (account_id, source, status, operation_id, entry_date, service, amount, amount_currency,
-                                             missing_inputs, completed_at)
-  SELECT account_id, 'completed_operation', 'verified_pending', id, current_date, 'ZELLE', 259740, 'USD', ARRAY['usdtSellGyd'], now()
-    FROM remittance_operations WHERE id = v_op
-  RETURNING * INTO v_e;
-  PERFORM crm_resolve_pending_entry(v_e.id, '{"usdt_sell_gyd": 260, "usdt_buy_gyd": 240}'::jsonb, 'objective tier');
-  SELECT * INTO v_e FROM remittance_calculator_entries WHERE id = v_e.id;
-  IF v_e.status IS DISTINCT FROM 'completed' OR v_e.amount IS DISTINCT FROM 999 OR v_e.facturado_gyd IS DISTINCT FROM 259740
-     OR v_e.usdt_sell_gyd IS DISTINCT FROM 260 THEN
-    RAISE EXCEPTION 'case 9: pending ZELLE must resolve to 999 USD billed 259740 at 260, got % % % %',
-      v_e.status, v_e.amount, v_e.facturado_gyd, v_e.usdt_sell_gyd; END IF;
-
   -- 10. The Zelle remainder of a split deposit: 259,740 GYD with the 999 objective, a 100 USD Clasica share (26,000 GYD at the
   --     single rate 260) leaves 233,740 GYD = 899 USD at 260 (the tier of the TOTAL is the objective's).
   SELECT * INTO v_r FROM pg_temp.zo_op('15', 259740, 999); v_op := v_r.o_op;

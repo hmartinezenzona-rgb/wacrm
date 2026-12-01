@@ -281,20 +281,6 @@ BEGIN
   IF v_e.service IS DISTINCT FROM 'VISA' OR v_e.facturado_gyd IS DISTINCT FROM 6000 OR v_e.invertido_gyd IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'case 11: the picked visa feeds VISA 6000 / 0, got % % %', v_e.service, v_e.facturado_gyd, v_e.invertido_gyd; END IF;
 
-  -- 12. crm_resolve_pending_entry refuses VISA lines (their status never needs rates).
-  v_conv2 := pg_temp.conv_t213('12', ARRAY['hola']);
-  PERFORM crm_abrir_visa(v_conv2, 1);
-  SELECT id INTO v_op2 FROM remittance_operations WHERE conversation_id = v_conv2;
-  INSERT INTO remittance_calculator_entries (account_id, source, status, operation_id, entry_date, service, amount, amount_currency, missing_inputs, completed_at)
-  VALUES (v_acc, 'completed_operation', 'verified_pending', v_op2, current_date, 'VISA', 5000, 'GYD', ARRAY['x'], now())
-  RETURNING * INTO v_e;
-  BEGIN
-    PERFORM crm_resolve_pending_entry(v_e.id, '{"usdt_buy_gyd": 230}'::jsonb, 'assert visa resolve');
-    RAISE EXCEPTION 'case 12: a VISA line was resolved with rates';
-  EXCEPTION WHEN SQLSTATE '22023' THEN
-    IF SQLERRM NOT LIKE '%visa%' THEN RAISE EXCEPTION 'case 12: refused for another reason: %', SQLERRM; END IF;
-  END;
-
   -- 13. The assistant takes the order: the service row says so and stays bot-handled; the price and link are kept.
   IF NOT EXISTS (SELECT 1 FROM cerebro_servicios s WHERE s.clave = 'visa' AND NOT s.requiere_humano AND s.activo
                    AND s.hechos LIKE '%5,000 GYD%' AND s.hechos LIKE '%20,000 GYD%' AND s.hechos LIKE '%PROHIBIDO ofrecer rebajas%'

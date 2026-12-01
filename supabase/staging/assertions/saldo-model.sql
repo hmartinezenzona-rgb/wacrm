@@ -9,8 +9,7 @@
 -- saldo_unidad_cup), not promo-bound, one Cuban number receives every package, minimum one package. The ledger line is
 -- SALDO_MOVIL: units = deposit / price when exact, facturado = units x price, invertido = units x saldo_costo_usdt x
 -- usdt_buy_gyd. A deposit that is not a whole multiple of the price, or a missing cost, leaves the line pending (no
--- silent rounding). crm_resolve_pending_entry prices a RECARGA or SALDO_MOVIL line with its own branch (it used to
--- price them as a USD service).
+-- silent rounding).
 -- =====================================================================
 BEGIN;
 
@@ -239,7 +238,7 @@ BEGIN
     RAISE EXCEPTION 'case 8: a saldo with its recipient shows 1080 SM and prices 3 packages 3000 / 907.5, got % % % %', v_e.service, v_e.amount, v_e.facturado_gyd, v_e.invertido_gyd; END IF;
   RAISE NOTICE 'PASS 8: a saldo with its phone recipient reaches the ledger';
 
-  -- ---- 9. missing cost: pending, naming the cost; resolve with the cost completes it ----
+  -- ---- 9. missing cost: pending, naming the cost ----
   PERFORM crm_set_calculator_rates(v_acc, '{"saldo_costo_usdt": null}'::jsonb, NULL);
   v_op2 := pg_temp.t223_op(v_user, v_acc, '59902230009', 'saldo', NULL, 5000, 'ready_to_transfer');
   PERFORM crm_cerrar_operacion_manual(v_op2);
@@ -249,20 +248,7 @@ BEGIN
   -- an exact package count shows its saldo even while pending
   IF v_e.amount IS DISTINCT FROM 1800 OR v_e.amount_currency IS DISTINCT FROM 'SM' THEN
     RAISE EXCEPTION 'case 9: a pending saldo line with an exact package count shows 1800 SM, got % %', v_e.amount, v_e.amount_currency; END IF;
-  v_id := v_e.id;
-  -- resolve: a payload without the cost still asks for it
-  v_r := NULL;
-  BEGIN
-    PERFORM crm_resolve_pending_entry(v_id, '{"usdt_buy_gyd": 240}'::jsonb, 'assert saldo no cost');
-    RAISE EXCEPTION 'case 9: a SALDO_MOVIL line was resolved without its cost';
-  EXCEPTION WHEN SQLSTATE '22023' THEN
-    IF SQLERRM NOT LIKE '%saldo%' THEN RAISE EXCEPTION 'case 9: refused for another reason: %', SQLERRM; END IF;
-  END;
-  v_e := crm_resolve_pending_entry(v_id, '{"saldo_costo_usdt": 1.25}'::jsonb, 'assert saldo cost');
-  IF v_e.status <> 'completed' OR v_e.amount <> 1800 OR v_e.amount_currency <> 'SM' OR v_e.facturado_gyd <> 5000 OR v_e.invertido_gyd <> 1512.5 OR v_e.retorno_gyd <> 3487.5
-     OR v_e.cost_gyd <> 1.25 OR v_e.sale_gyd <> 1000 OR v_e.missing_inputs IS NOT NULL THEN
-    RAISE EXCEPTION 'case 9: resolving with the cost shows 1800 SM and prices like the feed (5000 / 1512.5), got % % % %', v_e.status, v_e.amount, v_e.facturado_gyd, v_e.invertido_gyd; END IF;
-  RAISE NOTICE 'PASS 9: a missing saldo cost is pending, resolvable with the cost, priced like the feed';
+  RAISE NOTICE 'PASS 9: a missing saldo cost leaves the line pending';
 
   -- ---- 10. not a whole multiple: pending, no silent rounding, and no rate fixes it ----
   PERFORM crm_set_calculator_rates(v_acc, '{"saldo_costo_usdt": 1.25}'::jsonb, NULL);
@@ -275,15 +261,9 @@ BEGIN
   -- no exact package count: the raw deposit is shown as GYD, never as SM
   IF v_e.amount IS DISTINCT FROM 5500 OR v_e.amount_currency IS DISTINCT FROM 'GYD' THEN
     RAISE EXCEPTION 'case 10: a non-multiple deposit shows 5500 GYD, got % %', v_e.amount, v_e.amount_currency; END IF;
-  BEGIN
-    PERFORM crm_resolve_pending_entry(v_e.id, '{"saldo_costo_usdt": 1.25, "usdt_buy_gyd": 242}'::jsonb, 'assert saldo multiple');
-    RAISE EXCEPTION 'case 10: a non-multiple saldo line was resolved with rates';
-  EXCEPTION WHEN SQLSTATE '22023' THEN
-    IF SQLERRM NOT LIKE '%saldo%' THEN RAISE EXCEPTION 'case 10: refused for another reason: %', SQLERRM; END IF;
-  END;
   RAISE NOTICE 'PASS 10: 5500 GYD stays pending (no silent rounding)';
 
-  -- ---- 11. a pending RECARGA line is no longer priced as a USD service ----
+  -- ---- 11. a RECARGA line without its cost stays pending ----
   PERFORM crm_set_calculator_rates(v_acc, '{"recarga_costo_usdt": null}'::jsonb, NULL);
   v_op2 := pg_temp.t223_op(v_user, v_acc, '59902230011', 'recarga', NULL, 5200, 'ready_to_transfer');
   PERFORM pg_temp.t223_add(v_op2, jsonb_build_object('beneficiary_type', 'recarga', 'phone', v_ph), v_user);
@@ -292,18 +272,8 @@ BEGIN
   v_e := pg_temp.t223_line(v_op2);
   IF v_e.service IS DISTINCT FROM 'RECARGA' OR v_e.status IS DISTINCT FROM 'verified_pending' OR NOT ('recargaCostoUsdt' = ANY (v_e.missing_inputs)) THEN
     RAISE EXCEPTION 'case 11: a recarga without cost is pending, got % % %', v_e.service, v_e.status, v_e.missing_inputs; END IF;
-  BEGIN
-    PERFORM crm_resolve_pending_entry(v_e.id, '{"usdt_sell_gyd": 260, "usdt_buy_gyd": 240}'::jsonb, 'assert recarga as usd');
-    RAISE EXCEPTION 'case 11: a RECARGA line was priced with a USD sale rate and no recharge cost';
-  EXCEPTION WHEN SQLSTATE '22023' THEN
-    IF SQLERRM NOT LIKE '%recarga%' THEN RAISE EXCEPTION 'case 11: refused for another reason: %', SQLERRM; END IF;
-  END;
-  v_e := crm_resolve_pending_entry(v_e.id, '{"recarga_costo_usdt": 23.1}'::jsonb, 'assert recarga cost');
-  IF v_e.status <> 'completed' OR v_e.amount <> 1 OR v_e.amount_currency <> 'REC' OR v_e.facturado_gyd <> 5200 OR round(v_e.invertido_gyd, 1) <> 5590.2
-     OR v_e.cost_gyd <> 23.1 OR v_e.sale_gyd <> 5200 OR v_e.usdt_sell_gyd <> 5200 THEN
-    RAISE EXCEPTION 'case 11: a recarga resolved with its cost prices like the feed (1 unit, 5200 / 5590.2), got % % % %', v_e.status, v_e.amount, v_e.facturado_gyd, v_e.invertido_gyd; END IF;
   PERFORM crm_set_calculator_rates(v_acc, '{"recarga_costo_usdt": 23.1}'::jsonb, NULL);
-  RAISE NOTICE 'PASS 11: RECARGA pending lines resolve with their own cost, not as a USD service';
+  RAISE NOTICE 'PASS 11: a RECARGA without its cost is pending';
 
   -- ---- 12. the rate payload carries the saldo cost and keeps the others ----
   PERFORM crm_set_calculator_rates(v_acc, '{"saldo_costo_usdt": 1.3}'::jsonb, NULL);
@@ -339,7 +309,6 @@ BEGIN
      OR has_function_privilege('anon', 'cerebro_saldo_paquetes(numeric)', 'EXECUTE')
      OR has_function_privilege('anon', 'crm_cambiar_servicio(uuid, text)', 'EXECUTE')
      OR has_function_privilege('anon', 'crm_agregar_beneficiario(uuid, jsonb)', 'EXECUTE')
-     OR has_function_privilege('anon', 'crm_resolve_pending_entry(uuid, jsonb, text)', 'EXECUTE')
      OR has_function_privilege('anon', 'crm_set_calculator_rates(uuid, jsonb, uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'case 15: anon must not call the saldo functions'; END IF;
   IF NOT has_function_privilege('authenticated', 'cerebro_saldo_precio()', 'EXECUTE')

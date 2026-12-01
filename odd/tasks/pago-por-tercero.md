@@ -12,6 +12,15 @@
 - Option chosen: explicit "Pagado por tercero" mark (not just removing the block). With it: no balance check, no CUP/USD inventory consumption, the admin's GYD cost becomes the line's `invertido_gyd`.
 - Cash USD sentence lives in `cerebro_servicios.hechos` (efectivo_usd), rate stays the live `{tasa_efectivo}` placeholder.
 
+- 2026-12-01 (after the staging browser test, where a rate 230 was typed into the GYD-total cost field and the ledger showed a false 25,770 profit): owner wants it MINIMAL. The mark only, no cost or rate at completion. The calculator line stays pending "Sin tasa" and is completed later with the existing rate edit (e.g. CUP third parties are paid in USDT, 1 USDT = 1200 CUP -> type 1200). Clasica/Tropical third-party pricing is unknown to the owner (other admins handle it), to be decided later. Migrations 428/429 (staging only) are edited in place; cost removed everywhere.
+
+- Minimal version done: commits 472d9f99 (db, 428/429 edited in place, re-applied on staging 4/4 OK each) + 97f1920b (panel). Pending line = `verified_pending` + `missing_inputs {tasaTercero}`, shown under "Pendientes" with a "tercero" tag; the finanzas pencil (rate edit) completes it without touching inventory. npm test 4576 passed, typecheck clean, lint 0 errors; parent reran both assertions: ALL PASS.
+- Follow-up (not reachable from the UI): `crm_resolve_pending_entry` would consume inventory on a third-party pending line if called directly; guard it before or with production.
+- Owner staging browser test (minimal version) OK: op 994f631f completed with the mark, no USD/CUP consumption, line `verified_pending` `{tasaTercero}`, audit `por_tercero: true`. Staging cleaned (completed entry voided first, then limpieza.sql for both conversations, PRUEBA usd_card deleted); every count 0.
+- Production previa 427+428+429: the five functions are EQUAL; verdict REVISAR (2) only for `remittance_operations.deposit_account_id` + its FK, which exist on staging only, are created by no migration file, and are not referenced by 427-429.
+- The panel publish would also ship a3a43d1a (inbox group/filter by operation status), which is not released yet.
+- (done) Staging fixtures that were cleaned: conversations 3b642ed6-d92e-4d94-a4af-baf9bac0a052 (0428) and a5ccd82f-9dfb-4091-aace-24113e2c6541 (0429, op 994f631f), plus usd_card 29015f13-3b18-4af8-b0d9-f1d17f99e34c.
+
 ## Scope
 - In: migration (columns on `remittance_operations`, both RPCs, feed, rates-recost guard), API routes + commands, completion and manual-close UI, tests.
 - Out: legacy single-row operations with several beneficiary services (one flag per operation row; mixed groups have one service per row).

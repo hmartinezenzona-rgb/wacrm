@@ -388,12 +388,12 @@ describe("POST /api/remittance-operations/[operationId]/close-manual: optional C
 describe("POST /api/remittance-operations/[operationId]/close-manual: paid through a third party (migration 428)", () => {
   const closed = { data: { new_status: "completed", completed_at: null }, error: null };
 
-  it("porTercero true + cost -> the RPC gets p_por_tercero and p_costo_tercero_gyd", async () => {
+  it("porTercero true -> the RPC gets exactly p_por_tercero (no cost argument)", async () => {
     const { POST } = await import("./route");
     const callCtx = ctx(ENABLED_PROFILE, closed);
     requireRole.mockResolvedValueOnce(callCtx);
 
-    const response = await POST(request({ porTercero: true, costoTerceroGyd: 3200 }), paramsFor(OPERATION_ID));
+    const response = await POST(request({ porTercero: true }), paramsFor(OPERATION_ID));
 
     expect(response.status).toBe(200);
     expect(callCtx.supabase.rpc).toHaveBeenCalledWith("crm_cerrar_operacion_manual", {
@@ -401,11 +401,10 @@ describe("POST /api/remittance-operations/[operationId]/close-manual: paid throu
       p_motivo: null,
       p_notify: false,
       p_por_tercero: true,
-      p_costo_tercero_gyd: 3200,
     });
   });
 
-  it("porTercero false -> only p_por_tercero is sent", async () => {
+  it("porTercero false -> p_por_tercero false", async () => {
     const { POST } = await import("./route");
     const callCtx = ctx(ENABLED_PROFILE, closed);
     requireRole.mockResolvedValueOnce(callCtx);
@@ -414,7 +413,6 @@ describe("POST /api/remittance-operations/[operationId]/close-manual: paid throu
 
     const args = (callCtx.supabase.rpc.mock.calls[0] as unknown[])[1] as Record<string, unknown>;
     expect(args.p_por_tercero).toBe(false);
-    expect("p_costo_tercero_gyd" in args).toBe(false);
   });
 
   it("absent or null -> the old call shape", async () => {
@@ -422,18 +420,14 @@ describe("POST /api/remittance-operations/[operationId]/close-manual: paid throu
     const callCtx = ctx(ENABLED_PROFILE, closed);
     requireRole.mockResolvedValueOnce(callCtx);
 
-    await POST(request({ porTercero: null, costoTerceroGyd: null }), paramsFor(OPERATION_ID));
+    await POST(request({ porTercero: null }), paramsFor(OPERATION_ID));
 
     const args = (callCtx.supabase.rpc.mock.calls[0] as unknown[])[1] as Record<string, unknown>;
     expect("p_por_tercero" in args).toBe(false);
-    expect("p_costo_tercero_gyd" in args).toBe(false);
   });
 
   it.each([
     [{ porTercero: "yes" }],
-    [{ porTercero: true, costoTerceroGyd: "10" }],
-    [{ porTercero: true, costoTerceroGyd: 0 }],
-    [{ porTercero: true, costoTerceroGyd: -1 }],
   ])("malformed %j -> 400 and the RPC is never called", async (body) => {
     const { POST } = await import("./route");
     const callCtx = ctx(ENABLED_PROFILE, closed);

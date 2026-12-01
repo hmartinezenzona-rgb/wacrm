@@ -18,10 +18,8 @@ export interface DeliveryRefusal {
     | "recipientsMismatch"
     | "proofsMissing"
     | "usdInventoryInsufficient"
-    | "porTerceroCostoInvalido"
     | "porTerceroConTarjetaOrigen"
-    | "porTerceroServicioInvalido"
-    | "porTerceroSinTasas";
+    | "porTerceroServicioInvalido";
   params: Record<string, string | number>;
 }
 
@@ -70,10 +68,8 @@ export function parseDeliveryRefusal(message: string): DeliveryRefusal | null {
   }
   // Migration 356: Clásica / Tropical balance is short -> `usd_inventory_insufficient:<SERVICE>:<missing_usd> (needs N USD, M USD available)`.
   // Migration 428: third-party payment refusals, `<prefix>: <text>`.
-  if (message.includes("por_tercero_costo_invalido")) return { key: "porTerceroCostoInvalido", params: {} };
   if (message.includes("por_tercero_con_tarjeta_origen")) return { key: "porTerceroConTarjetaOrigen", params: {} };
   if (message.includes("por_tercero_servicio_invalido")) return { key: "porTerceroServicioInvalido", params: {} };
-  if (message.includes("por_tercero_sin_tasas")) return { key: "porTerceroSinTasas", params: {} };
   const usd = /usd_inventory_insufficient:(CLASICA|TROPICAL):([\d.]+)/.exec(message);
   if (usd) {
     return {

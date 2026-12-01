@@ -13,7 +13,7 @@ import { NotifyToggle } from "./notify-toggle";
 import { CupPlanBlock } from "./cup-plan-block";
 import { MethodIcon } from "./operation-icons";
 import { ThirdPartyField } from "./third-party-field";
-import { isThirdPartyService, thirdPartyChoice, validThirdPartyCost, type ThirdPartyInitial } from "@/lib/remittance-operations/third-party";
+import { isThirdPartyService, thirdPartyChoice, type ThirdPartyInitial } from "@/lib/remittance-operations/third-party";
 
 /** Clásica, Tropical, cash, recharge, mobile balance, combo and visa share one "cash" kind in MethodIcon (the cards show them alike); the service picker
  *  must tell them apart, so they get their own icons here. CUP card and Zelle keep the cards' icons. */
@@ -61,7 +61,6 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [thirdPartyOn, setThirdPartyOn] = useState(thirdParty?.marked ?? false);
-  const [thirdPartyCost, setThirdPartyCost] = useState(thirdParty?.costGyd != null ? String(thirdParty.costGyd) : "");
 
   const isClose = kind === "close";
   const askService = isClose && needsService;
@@ -70,17 +69,16 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
     ? null
     : askService
       ? isThirdPartyService(service)
-        ? { marked: false, costGyd: null }
+        ? { marked: false }
         : null
       : (thirdParty ?? null);
   const paidByThirdParty = thirdPartyInitial !== null && thirdPartyOn;
-  const thirdPartyCostValid = validThirdPartyCost(thirdPartyCost) !== null;
   const confirmLabel = isClose ? t("closing.closeConfirm") : t("closing.deleteConfirm");
 
   async function handleConfirm() {
     setError(null);
     setPending(true);
-    const choice = thirdPartyChoice(thirdPartyInitial, thirdPartyOn, thirdPartyCost);
+    const choice = thirdPartyChoice(thirdPartyInitial, thirdPartyOn);
     const pickedService = askService && service ? service : undefined;
     // A third-party payment has no sending card.
     const cardId = paidByThirdParty ? null : cupSourceCardId;
@@ -148,15 +146,7 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
       )}
 
       {thirdPartyInitial && (
-        <ThirdPartyField
-          operationId={operationId}
-          on={thirdPartyOn}
-          onChange={setThirdPartyOn}
-          cost={thirdPartyCost}
-          onCostChange={setThirdPartyCost}
-          costValid={thirdPartyCostValid}
-          disabled={pending}
-        />
+        <ThirdPartyField on={thirdPartyOn} onChange={setThirdPartyOn} disabled={pending} />
       )}
 
       {isClose && !paidByThirdParty && (
@@ -168,7 +158,7 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
         onConfirm={handleConfirm}
         confirmLabel={confirmLabel}
         pending={pending}
-        confirmDisabled={(askService && service === null) || (paidByThirdParty && !thirdPartyCostValid)}
+        confirmDisabled={askService && service === null}
       >
         {isClose && <NotifyToggle notify={notify} onChange={setNotify} disabled={pending} />}
       </ConfirmCancelButtons>

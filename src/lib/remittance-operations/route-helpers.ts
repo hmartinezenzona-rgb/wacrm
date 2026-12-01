@@ -96,16 +96,9 @@ export function parsePorTercero(value: unknown): boolean | null | undefined {
   return typeof value === "boolean" ? value : null;
 }
 
-/** The optional real GYD cost paid to the third party: `undefined` when absent or null, `null` (400) when present but
- *  not a positive finite number. */
-export function parseCostoTerceroGyd(value: unknown): number | null | undefined {
-  if (value === undefined || value === null) return undefined;
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
-}
-
 export function invalidPorTerceroResponse(): NextResponse {
   return NextResponse.json(
-    { error: "porTercero, when sent, must be a boolean and costoTerceroGyd a positive number" },
+    { error: "porTercero, when sent, must be a boolean" },
     { status: 400 },
   );
 }

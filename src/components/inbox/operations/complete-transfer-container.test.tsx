@@ -119,7 +119,7 @@ interface RenderOptions {
   beneficiaries?: { id: string; isZelle: boolean }[];
   onDone?: () => void;
   onCancel?: () => void;
-  thirdParty?: { marked: boolean; costGyd: number | null };
+  thirdParty?: { marked: boolean };
 }
 
 async function renderContainer(options: RenderOptions = {}) {
@@ -727,18 +727,8 @@ describe("CompleteTransferContainer: paid through a third party (migration 428)"
   function toggle(node: Element) {
     return node.querySelector<HTMLInputElement>('[data-testid="third-party-toggle"]');
   }
-  function costInput(node: Element) {
-    return node.querySelector<HTMLInputElement>('[data-testid="third-party-cost"]');
-  }
   async function flipToggle(node: Element) {
     await act(async () => toggle(node)!.click());
-  }
-  async function typeCost(node: Element, value: string) {
-    const input = costInput(node)!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
   }
   async function confirm(node: Element) {
     await act(async () => submitButton(node).dispatchEvent(new MouseEvent("click", { bubbles: true })));
@@ -752,10 +742,10 @@ describe("CompleteTransferContainer: paid through a third party (migration 428)"
     await act(async () => root.unmount());
   });
 
-  it("with a zero USD balance, turning it on and typing a cost enables confirm and sends the mark with the cost", async () => {
+  it("with a zero USD balance, turning the toggle on alone enables confirm and sends the mark (no cost, no input)", async () => {
     stubUsdBlocked();
     deliverOperation.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
-    const { node, root } = await renderContainer({ thirdParty: { marked: false, costGyd: null } });
+    const { node, root } = await renderContainer({ thirdParty: { marked: false } });
     await flush();
     expect(submitButton(node).disabled).toBe(true);
 
@@ -763,53 +753,30 @@ describe("CompleteTransferContainer: paid through a third party (migration 428)"
     await flush();
     expect(node.textContent).not.toContain("missing on Tropical");
     expect(node.querySelector('[data-testid="usd-plan"]')).toBeNull();
-    expect(submitButton(node).disabled).toBe(true);
-
-    await typeCost(node, "4500");
+    expect(node.querySelector('[data-testid="third-party-cost"]')).toBeNull();
     expect(submitButton(node).disabled).toBe(false);
 
     await confirm(node);
-    expect(deliverOperation).toHaveBeenCalledWith(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: true, costoTerceroGyd: 4500 });
+    expect(deliverOperation).toHaveBeenCalledWith(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: true });
     await act(async () => root.unmount());
   });
 
-  it.each([["", "no cost"], ["0", "a zero cost"], ["abc", "a non-number"]])("keeps confirm disabled with %j (%s)", async (typed) => {
-    const { node, root } = await renderContainer({ thirdParty: { marked: false, costGyd: null } });
-    await flush();
-    await flipToggle(node);
-    await typeCost(node, typed);
-    expect(submitButton(node).disabled).toBe(true);
-    await act(async () => root.unmount());
-  });
-
-  it("starts from the stored mark and cost, and an unchanged mark sends nothing", async () => {
+  it("starts from the stored mark, and an unchanged mark sends nothing", async () => {
     deliverOperation.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
-    const { node, root } = await renderContainer({ thirdParty: { marked: true, costGyd: 4500 } });
+    const { node, root } = await renderContainer({ thirdParty: { marked: true } });
     await flush();
     expect(toggle(node)!.checked).toBe(true);
-    expect(costInput(node)!.value).toBe("4500");
 
     await confirm(node);
     expect(deliverOperation).toHaveBeenCalledWith(OPERATION_ID, { mode: "no_proof" }, true);
     await act(async () => root.unmount());
   });
 
-  it("a changed stored cost sends the new cost", async () => {
+  it("turning off a stored mark sends porTercero false", async () => {
     deliverOperation.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
-    const { node, root } = await renderContainer({ thirdParty: { marked: true, costGyd: 4500 } });
-    await flush();
-    await typeCost(node, "5000");
-    await confirm(node);
-    expect(deliverOperation).toHaveBeenCalledWith(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: true, costoTerceroGyd: 5000 });
-    await act(async () => root.unmount());
-  });
-
-  it("turning off a stored mark sends porTercero false without a cost", async () => {
-    deliverOperation.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
-    const { node, root } = await renderContainer({ thirdParty: { marked: true, costGyd: 4500 } });
+    const { node, root } = await renderContainer({ thirdParty: { marked: true } });
     await flush();
     await flipToggle(node);
-    expect(costInput(node)).toBeNull();
     await confirm(node);
     expect(deliverOperation).toHaveBeenCalledWith(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: false });
     await act(async () => root.unmount());
@@ -834,7 +801,7 @@ describe("CompleteTransferContainer: paid through a third party (migration 428)"
           : Promise.resolve(readyOperationsResponse()),
       ),
     );
-    const { node, root } = await renderContainer({ thirdParty: { marked: false, costGyd: null } });
+    const { node, root } = await renderContainer({ thirdParty: { marked: false } });
     await flush();
     expect(node.querySelector("select")).not.toBeNull();
 

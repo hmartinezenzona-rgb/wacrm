@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import {
   COMBO_COST_PENDING_MESSAGE,
   canResolveWithRates,
+  isThirdPartyCostPending,
+  THIRD_PARTY_COST_PENDING_MESSAGE,
   isComboCostPending,
   ledgerTotals,
   mapLedgerEntry,
@@ -366,6 +368,19 @@ describe("COMBO ledger lines (migration 209)", () => {
     expect(canResolveWithRates(combo)).toBe(false);
     expect(canResolveWithRates(cup)).toBe(true);
     expect(canResolveWithRates(done)).toBe(false);
+  });
+
+  it("a pending third-party line (tasaTercero) is not resolved with global rates and says what it waits for", () => {
+    const line = mapLedgerEntry(row({ service: "CUP", status: "verified_pending", missing_inputs: ["tasaTercero"] }));
+    const mixed = mapLedgerEntry(row({ service: "CUP", status: "verified_pending", missing_inputs: ["tasaTercero", "usdtSellCup"] }));
+
+    expect(isThirdPartyCostPending(line)).toBe(true);
+    expect(canResolveWithRates(line)).toBe(false);
+    expect(pendingReason(line)).toBe(THIRD_PARTY_COST_PENDING_MESSAGE);
+    expect(ledgerTotals([line]).count).toBe(0);
+    // a line that also misses a global rate is not completable by the third-party rate alone
+    expect(isThirdPartyCostPending(mixed)).toBe(false);
+    expect(isThirdPartyCostPending(mapLedgerEntry(row({ service: "CUP", status: "completed" })))).toBe(false);
   });
 
   it("never offers rate resolution for VISA, and a completed VISA line maps as facturado = retorno", () => {

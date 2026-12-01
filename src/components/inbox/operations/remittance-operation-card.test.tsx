@@ -2441,13 +2441,13 @@ describe("RemittanceOperationCard: paid through a third party (migration 428)", 
   const completeButton = (node: Element) =>
     Array.from(node.querySelectorAll("button")).find((b) => b.textContent?.trim() === T.button) as HTMLButtonElement;
 
-  it("passes the stored mark and cost to the completion section of a CUP / Clasica / Tropical operation", async () => {
+  it("passes the stored mark to the completion section of a CUP / Clasica / Tropical operation", async () => {
     const { node, root } = await render(
-      operation({ id: "op-1", status: "ready_to_transfer", deliveryMethod: "tropical", pagadoPorTercero: true, costoTerceroGyd: 4500 }),
+      operation({ id: "op-1", status: "ready_to_transfer", deliveryMethod: "tropical", pagadoPorTercero: true }),
     );
     await act(async () => completeButton(node).click());
     expect(CompleteTransferContainer).toHaveBeenLastCalledWith(
-      expect.objectContaining({ thirdParty: { marked: true, costGyd: 4500 } }),
+      expect.objectContaining({ thirdParty: { marked: true } }),
     );
     await act(async () => root.unmount());
   });
@@ -2456,7 +2456,7 @@ describe("RemittanceOperationCard: paid through a third party (migration 428)", 
     const { node, root } = await render(operation({ id: "op-1", status: "ready_to_transfer", deliveryMethod: "cuban_card" }));
     await act(async () => completeButton(node).click());
     expect(CompleteTransferContainer).toHaveBeenLastCalledWith(
-      expect.objectContaining({ thirdParty: { marked: false, costGyd: null } }),
+      expect.objectContaining({ thirdParty: { marked: false } }),
     );
     await act(async () => root.unmount());
   });
@@ -2469,15 +2469,15 @@ describe("RemittanceOperationCard: paid through a third party (migration 428)", 
     await act(async () => root.unmount());
   });
 
-  it("shows 'Paid through a third party' with the cost on a completed operation", async () => {
+  it("shows 'Paid through a third party' (no cost) on a completed operation", async () => {
     const { node, root } = await render(
       operation({
         status: "completed", isHistory: true, deliveryMode: "no_proof", deliveryMethod: "clasica",
-        completedAt: "2026-10-02T10:00:00Z", pagadoPorTercero: true, costoTerceroGyd: 4500,
+        completedAt: "2026-10-02T10:00:00Z", pagadoPorTercero: true,
       }),
       { role: "owner", expanded: false },
     );
-    expect(node.textContent).toContain(en.Inbox.operationsPanel.thirdParty.paidLine.replace("{cost}", formatNumber(4500)));
+    expect(node.textContent).toContain(en.Inbox.operationsPanel.thirdParty.paidLine);
     await act(async () => root.unmount());
   });
 

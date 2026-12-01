@@ -51,7 +51,7 @@ async function render(
   onDone = vi.fn(),
   onCancel = vi.fn(),
   needsService?: boolean,
-  thirdParty?: { marked: boolean; costGyd: number | null },
+  thirdParty?: { marked: boolean },
 ) {
   const { OperationClosingControl } = await import("./operation-closing-control");
   const node = document.createElement("div");
@@ -370,14 +370,6 @@ describe("OperationClosingControl service icons are told apart", () => {
 describe("OperationClosingControl: paid through a third party (migration 428)", () => {
   const T = en.Inbox.operationsPanel.thirdParty;
   const toggle = (node: Element) => node.querySelector<HTMLInputElement>('[data-testid="third-party-toggle"]');
-  const cost = (node: Element) => node.querySelector<HTMLInputElement>('[data-testid="third-party-cost"]');
-  async function type(node: Element, value: string) {
-    const input = cost(node)!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  }
 
   it("shows no toggle for an operation that cannot be paid through a third party", async () => {
     const { node, root } = await render("close");
@@ -386,34 +378,31 @@ describe("OperationClosingControl: paid through a third party (migration 428)", 
   });
 
   it("never shows the toggle on delete", async () => {
-    const { node, root } = await render("delete", vi.fn(), vi.fn(), false, { marked: false, costGyd: null });
+    const { node, root } = await render("delete", vi.fn(), vi.fn(), false, { marked: false });
     expect(toggle(node)).toBeNull();
     await act(async () => root.unmount());
   });
 
-  it("turning it on hides the CUP plan, keeps confirm disabled without a cost, then sends the mark with the cost", async () => {
+  it("turning it on hides the CUP plan, shows no cost input, and sends only the mark", async () => {
     cerrarOperacionManual.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
-    const { node, root } = await render("close", vi.fn(), vi.fn(), false, { marked: false, costGyd: null });
+    const { node, root } = await render("close", vi.fn(), vi.fn(), false, { marked: false });
     expect(node.querySelector('[data-testid="cup-plan-stub"]')).not.toBeNull();
     expect(node.textContent).toContain(T.toggle);
 
     await act(async () => toggle(node)!.click());
     expect(node.querySelector('[data-testid="cup-plan-stub"]')).toBeNull();
-    expect(buttonByLabel(node, t.closeConfirm).disabled).toBe(true);
-
-    await type(node, "3200");
+    expect(node.querySelector('[data-testid="third-party-cost"]')).toBeNull();
     expect(buttonByLabel(node, t.closeConfirm).disabled).toBe(false);
     await act(async () => buttonByLabel(node, t.closeConfirm).click());
 
-    expect(cerrarOperacionManual).toHaveBeenCalledWith("op-1", false, undefined, null, { porTercero: true, costoTerceroGyd: 3200 });
+    expect(cerrarOperacionManual).toHaveBeenCalledWith("op-1", false, undefined, null, { porTercero: true });
     await act(async () => root.unmount());
   });
 
   it("an unchanged stored mark sends the old call", async () => {
     cerrarOperacionManual.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
-    const { node, root } = await render("close", vi.fn(), vi.fn(), false, { marked: true, costGyd: 3200 });
+    const { node, root } = await render("close", vi.fn(), vi.fn(), false, { marked: true });
     expect(toggle(node)!.checked).toBe(true);
-    expect(cost(node)!.value).toBe("3200");
     await act(async () => buttonByLabel(node, t.closeConfirm).click());
     expect(cerrarOperacionManual).toHaveBeenCalledWith("op-1", false);
     await act(async () => root.unmount());
@@ -421,7 +410,7 @@ describe("OperationClosingControl: paid through a third party (migration 428)", 
 
   it("turning off a stored mark sends porTercero false", async () => {
     cerrarOperacionManual.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
-    const { node, root } = await render("close", vi.fn(), vi.fn(), false, { marked: true, costGyd: 3200 });
+    const { node, root } = await render("close", vi.fn(), vi.fn(), false, { marked: true });
     await act(async () => toggle(node)!.click());
     await act(async () => buttonByLabel(node, t.closeConfirm).click());
     expect(cerrarOperacionManual).toHaveBeenCalledWith("op-1", false, undefined, null, { porTercero: false });

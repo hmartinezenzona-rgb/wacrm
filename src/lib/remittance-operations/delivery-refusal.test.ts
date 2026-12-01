@@ -60,18 +60,11 @@ describe("parseDeliveryRefusal: USD inventory block", () => {
   });
 
   it("maps the third-party prefixes (migration 428)", () => {
-    expect(parseDeliveryRefusal("por_tercero_costo_invalido: the cost must be greater than 0")).toEqual({
-      key: "porTerceroCostoInvalido",
-      params: {},
-    });
     expect(parseDeliveryRefusal("por_tercero_con_tarjeta_origen: a third-party delivery has no source card")?.key).toBe(
       "porTerceroConTarjetaOrigen",
     );
     expect(parseDeliveryRefusal("por_tercero_servicio_invalido: only CUP, CLASICA or TROPICAL")?.key).toBe(
       "porTerceroServicioInvalido",
-    );
-    expect(parseDeliveryRefusal("por_tercero_sin_tasas: the entry was paid through a third party")?.key).toBe(
-      "porTerceroSinTasas",
     );
   });
 });

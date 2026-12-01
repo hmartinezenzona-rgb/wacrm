@@ -20,31 +20,26 @@ describe("canBePaidByThirdParty", () => {
 });
 
 describe("thirdPartyChoice", () => {
-  const none = { marked: false, costGyd: null };
-  const stored = { marked: true, costGyd: 4500 };
+  const none = { marked: false };
+  const stored = { marked: true };
 
   it("sends nothing when the toggle is off and nothing was stored", () => {
-    expect(thirdPartyChoice(none, false, "")).toBeNull();
+    expect(thirdPartyChoice(none, false)).toBeNull();
   });
 
-  it("sends nothing when the stored mark and cost are unchanged", () => {
-    expect(thirdPartyChoice(stored, true, "4500")).toBeNull();
-    expect(thirdPartyChoice(stored, true, "4 500")).toBeNull();
+  it("sends nothing when the stored mark is unchanged", () => {
+    expect(thirdPartyChoice(stored, true)).toBeNull();
   });
 
-  it("sends the mark and the cost when the user turned it on", () => {
-    expect(thirdPartyChoice(none, true, "3200,5")).toEqual({ porTercero: true, costoTerceroGyd: 3200.5 });
+  it("sends the mark when the user turned it on", () => {
+    expect(thirdPartyChoice(none, true)).toEqual({ porTercero: true });
   });
 
-  it("sends the new cost when a stored cost changed", () => {
-    expect(thirdPartyChoice(stored, true, "5000")).toEqual({ porTercero: true, costoTerceroGyd: 5000 });
-  });
-
-  it("sends false without a cost when a stored mark was turned off", () => {
-    expect(thirdPartyChoice(stored, false, "4500")).toEqual({ porTercero: false });
+  it("sends false when a stored mark was turned off", () => {
+    expect(thirdPartyChoice(stored, false)).toEqual({ porTercero: false });
   });
 
   it("sends nothing without an initial (the operation cannot be paid through a third party)", () => {
-    expect(thirdPartyChoice(null, true, "100")).toBeNull();
+    expect(thirdPartyChoice(null, true)).toBeNull();
   });
 });

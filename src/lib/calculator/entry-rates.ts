@@ -109,12 +109,30 @@ function isRate(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 && value < 1e9;
 }
 
-/** Which investment rates the admin may change on this entry: a completed chat-fed entry, or a manual one of a plain-formula service. */
-export function canEditEntryRates(entry: Pick<EntryRateInput, "source" | "status" | "service">): {
+/** `missing_inputs` entry of a CUP / Clásica / Tropical line paid through a third party (migration 428): its real cost is unknown at
+ *  completion, so the feed leaves the line pending until the rates edit gives it the third party's rate. */
+export const THIRD_PARTY_COST_MISSING_INPUT = "tasaTercero";
+
+/** A pending third-party line waiting for that rate alone (a line that also misses a global rate is not completable here). */
+export function isThirdPartyCostPending(
+  entry: Pick<EntryRateInput, "status" | "service"> & { source?: string; missingRates?: string[] },
+): boolean {
+  return (
+    entry.status === "verified_pending" &&
+    (entry.source === undefined || entry.source === "completed_operation") &&
+    (entry.service === "CUP" || entry.service === "CLASICA" || entry.service === "TROPICAL") &&
+    entry.missingRates?.length === 1 &&
+    entry.missingRates[0] === THIRD_PARTY_COST_MISSING_INPUT
+  );
+}
+
+/** Which investment rates the admin may change on this entry: a completed chat-fed entry, a manual one of a plain-formula service,
+ *  or the pending line of a delivery paid through a third party (this edit completes it). */
+export function canEditEntryRates(entry: Pick<EntryRateInput, "source" | "status" | "service"> & { missingRates?: string[] }): {
   buy: boolean;
   cup: boolean;
 } {
-  const editable = entry.status === "completed" && hasRates(entry);
+  const editable = (entry.status === "completed" || isThirdPartyCostPending(entry)) && hasRates(entry);
   return { buy: editable, cup: editable && entry.service === "CUP" };
 }
 

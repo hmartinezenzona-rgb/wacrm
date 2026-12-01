@@ -633,12 +633,11 @@ describe("paid through a third party (migration 428)", () => {
       .mockResolvedValueOnce(jsonResponse({ ok: true, newStatus: "completed", completedAt: null }))
       .mockResolvedValueOnce(jsonResponse({ ok: true, newStatus: "completed", completedAt: null }));
 
-    await deliverOperation(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: true, costoTerceroGyd: 4500 });
+    await deliverOperation(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: true });
     expect(JSON.parse(vi.mocked(fetch).mock.calls[0]![1]!.body as string)).toEqual({
       evidence: { mode: "no_proof" },
       notify: true,
       porTercero: true,
-      costoTerceroGyd: 4500,
     });
 
     await deliverOperation(OPERATION_ID, { mode: "no_proof" }, true, null, { porTercero: false });
@@ -657,11 +656,10 @@ describe("paid through a third party (migration 428)", () => {
       .mockResolvedValueOnce(jsonResponse({ ok: true, newStatus: "completed", completedAt: null }))
       .mockResolvedValueOnce(jsonResponse({ ok: true, newStatus: "completed", completedAt: null }));
 
-    await cerrarOperacionManual(OPERATION_ID, false, undefined, null, { porTercero: true, costoTerceroGyd: 900 });
+    await cerrarOperacionManual(OPERATION_ID, false, undefined, null, { porTercero: true });
     expect(JSON.parse(vi.mocked(fetch).mock.calls[0]![1]!.body as string)).toEqual({
       notify: false,
       porTercero: true,
-      costoTerceroGyd: 900,
     });
 
     await cerrarOperacionManual(OPERATION_ID, false);

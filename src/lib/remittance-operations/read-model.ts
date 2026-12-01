@@ -68,7 +68,6 @@ export function mapRemittanceOperationsRows(
         comboCostoGyd: toNullableNumber(row.operation_combo_costo_gyd ?? null),
         mixedGroupId: row.operation_mixed_group_id ?? null,
         pagadoPorTercero: row.operation_pagado_por_tercero ?? false,
-        costoTerceroGyd: toNullableNumber(row.operation_costo_tercero_gyd ?? null),
         beneficiaries: [],
       };
       operationsById.set(row.operation_id, operation);

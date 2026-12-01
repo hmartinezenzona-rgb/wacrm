@@ -6,7 +6,9 @@
 // routes that call it.
 // ============================================================
 
-import { mapEntryRateSnapshot, type EntryRateSnapshot, type EntryRateSnapshotRow } from "./entry-rates";
+import { isThirdPartyCostPending, mapEntryRateSnapshot, type EntryRateSnapshot, type EntryRateSnapshotRow } from "./entry-rates";
+
+export { isThirdPartyCostPending };
 
 /** Column list matching `LedgerEntryRow` exactly — kept next to the type
  *  it feeds so a schema change can't update one without the other. Every
@@ -82,6 +84,8 @@ export const COMBO_COST_MISSING_INPUT = "comboCosto";
 
 export const COMBO_COST_PENDING_MESSAGE = "Falta el costo del combo: anótalo en el panel de la conversación";
 
+export const THIRD_PARTY_COST_PENDING_MESSAGE = "Falta la tasa del tercero: edita la línea y escríbela";
+
 type PendingShape = Pick<LedgerEntry, "service" | "status" | "missingRates">;
 
 /** A COMBO line waiting for the cost entered in the conversation panel. */
@@ -98,12 +102,14 @@ export function isComboCostPending(entry: PendingShape): boolean {
  *  procedure would ask for USDT ones. RECARGA and SALDO_MOVIL lines can: the procedure has their own branch (migration
  *  223) that prices them with their USDT cost per unit instead of as a USD service. */
 export function canResolveWithRates(entry: PendingShape): boolean {
-  return entry.status === "verified_pending" && entry.service !== COMBO_SERVICE && entry.service !== VISA_SERVICE;
+  // (428) A third-party line waits for the third party's own rate, set by the line's rates edit: global rates would invent its cost.
+  return entry.status === "verified_pending" && entry.service !== COMBO_SERVICE && entry.service !== VISA_SERVICE && !isThirdPartyCostPending(entry);
 }
 
 /** What a pending line is waiting for, in the page's words. */
 export function pendingReason(entry: PendingShape): string {
   if (isComboCostPending(entry)) return COMBO_COST_PENDING_MESSAGE;
+  if (isThirdPartyCostPending(entry)) return THIRD_PARTY_COST_PENDING_MESSAGE;
   return entry.missingRates.length ? entry.missingRates.join(", ") : "tasas pendientes";
 }
 

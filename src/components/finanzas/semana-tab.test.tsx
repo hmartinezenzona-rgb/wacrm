@@ -2356,19 +2356,86 @@ describe("calculator chat operations (investment rates of one entry)", () => {
     await act(async () => root.unmount());
   });
 
-  it("a rates re-cost refused because a third party paid the line says why, not the raw server text", async () => {
-    const fetchMock = fixture({
-      ratesEntryPost: () => ({ status: 400, body: { error: "por_tercero_sin_tasas: the entry was paid through a third party" } }),
-    });
-    const { node, root } = await renderPage(fetchMock);
-    await openEditor(node, "entry-cup");
-    act(() => setInputValue(node, "editVentaUsdtCup-entry-cup", "960"));
-    await save(node, "entry-cup");
+  describe("a pending third-party line (migration 428)", () => {
+    const THIRD = {
+      ...CUP_ENTRY,
+      id: "entry-tercero",
+      operationId: "op-tercero",
+      status: "verified_pending",
+      amount: 100000,
+      facturadoGyd: null,
+      invertidoGyd: null,
+      retornoGyd: null,
+      missingRates: ["tasaTercero"],
+      cupGlobalRate: 2,
+      cupRate: 1100,
+      usdtBuyGyd: 238,
+      usdtSellGyd: 260,
+      basisGyd: 50000,
+    };
 
-    expect(node.textContent).toContain(esMessages.Inbox.operationsPanel.completeTransfer.refusal.porTerceroSinTasas);
-    expect(node.textContent).not.toContain("por_tercero_sin_tasas");
-    expect(node.querySelector("#guardarEntry-entry-cup")).not.toBeNull();
-    await act(async () => root.unmount());
+    it("shows as a pending line with its reason and a 'tercero' marker, not as a missing global rate", async () => {
+      const { node, root } = await renderPage(fixture({ calculadoraGet: { rawText: "", periodo: "SEMANA 1", chatOperations: { entries: [THIRD] } } }));
+      const row = node.querySelector('tr[data-entry="entry-tercero"]')!;
+      expect(row.querySelector('td[data-label="Estado"]')!.textContent).toContain("Pendiente");
+      expect(row.querySelector('td[data-label="Estado"]')!.textContent).toContain("Falta la tasa del tercero");
+      expect(row.querySelector('td[data-label="Estado"]')!.textContent).not.toContain("tasaTercero");
+      expect(row.querySelector('td[data-label="Cliente"]')!.textContent).toContain("tercero");
+      expect(row.querySelector('td[data-label="Tasa"]')!.textContent).not.toContain("Poner tasa");
+      await act(async () => root.unmount());
+    });
+
+    it("its pencil opens the rates editor with the third party's rate empty and previews the cost as it is typed", async () => {
+      const { node, root } = await renderPage(fixture({ calculadoraGet: { rawText: "", periodo: "SEMANA 1", chatOperations: { entries: [THIRD] } } }));
+      await openEditor(node, "entry-tercero");
+
+      expect(inputValue(node, "editVentaUsdtCup-entry-tercero")).toBe("");
+      expect(inputValue(node, "editFacturado-entry-tercero")).toBe("50000");
+      act(() => setInputValue(node, "editVentaUsdtCup-entry-tercero", "1200"));
+      const expected = (100000 / 1200) * 238;
+      expect(inputValue(node, "editInvertido-entry-tercero")).toBe(expected.toFixed(2));
+      await act(async () => root.unmount());
+    });
+
+    it("saving without the third party's rate is refused client-side", async () => {
+      const fetchMock = fixture({ calculadoraGet: { rawText: "", periodo: "SEMANA 1", chatOperations: { entries: [THIRD] } } });
+      const { node, root } = await renderPage(fetchMock);
+      await openEditor(node, "entry-tercero");
+      fetchMock.mockClear();
+      await save(node, "entry-tercero");
+
+      expect(callsTo(fetchMock, "/api/calculator/entries/entry-tercero/rates")).toHaveLength(0);
+      expect(node.textContent).toContain("mayores que 0");
+      await act(async () => root.unmount());
+    });
+
+    it("saving sends the third party's rate to the rates route and the line becomes a completed one, with no extra figures call", async () => {
+      const fetchMock = fixture({
+        calculadoraGet: { rawText: "", periodo: "SEMANA 1", chatOperations: { entries: [THIRD] } },
+        ratesEntryPost: (entryId) => ({
+          status: 200,
+          body: {
+            entry: {
+              id: entryId, status: "completed", facturadoGyd: 50000, invertidoGyd: 19833.33, retornoGyd: 30166.67, missingRates: [],
+              cupGlobalRate: 2, cupRate: 1200, usdtBuyGyd: 238, usdtSellGyd: 260, costGyd: null, basisGyd: 50000, saleGyd: null,
+            },
+          },
+        }),
+      });
+      const { node, root } = await renderPage(fetchMock);
+      await openEditor(node, "entry-tercero");
+      act(() => setInputValue(node, "editVentaUsdtCup-entry-tercero", "1200"));
+      await save(node, "entry-tercero");
+
+      const calls = callsTo(fetchMock, "/api/calculator/entries/entry-tercero/rates");
+      expect(calls).toHaveLength(1);
+      expect(JSON.parse((calls[0]![1] as RequestInit).body as string)).toEqual({ cupRate: 1200 });
+      expect(callsTo(fetchMock, "/api/calculator/entries/entry-tercero/correct")).toHaveLength(0);
+      const row = node.querySelector('tr[data-entry="entry-tercero"]')!;
+      expect(row.querySelector('td[data-label="Estado"]')!.textContent).toContain("Completada");
+      expect(row.textContent).toContain(num(19833.33, 2));
+      await act(async () => root.unmount());
+    });
   });
 
   it("rejects a non-positive rate client-side without a network call", async () => {

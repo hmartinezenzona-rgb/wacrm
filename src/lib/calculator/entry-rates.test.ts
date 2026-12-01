@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canEditEntryCost,
   canEditEntryRates,
+  isThirdPartyCostPending,
   mapEntryRateSnapshot,
   recomputeInvestment,
   type EntryRateInput,
@@ -247,5 +248,27 @@ describe("canEditEntryCost", () => {
       expect(canEditEntryCost(entry({ service }))).toBe(false);
     }
     expect(canEditEntryCost(entry({ service: "RECARGA", status: "verified_pending" }))).toBe(false);
+  });
+});
+
+describe("a pending third-party line (migration 428)", () => {
+  const pending = { source: "completed_operation", status: "verified_pending", service: "CUP", missingRates: ["tasaTercero"] };
+
+  it("is isThirdPartyCostPending only for a pending chat line waiting for tasaTercero alone", () => {
+    expect(isThirdPartyCostPending(pending)).toBe(true);
+    expect(isThirdPartyCostPending({ ...pending, missingRates: ["tasaTercero", "usdtBuyGyd"] })).toBe(false);
+    expect(isThirdPartyCostPending({ ...pending, status: "completed", missingRates: [] })).toBe(false);
+    expect(isThirdPartyCostPending({ ...pending, service: "ZELLE" })).toBe(false);
+  });
+
+  it("its rates can be edited (it is completed by that edit); another pending line cannot", () => {
+    expect(canEditEntryRates(pending)).toEqual({ buy: true, cup: true });
+    expect(canEditEntryRates({ ...pending, service: "CLASICA" })).toEqual({ buy: true, cup: false });
+    expect(canEditEntryRates({ ...pending, missingRates: ["usdtSellCup"] })).toEqual({ buy: false, cup: false });
+  });
+
+  it("recomputes invertido from the typed CUP rate over the deposit share", () => {
+    const input = entry({ status: "verified_pending", amount: 100000, facturadoGyd: 50000, cupRate: 1100, usdtBuyGyd: 238 });
+    expect(recomputeInvestment(input, { cupRate: 1200 })).toEqual({ invertidoGyd: (100000 / 1200) * 238, retornoGyd: 50000 - (100000 / 1200) * 238 });
   });
 });

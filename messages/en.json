@@ -526,9 +526,7 @@
       },
       "thirdParty": {
         "toggle": "Paid through a third party",
-        "cost": "Cost paid to the third party (GYD)",
-        "costInvalid": "Enter a cost greater than 0.",
-        "paidLine": "Paid through a third party · {cost} GYD"
+        "paidLine": "Paid through a third party"
       },
       "completeTransfer": {
         "title": "Complete transfer",
@@ -556,10 +554,8 @@
           "recipientsMismatch": "The recipients add up to {sum} {currency} but the operation sends {sent} {currency}. Complete them before delivering.",
           "proofsMissing": "Missing delivery proofs: {count}",
           "usdInventoryInsufficient": "{missing} USD missing on {service}. Buy balance in the card inventory before completing.",
-          "porTerceroCostoInvalido": "The third party's cost must be greater than 0.",
           "porTerceroConTarjetaOrigen": "A source card cannot be chosen when a third party paid.",
-          "porTerceroServicioInvalido": "Only CUP, Clásica or Tropical can be paid through a third party.",
-          "porTerceroSinTasas": "A third party paid this line: correct its invested amount by hand, not by rates."
+          "porTerceroServicioInvalido": "Only CUP, Clásica or Tropical can be paid through a third party."
         },
         "proof": {
           "dropHint": "Paste (Ctrl+V), drop or choose a screenshot",
@@ -2483,6 +2479,8 @@
         "vistaPrevia": "Preview",
         "alGuardar": "on save",
         "aManoTag": "typed",
+        "terceroTag": "third party",
+        "terceroPendiente": "The third party's rate is missing: edit the line and enter it",
         "ponerTasa": "Set rate",
         "completada": "Completed",
         "pendiente": "Pending",

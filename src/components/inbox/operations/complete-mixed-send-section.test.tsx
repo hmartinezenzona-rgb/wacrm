@@ -263,7 +263,7 @@ describe("CompleteMixedSendSection", () => {
 describe("CompleteMixedSendSection: a part paid through a third party (migration 428)", () => {
   const TP_PARTS = [
     PARTS[0]!,
-    { ...PARTS[1]!, thirdParty: { marked: false, costGyd: null } },
+    { ...PARTS[1]!, thirdParty: { marked: false } },
   ];
 
   async function openTp() {
@@ -275,15 +275,8 @@ describe("CompleteMixedSendSection: a part paid through a third party (migration
     return { root };
   }
   const toggle = () => document.body.querySelector<HTMLInputElement>('[data-testid="third-party-toggle"]')!;
-  async function typeCost(value: string) {
-    const input = document.body.querySelector<HTMLInputElement>('[data-testid="third-party-cost"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  }
 
-  it("only the CUP part shows the toggle, and an on toggle without a cost keeps the confirm disabled", async () => {
+  it("only the CUP part shows the toggle, and an on toggle never locks the confirm", async () => {
     const { root } = await openTp();
     expect(document.body.querySelectorAll('[data-testid="third-party-toggle"]').length).toBe(1);
 
@@ -292,14 +285,12 @@ describe("CompleteMixedSendSection: a part paid through a third party (migration
     expect(button(confirmLabel)!.disabled).toBe(false);
 
     await act(async () => toggle().click());
-    expect(button(confirmLabel)!.disabled).toBe(true);
-
-    await typeCost("3000");
     expect(button(confirmLabel)!.disabled).toBe(false);
+    expect(document.body.querySelector('[data-testid="third-party-cost"]')).toBeNull();
     await act(async () => root.unmount());
   });
 
-  it("completing without screenshots never delivers a marked part that has no cost", async () => {
+  it("completing without screenshots delivers the marked part with the mark only", async () => {
     const { root } = await openTp();
     await act(async () => toggle().click());
     const skip = Array.from(document.body.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find(
@@ -312,7 +303,8 @@ describe("CompleteMixedSendSection: a part paid through a third party (migration
     await settle();
 
     const calls = deliverOperation.mock.calls.filter((call) => call[0] === "op-cup");
-    expect(calls).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![4]).toEqual({ porTercero: true });
     await act(async () => root.unmount());
   });
 });

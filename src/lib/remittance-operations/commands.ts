@@ -327,19 +327,14 @@ export type DeliverOperationCommandResult =
   | { ok: true; newStatus: string; completedAt: string | null }
   | { ok: false; status: number; error: string };
 
-/** (428) The "paid through a third party" choice sent with a delivery or manual close. Left out (null/undefined) = keep
- *  the stored mark; `porTercero: true` needs the real GYD cost; `porTercero: false` clears the mark. */
+/** (428) The "paid through a third party" choice sent with a delivery or manual close: only a mark. Left out (null/undefined)
+ *  = keep the stored mark; `porTercero: true` marks; `porTercero: false` clears it. */
 export interface ThirdPartyOption {
   porTercero: boolean;
-  costoTerceroGyd?: number | null;
 }
 
 function thirdPartyBody(option?: ThirdPartyOption | null): Record<string, unknown> {
-  if (!option) return {};
-  return {
-    porTercero: option.porTercero,
-    ...(option.costoTerceroGyd != null ? { costoTerceroGyd: option.costoTerceroGyd } : {}),
-  };
+  return option ? { porTercero: option.porTercero } : {};
 }
 
 export async function deliverOperation(

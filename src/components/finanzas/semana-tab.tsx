@@ -3,14 +3,13 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { Check, Loader2, Pencil, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { parseDeliveryRefusal } from "@/lib/remittance-operations/delivery-refusal";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { canResolveWithRates, pendingReason, type CalculatorRates } from "@/lib/calculator/ledger-read-model";
 import { guyanaToday, manualEntriesFromText, removeRegisteredLines } from "@/lib/calculator/manual-entries";
 import { ServiceDot } from "@/components/service/service-dot";
 import { moneyCellProps, profitTone } from "@/lib/money-tone";
-import { canEditEntryCost, canEditEntryRates, recomputeInvestment } from "@/lib/calculator/entry-rates";
+import { canEditEntryCost, canEditEntryRates, isThirdPartyCostPending, recomputeInvestment } from "@/lib/calculator/entry-rates";
 import { parseManualLineRates, parseManualUnitLine } from "@/lib/calculator/web-calculator";
 import { chatEntryAmountCommaText, chatEntryAmountExportText, ledgerServiceLabel } from "@/lib/calculator/entry-display";
 import { applyCalculatorEntryRealtimeEvent, insertCalculatorEntry, type ChatCalculatorEntry } from "@/lib/calculator/realtime-entry";
@@ -114,7 +113,6 @@ type StoredEntryFigures = Pick<ChatCalculatorEntry, "id" | "facturadoGyd" | "inv
 export function SemanaTab() {
   const tr = useTranslations("Finanzas.semana.registros");
   const tc = useTranslations("Finanzas.semana.cierre");
-  const tRefusal = useTranslations("Inbox.operationsPanel.completeTransfer.refusal");
   const { weekdayShort, dayNumber } = useDateLabels();
   const dayLabel = (day: string) => `${weekdayShort(day)} ${dayNumber(day)}`;
   const [rawText, setRawText] = useState("");
@@ -363,8 +361,11 @@ export function SemanaTab() {
     // any other row's in-progress edit and message.
     setConfirmingDeleteId(null);
     setEditingEntryId(entry.id);
-    setEditFacturado(entry.facturadoGyd == null ? "" : String(entry.facturadoGyd));
-    setEditInvertido(entry.invertidoGyd == null ? "" : String(entry.invertidoGyd));
+    // (428) A pending third-party line has no figures yet: facturado is the deposit share (what the database will bill) and the
+    // invertido follows from the third party's rate typed below, so it starts at 0 and is shown computed.
+    const thirdParty = isThirdPartyCostPending(entry);
+    setEditFacturado(entry.facturadoGyd != null ? String(entry.facturadoGyd) : thirdParty && entry.basisGyd != null ? String(entry.basisGyd) : "");
+    setEditInvertido(entry.invertidoGyd != null ? String(entry.invertidoGyd) : thirdParty ? "0" : "");
     const prefill = prefillRates(entry);
     setEditBuy(prefill.buy == null ? "" : String(prefill.buy));
     setEditCup(prefill.cup == null ? "" : String(prefill.cup));
@@ -378,6 +379,10 @@ export function SemanaTab() {
    * carries none falls back to the CURRENT global investment rates, and with none loaded the fields start empty.
    */
   function prefillRates(entry: ChatCalculatorEntry): { buy: number | null; cup: number | null; cost: number | null; unstored: boolean } {
+    // (428) The third party's own rate is never prefilled with a global one: CUP asks for its CUP-per-USDT rate, the others for their buy rate.
+    if (isThirdPartyCostPending(entry)) {
+      return { buy: entry.service === "CUP" ? (entry.usdtBuyGyd ?? null) : null, cup: null, cost: null, unstored: false };
+    }
     const unstored = entry.source === "manual" && entry.usdtBuyGyd == null;
     if (!unstored) return { buy: entry.usdtBuyGyd ?? null, cup: entry.cupRate ?? null, cost: entry.costGyd ?? null, unstored };
     const line = parseManualLineRates(entry.rawLine);
@@ -443,11 +448,28 @@ export function SemanaTab() {
       if (editable.cup && cup !== null) changed.cupRate = cup;
       if (editable.cost && cost !== null) changed.costoUsdt = cost;
     }
+    // (428) Completing a pending third-party line takes the third party's rate explicitly, even when it equals the snapshot.
+    const thirdPartyPending = isThirdPartyCostPending(entry);
+    if (thirdPartyPending) {
+      for (const key of Object.keys(changed)) delete changed[key as keyof typeof changed];
+      const buy = parseEditRate(editBuy);
+      const needed = entry.service === "CUP" ? parseEditRate(editCup) : buy;
+      invalid = needed === null;
+      if (needed !== null) {
+        if (entry.service === "CUP") {
+          changed.cupRate = needed;
+          if (buy !== null && buy !== base.buy) changed.usdtBuyGyd = buy;
+        } else {
+          changed.usdtBuyGyd = needed;
+        }
+      }
+    }
     const hasChange = Object.keys(changed).length > 0;
     const recomputed = hasChange && !invalid
       ? recomputeInvestment(
           {
-            source: entry.source, status: entry.status, service: entry.service, amount: entry.amount, facturadoGyd: entry.facturadoGyd,
+            source: entry.source, status: entry.status, service: entry.service, amount: entry.amount,
+            facturadoGyd: entry.facturadoGyd ?? (thirdPartyPending ? (entry.basisGyd ?? null) : null),
             cupRate: entry.cupRate ?? null, usdtBuyGyd: entry.usdtBuyGyd ?? null, costGyd: base.cost,
             basisGyd: entry.basisGyd ?? null, saleGyd: entry.saleGyd ?? null,
             discountPct: entry.source === "manual" ? (parseManualLineRates(entry.rawLine)?.discountPct ?? null) : null,
@@ -536,21 +558,15 @@ export function SemanaTab() {
       }
       if (!response.ok) {
         const data = await response.json().catch(() => ({}) as { error?: string });
-        const serverError = (data as { error?: string }).error;
-        // A third-party line refuses a rates re-cost (428): say why in the owner's words, not the raw server text.
-        const known = serverError ? parseDeliveryRefusal(serverError) : null;
         setEntryActionMessage({
           entryId,
-          text:
-            known?.key === "porTerceroSinTasas"
-              ? tRefusal("porTerceroSinTasas")
-              : (serverError ?? "No se pudieron corregir las tasas de la operación."),
+          text: (data as { error?: string }).error ?? "No se pudieron corregir las tasas de la operación.",
         });
         return;
       }
       const data = (await response.json()) as { entry: StoredEntryFigures };
       applyStoredEntry(data.entry);
-      if (facturadoGyd !== entry.facturadoGyd) {
+      if (facturadoGyd !== (entry.facturadoGyd ?? (isThirdPartyCostPending(entry) ? entry.basisGyd : null))) {
         const correction = await fetch(`/api/calculator/entries/${entryId}/correct`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -587,6 +603,8 @@ export function SemanaTab() {
               invertidoGyd: stored.invertidoGyd,
               retornoGyd: stored.retornoGyd,
               status: stored.status as ChatCalculatorEntry["status"],
+              // (428) A rates edit that completes a pending third-party line clears what it was waiting for.
+              ...(stored.status === "completed" ? { missingRates: [] } : {}),
               ...(stored.usdtBuyGyd !== undefined
                 ? {
                     cupGlobalRate: stored.cupGlobalRate, cupRate: stored.cupRate, usdtBuyGyd: stored.usdtBuyGyd,
@@ -924,7 +942,7 @@ export function SemanaTab() {
                 <Fragment key={entry.id}>
                 <tr data-entry={entry.id} className={`border-b border-border ${editing ? "bg-accent/40" : ""}`}>
                   <td data-label="Día" className={`${CELL} whitespace-nowrap text-muted-foreground`} title={entry.entryDate.slice(0, 10)}>{dayLabel(entry.entryDate)}</td>
-                  <td data-label="Cliente" className={CELL}><b>{entry.customerName || "—"}</b>{entry.source === "manual" && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold" title="Registrada a mano">{tr("aManoTag")}</span>}</td>
+                  <td data-label="Cliente" className={CELL}><b>{entry.customerName || "—"}</b>{entry.source === "manual" && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold" title="Registrada a mano">{tr("aManoTag")}</span>}{isThirdPartyCostPending(entry) && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold" title={tr("terceroPendiente")}>{tr("terceroTag")}</span>}</td>
                   <td data-label="Servicio" className={CELL}><ServiceDot service={entry.service} />{ledgerServiceLabel(entry.service)}</td>
                   <td data-label="Monto" className={`${NUM} whitespace-nowrap`}>{chatEntryAmountCommaText(entry)}</td>
                   <td data-label="Tasa" className={`${NUM} whitespace-nowrap`}>
@@ -967,7 +985,7 @@ export function SemanaTab() {
                     <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${group === "completed" ? "bg-money-profit/15 text-foreground" : "bg-muted text-foreground"}`}>
                       {group === "completed" ? tr("completada") : group === "sinTasa" ? tr("sinTasaPill") : tr("pendiente")}
                     </span>
-                    {group !== "completed" && entry.missingRates.length > 0 && <span className="mt-0.5 block text-[11px] text-muted-foreground">{pendingReason(entry)}</span>}
+                    {group !== "completed" && entry.missingRates.length > 0 && <span className="mt-0.5 block text-[11px] text-muted-foreground">{isThirdPartyCostPending(entry) ? tr("terceroPendiente") : pendingReason(entry)}</span>}
                   </td>
                   <td data-label="Acciones" className={`${CELL} ${ACTIONS}`}>
                     {editing ? (
@@ -994,7 +1012,7 @@ export function SemanaTab() {
                       </span>
                     ) : (
                       <span className="inline-flex gap-1.5">
-                        {entry.status === "completed" && (
+                        {(entry.status === "completed" || isThirdPartyCostPending(entry)) && (
                           <button type="button" id={`editarEntry-${entry.id}`} className={ICON_BUTTON} onClick={() => startEditEntry(entry)} aria-label="Editar" title="Editar">
                             <Pencil size={16} aria-hidden="true" />
                           </button>

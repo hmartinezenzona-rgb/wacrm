@@ -51,7 +51,7 @@ import { DELIVERY_PROOF_STAGE_ID } from "@/lib/pipelines/delivery-stages";
 import { deliverOperation, registerBeneficiaryProof } from "@/lib/remittance-operations/commands";
 import { evidenceToRpc } from "@/lib/remittance-operations/delivery";
 import { parseDeliveryRefusal } from "@/lib/remittance-operations/delivery-refusal";
-import { thirdPartyChoice, validThirdPartyCost, type ThirdPartyInitial } from "@/lib/remittance-operations/third-party";
+import { thirdPartyChoice, type ThirdPartyInitial } from "@/lib/remittance-operations/third-party";
 import type { ConversationOperationsRead } from "@/lib/remittance-operations/types";
 import { CompleteTransferSection, type CompleteTransferBanner } from "./complete-transfer-section";
 import { CupPlanBlock } from "./cup-plan-block";
@@ -124,7 +124,6 @@ export function CompleteTransferContainer({
   thirdParty,
 }: CompleteTransferContainerProps) {
   const t = useTranslations("Inbox.operationsPanel.completeTransfer");
-  const tThirdParty = useTranslations("Inbox.operationsPanel.thirdParty");
   const canSend = useCan("send-messages");
   const multiMode = beneficiaries.length >= 2;
   const [draft, setDraftState] = useState<DeliveryProofDraft | null>(null);
@@ -142,13 +141,11 @@ export function CompleteTransferContainer({
   // (257) The sending card the CUP leaves from; null = automatic (by priority). Read through a ref by `buildDeps` like `notify`.
   const [cupSourceCardId, setCupSourceCardIdState] = useState<string | null>(null);
   const cupSourceCardRef = useRef<string | null>(null);
-  // (428) "Pagado por tercero": the toggle and the typed GYD cost, started from what the operation stores. Read through a
+  // (428) "Pagado por tercero": the toggle (only a mark), started from what the operation stores. Read through a
   // ref by `buildDeps` like `notify`, so a retry built in an earlier render sees the latest choice.
   const [thirdPartyOn, setThirdPartyOn] = useState(thirdParty?.marked ?? false);
-  const [thirdPartyCost, setThirdPartyCost] = useState(thirdParty?.costGyd != null ? String(thirdParty.costGyd) : "");
-  const thirdPartyRef = useRef({ on: thirdPartyOn, cost: thirdPartyCost });
-  thirdPartyRef.current = { on: thirdPartyOn, cost: thirdPartyCost };
-  const thirdPartyCostValid = validThirdPartyCost(thirdPartyCost) !== null;
+  const thirdPartyRef = useRef({ on: thirdPartyOn });
+  thirdPartyRef.current = { on: thirdPartyOn };
   // Clásica / Tropical: the plan says the card balance is short, so completing is disabled until more balance is bought.
   const [usdBlocked, setUsdBlocked] = useState(false);
   const setCupSourceCardId = useCallback((value: string | null) => {
@@ -399,7 +396,7 @@ export function CompleteTransferContainer({
         refusalRef.current = null;
         // A third-party payment has no sending card; an unchanged stored mark sends nothing (the old call shape).
         const paidByThirdParty = thirdParty !== undefined && thirdPartyRef.current.on;
-        const choice = thirdPartyChoice(thirdParty ?? null, thirdPartyRef.current.on, thirdPartyRef.current.cost);
+        const choice = thirdPartyChoice(thirdParty ?? null, thirdPartyRef.current.on);
         const cardId = paidByThirdParty ? null : cupSourceCardRef.current;
         const evidenceRpc = evidenceToRpc(evidence);
         const result = choice
@@ -495,16 +492,6 @@ export function CompleteTransferContainer({
     [clearDraft, onDone, t, refusalBanner],
   );
 
-  // A marked delivery without a valid cost must never go out: it would be delivered as an ordinary one (the old call
-  // shape) after the proof reached the customer. The confirm button already waits for a cost; a mixed-send sheet and the
-  // skip-proof path reach `run` without it, so the guard lives here.
-  const thirdPartyCostMissing = useCallback(() => {
-    const { on, cost } = thirdPartyRef.current;
-    if (thirdParty === undefined || !on || validThirdPartyCost(cost) !== null) return false;
-    setBanner({ kind: "error", text: tThirdParty("costInvalid") });
-    return true;
-  }, [thirdParty, tThirdParty]);
-
   const run = useCallback(
     async (opts: { skip: boolean }) => {
       // Read from the refs, not the `draft`/`busy` state captured by this
@@ -513,7 +500,6 @@ export function CompleteTransferContainer({
       // attempt resolved, and must still see the draft this render just
       // stamped a `sentWamid` onto.
       if (busyRef.current) return;
-      if (thirdPartyCostMissing()) return;
       lastSkipRef.current = opts.skip;
       busyRef.current = true;
       setBusy(true);
@@ -536,7 +522,7 @@ export function CompleteTransferContainer({
         setBusy(false);
       }
     },
-    [buildDeps, operationId, conversationId, handleResult, thirdPartyCostMissing],
+    [buildDeps, operationId, conversationId, handleResult],
   );
 
   // ---------------------------------------------------------------
@@ -622,7 +608,6 @@ export function CompleteTransferContainer({
 
   const runMulti = useCallback(async () => {
     if (busyRef.current) return;
-    if (thirdPartyCostMissing()) return;
     busyRef.current = true;
     setBusy(true);
     try {
@@ -699,12 +684,10 @@ export function CompleteTransferContainer({
       setBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [beneficiaries, buildBeneficiaryDeps, buildDeps, operationId, conversationId, handleMultiDeliverResult, thirdPartyCostMissing, t]);
+  }, [beneficiaries, buildBeneficiaryDeps, buildDeps, operationId, conversationId, handleMultiDeliverResult, t]);
 
   // Group mode: report readiness and expose `submit` to the sheet.
-  const thirdPartyValid = !thirdParty || !thirdPartyOn || thirdPartyCostValid;
-  const partReady =
-    (multiMode ? beneficiaries.every((b) => !!beneficiaryDrafts[b.id]) : draft !== null) && thirdPartyValid;
+  const partReady = multiMode ? beneficiaries.every((b) => !!beneficiaryDrafts[b.id]) : draft !== null;
   const partReadyChange = part?.onReadyChange;
   useEffect(() => {
     partReadyChange?.(partReady);
@@ -731,15 +714,7 @@ export function CompleteTransferContainer({
   const planBlocks = (
     <>
       {thirdParty && (
-        <ThirdPartyField
-          operationId={operationId}
-          on={thirdPartyOn}
-          onChange={setThirdPartyOn}
-          cost={thirdPartyCost}
-          onCostChange={setThirdPartyCost}
-          costValid={thirdPartyCostValid}
-          disabled={busy}
-        />
+        <ThirdPartyField on={thirdPartyOn} onChange={setThirdPartyOn} disabled={busy} />
       )}
       {!paidByThirdParty && (
         <>
@@ -749,7 +724,7 @@ export function CompleteTransferContainer({
       )}
     </>
   );
-  const canComplete = canSend && (paidByThirdParty ? thirdPartyCostValid : !usdBlocked);
+  const canComplete = canSend && (paidByThirdParty || !usdBlocked);
 
   if (multiMode) {
     const items: CompleteTransferProofItem[] = beneficiaries.map((b, index) => {

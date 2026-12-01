@@ -675,10 +675,8 @@ export function RemittanceOperationCard({
       )}
       </div>
 
-      {operation.status === "completed" && operation.pagadoPorTercero && operation.costoTerceroGyd != null && (
-        <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
-          {t("thirdParty.paidLine", { cost: formatNumber(operation.costoTerceroGyd) })}
-        </p>
+      {operation.status === "completed" && operation.pagadoPorTercero && (
+        <p className="mt-1 text-[11px] text-muted-foreground">{t("thirdParty.paidLine")}</p>
       )}
 
       {expanded && (

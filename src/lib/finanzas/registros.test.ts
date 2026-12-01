@@ -22,6 +22,13 @@ describe("entryGroup", () => {
   it("separates completed lines, lines waiting for a rate and other pending lines", () => {
     expect(ROWS.map(entryGroup)).toEqual(["completed", "completed", "completed", "sinTasa", "pending"]);
   });
+
+  it("a pending third-party line (tasaTercero) is a pending line, not a missing global rate: the Pendientes filter shows it", () => {
+    const line = row({ status: "verified_pending", service: "CUP", missingRates: ["tasaTercero"], facturadoGyd: null, invertidoGyd: null, retornoGyd: null });
+    expect(entryGroup(line)).toBe("pending");
+    expect(filterRegistros([line], { ...NO_FILTERS, status: "pending" })).toHaveLength(1);
+    expect(filterRegistros([line], { ...NO_FILTERS, status: "sinTasa" })).toHaveLength(0);
+  });
 });
 
 describe("filterRegistros", () => {

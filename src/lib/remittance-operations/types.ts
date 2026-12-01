@@ -162,6 +162,10 @@ export interface RemittanceOperationRead {
   /** Mixed send (migration 253): the id of the anchor operation of the group that shares one deposit, the same on
    *  every member. `null` when the operation is not grouped. Always set by the mapper; optional so fixtures need not. */
   mixedGroupId?: string | null;
+  /** Migration 428: a CUP / Clásica / Tropical delivery paid through a third party, and the real GYD cost paid to them.
+   *  Always set by the mapper (false / null when the feed predates the columns); optional so fixtures need not. */
+  pagadoPorTercero?: boolean;
+  costoTerceroGyd?: number | null;
   beneficiaries: RemittanceBeneficiaryRead[];
 }
 
@@ -289,6 +293,9 @@ export interface RemittanceOperationsRpcRow {
   beneficiary_contact_phone?: string | null;
   operation_combo_costo_gyd?: number | string | null;
   operation_mixed_group_id?: string | null;
+  /** Migration 428 (the feed RPC must return them); absent on responses that predate them. */
+  operation_pagado_por_tercero?: boolean | null;
+  operation_costo_tercero_gyd?: number | string | null;
 }
 
 // ============================================================

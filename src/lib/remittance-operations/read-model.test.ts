@@ -116,6 +116,18 @@ describe("mapRemittanceOperationsRows (combo)", () => {
     });
   });
 
+  it("maps the third-party mark and its cost (migration 428), defaulting to not marked", () => {
+    const marked = mapRemittanceOperationsRows([
+      row({ operation_id: "op-t", operation_status: "completed" as const, operation_pagado_por_tercero: true, operation_costo_tercero_gyd: "4500.5" }),
+    ]);
+    expect(marked.operations[0]!.pagadoPorTercero).toBe(true);
+    expect(marked.operations[0]!.costoTerceroGyd).toBe(4500.5);
+
+    const plain = mapRemittanceOperationsRows([row({ operation_id: "op-u", operation_status: "completed" as const })]);
+    expect(plain.operations[0]!.pagadoPorTercero).toBe(false);
+    expect(plain.operations[0]!.costoTerceroGyd).toBeNull();
+  });
+
   it("maps a México recipient's CLABE, bank and holder", () => {
     const { operations } = mapRemittanceOperationsRows([
       row({

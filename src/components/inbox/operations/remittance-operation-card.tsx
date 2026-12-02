@@ -1176,12 +1176,14 @@ export function RemittanceOperationCard({
     >
       {isOpenCard ? (
         <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 dark:bg-transparent" : ""}`}>
+          {showHeaderActions && (
+            <div data-slot="card-actions" className="mb-1 flex items-center justify-end gap-1">
+              {headerActions}
+            </div>
+          )}
           <div data-slot="card-header" className="flex items-start gap-1">
             {toggleButton}
-            <div className="flex shrink-0 items-center">
-              {headerActions}
-              {chevronButton}
-            </div>
+            <div className="flex shrink-0 items-center">{chevronButton}</div>
           </div>
           {metaLine}
           {statusRow}

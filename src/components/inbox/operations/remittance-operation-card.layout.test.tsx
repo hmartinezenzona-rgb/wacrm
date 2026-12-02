@@ -173,13 +173,32 @@ describe("header, line 3 and the right side", () => {
     await act(async () => root.unmount());
   });
 
-  it("orders the buttons More actions, Pencil, then the chevron at the far right", async () => {
+  it("keeps only the amount and the chevron on the header line", async () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer" }));
 
     const labels = Array.from(header(node).querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
-    expect(labels.slice(-3)).toEqual([P.moreActions, P.editOperation, P.collapse]);
-    // The amount block is the toggle, and nothing sits between it and the buttons.
+    expect(labels.filter(Boolean)).toEqual([P.collapse]);
+    // The amount block is the toggle, and the chevron sits right after it.
     expect(header(node).firstElementChild!.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => root.unmount());
+  });
+
+  it("puts More actions and Pencil on a row of their own above the header", async () => {
+    const { node, root } = await render(operation({ status: "ready_to_transfer" }));
+
+    const row = node.querySelector<HTMLElement>('[data-slot="card-actions"]')!;
+    expect(row).not.toBeNull();
+    const labels = Array.from(row.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
+    expect(labels).toEqual([P.moreActions, P.editOperation]);
+    expect(row.textContent).toBe("");
+    expect(follows(row, header(node))).toBe(true);
+    await act(async () => root.unmount());
+  });
+
+  it("drops the actions row when the card is collapsed", async () => {
+    const { node, root } = await render(operation({ status: "ready_to_transfer" }), { expanded: false });
+
+    expect(node.querySelector('[data-slot="card-actions"]')).toBeNull();
     await act(async () => root.unmount());
   });
 
@@ -212,6 +231,7 @@ describe("header, line 3 and the right side", () => {
 
     const labels = Array.from(header(node).querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
     expect(labels.filter(Boolean)).toEqual([P.collapse]);
+    expect(node.querySelector('[data-slot="card-actions"]')).toBeNull();
     await act(async () => root.unmount());
   });
 });

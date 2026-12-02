@@ -960,7 +960,7 @@ describe("RemittanceOperationCard", () => {
   it("renders the destination amount only in the header when there are no beneficiaries", async () => {
     const { node, root } = await render(operation({ quotedDestinationAmount: 150000, destinationCurrency: "CUP" }));
 
-    expect(node.querySelector("article button[aria-expanded]")!.textContent).toContain("150\u202f000 CUP");
+    expect(node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!.textContent).toContain("150\u202f000 CUP");
     expect(node.textContent!.split("150\u202f000")).toHaveLength(2);
     await act(async () => root.unmount());
   });
@@ -2527,14 +2527,14 @@ describe("RemittanceOperationCard header layout", () => {
   // The More actions menu and the pencil sit on the right of the header row (T7), beside the amount button, not inside it.
   const HEADER_ACTIONS = [en.Inbox.operationsPanel.moreActions, en.Inbox.operationsPanel.editOperation];
   const actionsRow = (node: Element) => {
-    const buttons = Array.from(node.querySelectorAll<HTMLButtonElement>('[data-slot="card-header"] button')).filter((b) =>
+    const buttons = Array.from(node.querySelectorAll<HTMLButtonElement>('[data-slot="card-actions"] button')).filter((b) =>
       HEADER_ACTIONS.includes(b.getAttribute("aria-label") ?? ""),
     );
     return buttons.length === 0 ? null : buttons;
   };
   const toggleButton = (node: Element) => node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!;
 
-  it("puts one More actions menu and the edit pencil on the right of the header row, beside the amount button", async () => {
+  it("puts one More actions menu and the edit pencil on a row of their own, outside the header line", async () => {
     const { node, root } = await render(operation(), { role: "owner" });
 
     const buttons = actionsRow(node)!;
@@ -2542,12 +2542,10 @@ describe("RemittanceOperationCard header layout", () => {
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(HEADER_ACTIONS);
     for (const button of buttons) {
       expect(toggleButton(node).contains(button)).toBe(false);
-      expect(button.closest('[data-slot="card-header"]')).not.toBeNull();
+      expect(button.closest('[data-slot="card-header"]')).toBeNull();
       // 36px target: the icon-lg size.
       expect(button.className).toContain("size-9");
     }
-    // The buttons come after the amount block in the header, never inside it.
-    expect(toggleButton(node).nextElementSibling).toBe(buttons[0]!.parentElement);
     expect(toggleButton(node).querySelector("button")).toBeNull();
     await act(async () => root.unmount());
   });

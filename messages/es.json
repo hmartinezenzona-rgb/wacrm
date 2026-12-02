@@ -672,7 +672,8 @@
         "incident": {
           "title": "Incidencia",
           "sentence": "Revisa el depósito antes de seguir."
-        }
+        },
+        "line": "Siguiente: {title}"
       },
       "cardMetaVerified": "TransID …{last4} · verificado",
       "rows": {

@@ -295,6 +295,24 @@ describe("OperationsPanelContainer", () => {
     await act(async () => root.unmount());
   });
 
+  it("separates the open cards by 12px", async () => {
+    const data: ConversationOperationsRead = {
+      resolverState: "ambigua",
+      resolverOperationId: null,
+      resolverCandidateCount: 2,
+      operations: [OP1, OP2],
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(data)));
+
+    const { node, root } = await renderContainer("conv-gap");
+    await flush();
+
+    const list = node.querySelector("article")!.parentElement!;
+    expect(list.className).toContain("space-y-3");
+    expect(list.querySelectorAll(":scope > article")).toHaveLength(2);
+    await act(async () => root.unmount());
+  });
+
   it("shows nothing and fabricates no operation when the resolver reports ninguna", async () => {
     const data: ConversationOperationsRead = {
       resolverState: "ninguna",

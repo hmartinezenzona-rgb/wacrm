@@ -1159,9 +1159,20 @@ export function RemittanceOperationCard({
     </p>
   );
 
+  // An expanded open card is lifted (card-2 ground, solid violet border, soft shadow); every other card is flat, border only.
+  const cardLook = isOpenCard
+    ? expanded
+      ? "bg-card-2 border-primary/40 shadow-lg shadow-black/10 dark:border-(--ops-active-border) dark:shadow-black/40"
+      : "bg-card border-border"
+    : expanded
+      ? `${operation.isHistory ? "" : "bg-card "}border-primary/40 shadow-[0_1px_3px_rgba(15,38,34,0.08)] dark:border-(--ops-active-border) dark:bg-card-2 dark:shadow-none`
+      : operation.isHistory
+        ? ""
+        : "bg-card border-border";
+
   return (
     <article
-      className={`rounded-xl border px-2 py-2.5 ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : "bg-card"} ${expanded ? "border-primary/40 shadow-[0_1px_3px_rgba(15,38,34,0.08)] dark:border-(--ops-active-border) dark:bg-card-2 dark:shadow-none" : operation.isHistory ? "" : "border-border"}`}
+      className={`rounded-xl border px-2 py-2.5 ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : ""} ${cardLook}`}
     >
       {isOpenCard ? (
         <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 px-2 py-1.5 dark:bg-transparent" : ""}`}>
@@ -1174,6 +1185,11 @@ export function RemittanceOperationCard({
           </div>
           {statusRow}
           {quoteLine}
+          {!expanded && nextStepKind && (
+            <p data-slot="next-step-line" className="mt-1 font-panel-mono text-xs text-muted-foreground">
+              {t("nextStep.line", { title: t(`nextStep.${nextStepKind}.title`).toLowerCase() })}
+            </p>
+          )}
         </div>
       ) : (
         <>

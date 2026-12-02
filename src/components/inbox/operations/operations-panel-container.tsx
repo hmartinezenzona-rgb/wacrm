@@ -334,7 +334,7 @@ export function OperationsPanelContainer({ conversationId }: OperationsPanelCont
             </h3>
             {newOperationControl}
           </div>
-          <div className="space-y-2">
+          <div className="space-y-3">
             {groupOperations(openOperations, allOperations).map((block) => {
               const groupId = block.grouped ? block.members[0]!.mixedGroupId : null;
               const action = groupAction && groupAction.conversationId === conversationId && groupAction.groupId === groupId ? groupAction : null;

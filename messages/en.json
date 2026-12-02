@@ -2268,6 +2268,10 @@
         "rose": {
           "name": "Rose",
           "tagline": "Bold and modern — D2C, creator-economy, lifestyle."
+        },
+        "neutral": {
+          "name": "Neutral",
+          "tagline": "Plain greys with a violet accent, in the shadcn style."
         }
       }
     },

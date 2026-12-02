@@ -2268,6 +2268,10 @@
         "rose": {
           "name": "Rosa",
           "tagline": "Atrevido y moderno: marcas directas al consumidor, creadores y estilo de vida."
+        },
+        "neutral": {
+          "name": "Neutro",
+          "tagline": "Grises puros con acento violeta, al estilo shadcn."
         }
       }
     },

@@ -12,6 +12,7 @@ const EXPECTED_HUE: Record<string, number> = {
   violet: 293,
   amber: 65,
   rose: 16,
+  neutral: 293,
 };
 
 describe("style A tint hue per accent", () => {

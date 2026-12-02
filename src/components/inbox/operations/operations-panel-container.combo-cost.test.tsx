@@ -82,9 +82,9 @@ async function renderWith(role: string | null) {
     await Promise.resolve();
   });
   const click = (el: Element) => act(async () => void el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
-  const toggle = Array.from(node.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")).find((b) => !b.closest("article"))!;
+  const toggle = Array.from(node.querySelectorAll<HTMLButtonElement>("button[aria-expanded]:not([aria-haspopup])")).find((b) => !b.closest("article"))!;
   await click(toggle);
-  await click(node.querySelector<HTMLButtonElement>("article button[aria-expanded]")!);
+  await click(node.querySelector<HTMLButtonElement>("article button[aria-expanded]:not([aria-haspopup])")!);
   return { node, root };
 }
 

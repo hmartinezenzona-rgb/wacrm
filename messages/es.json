@@ -458,6 +458,7 @@
       "confirmNewOperation": "Crear operación",
       "optionalAmount": "Opcional",
       "changeStatus": "Cambiar estado",
+      "moreActions": "Más acciones",
       "confirmChangeStatus": "Confirmar el cambio de estado",
       "attachReceipt": {
         "label": "Adjuntar comprobante del chat",
@@ -515,6 +516,8 @@
       "closing": {
         "deleteButton": "Eliminar remesa",
         "closeButton": "Cerrar manualmente",
+        "closeWithoutCompleting": "Cerrar sin completar",
+        "deleteOperation": "Eliminar operación",
         "closeConfirm": "Cerrar remesa",
         "deleteConfirm": "Eliminar remesa",
         "deleted": "Operación eliminada",

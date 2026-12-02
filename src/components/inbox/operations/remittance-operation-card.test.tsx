@@ -17,6 +17,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatNumber } from "@/lib/format-number";
 import en from "../../../../messages/en.json";
+import { chooseFromMenu, menuItem, menuItems, menuTrigger, openMenu } from "./menu-test-helpers";
 import type {
   ConversationQuoteRead,
   RemittanceBeneficiaryRead,
@@ -38,6 +39,9 @@ vi.mock("next-intl", () => ({
     };
   },
 }));
+
+// The base-ui popup does not open under jsdom; the double keeps "items exist only once the trigger is clicked".
+vi.mock("@/components/ui/dropdown-menu", () => import("./test-menu-double"));
 
 const corregirBeneficiario = vi.fn();
 const quitarBeneficiario = vi.fn();
@@ -314,7 +318,7 @@ describe("RemittanceOperationCard visa", () => {
   it("shows the extensions count in the header while the deposit is awaited", async () => {
     const { node, root } = await render(visaOp({ status: "collecting_information", quotedSourceAmount: 10000 }));
 
-    const header = node.querySelector("article button[aria-expanded]")!.textContent!;
+    const header = node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!.textContent!;
     expect(header).toContain("10\u202f000 GYD");
     expect(header).toContain("Visa · 2 extensions");
     await act(async () => root.unmount());
@@ -341,11 +345,11 @@ describe("RemittanceOperationCard visa", () => {
     await act(async () => root.unmount());
   });
 
-  it("still offers complete and manual close, without the service picker", async () => {
+  it("still offers complete and close without completing, without the service picker", async () => {
     const { node, root } = await render(visaOp(), { role: "owner" });
 
     expect(buttonByText(node, "Complete transfer")).toBeDefined();
-    await act(async () => buttonByText(node, en.Inbox.operationsPanel.closing.closeButton).click());
+    await chooseFromMenu(node, en.Inbox.operationsPanel.moreActions, en.Inbox.operationsPanel.closing.closeWithoutCompleting);
     expect(node.querySelector('[data-testid="closing-stub"]')).not.toBeNull();
     await act(async () => root.unmount());
   });
@@ -764,7 +768,7 @@ describe("RemittanceOperationCard mobile balance (saldo)", () => {
   it("shows the Mobile balance label, the package count and the saldo (packages x 360)", async () => {
     const { node, root } = await render(saldoOp(), { quote });
 
-    const header = node.querySelector("article button[aria-expanded]")!.textContent!;
+    const header = node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!.textContent!;
     expect(header).toContain("5\u202f000 GYD");
     expect(header).toContain("Mobile balance");
     expect(header).toContain("5 packages · 1\u202f800 SM");
@@ -784,7 +788,7 @@ describe("RemittanceOperationCard mobile balance (saldo)", () => {
   it("names no count when the deposit is not a whole number of packages (no rounding)", async () => {
     const { node, root } = await render(saldoOp({ quotedSourceAmount: 5500 }), { quote });
 
-    const header = node.querySelector("article button[aria-expanded]")!.textContent!;
+    const header = node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!.textContent!;
     expect(header).toContain("Mobile balance");
     expect(header).not.toContain("package");
     expect(node.querySelector('[data-testid="deposit-review-stub"]')!.getAttribute("data-summary-amount")).toBe("null");
@@ -937,7 +941,7 @@ describe("RemittanceOperationCard", () => {
         quotedDestinationAmount: 100,
       }),
     );
-    const toggleButton = node.querySelector("button[aria-expanded]")!;
+    const toggleButton = node.querySelector("button[aria-expanded]:not([aria-haspopup])")!;
     expect(toggleButton.textContent).toContain("26\u202f000 GYD");
     expect(toggleButton.textContent).toContain("Zelle");
     expect(toggleButton.textContent).not.toContain("USD");
@@ -982,7 +986,7 @@ describe("RemittanceOperationCard", () => {
     );
 
     expect(node.textContent).toContain("10\u202f000 GYD");
-    const toggleButton = node.querySelector("button[aria-expanded]")!;
+    const toggleButton = node.querySelector("button[aria-expanded]:not([aria-haspopup])")!;
     expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
     expect(node.querySelector("h4")).toBeNull();
     expect(node.textContent).not.toContain("9205 1234 1234 9412");
@@ -993,7 +997,7 @@ describe("RemittanceOperationCard", () => {
   it("calls onToggle once when the header button is clicked", async () => {
     const { node, onToggle } = await render(operation(), { expanded: false });
 
-    const toggleButton = node.querySelector("button[aria-expanded]")!;
+    const toggleButton = node.querySelector("button[aria-expanded]:not([aria-haspopup])")!;
     await act(async () => {
       toggleButton.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     });
@@ -2349,64 +2353,110 @@ describe("RemittanceOperationCard — the bot's quote", () => {
 
 describe("RemittanceOperationCard closing actions", () => {
   const copy = en.Inbox.operationsPanel.closing;
-  const deleteButton = (node: Element) => button(node, copy.deleteButton);
-  const closeButton = (node: Element) => button(node, copy.closeButton) ?? buttonByText(node, copy.closeButton);
+  const more = en.Inbox.operationsPanel.moreActions;
+  /** The menu item for an action, after opening the card's "More actions" menu (null when there is no menu). */
+  async function item(node: Element, label: string) {
+    if (!menuTrigger(node, more)) return undefined;
+    if (menuItems(node).length === 0) await openMenu(node, more);
+    return menuItem(node, label);
+  }
+  const deleteItem = (node: Element) => item(node, copy.deleteOperation);
+  const closeItem = (node: Element) => item(node, copy.closeWithoutCompleting);
 
-  it.each(["owner", "admin"] as const)("%s sees the trash button on an open operation", async (role) => {
+  it.each(["owner", "admin"] as const)("%s sees Delete operation in the menu on an open operation", async (role) => {
     const { node, root } = await render(operation({ status: "deposit_verification" }), { role });
 
-    expect(deleteButton(node)).not.toBeNull();
+    expect(await deleteItem(node)).toBeDefined();
     await act(async () => root.unmount());
   });
 
-  it.each(["agent", "viewer", null] as const)("%s never sees either closing button", async (role) => {
+  it("no longer shows a standalone trash button or a Close manually button on the card", async () => {
+    const { node, root } = await render(operation({ status: "ready_to_transfer" }), { role: "owner" });
+    const second = await render(operation({ status: "deposit_verification" }), { role: "owner" });
+
+    for (const target of [node, second.node]) {
+      expect(button(target, copy.deleteButton)).toBeNull();
+      expect(button(target, copy.deleteOperation)).toBeNull();
+      expect(buttonByText(target, copy.closeButton)).toBeUndefined();
+      expect(buttonByText(target, copy.closeWithoutCompleting)).toBeUndefined();
+    }
+    await act(async () => root.unmount());
+    await act(async () => second.root.unmount());
+  });
+
+  it.each(["agent", "viewer", null] as const)("%s never gets either closing item", async (role) => {
     const { node, root } = await render(operation({ status: "deposit_verification" }), { role });
     const second = await render(operation({ status: "ready_to_transfer" }), { role });
 
-    expect(deleteButton(node)).toBeNull();
-    expect(closeButton(second.node)).toBeFalsy();
-    expect(deleteButton(second.node)).toBeNull();
+    expect(await deleteItem(node)).toBeUndefined();
+    expect(await closeItem(second.node)).toBeUndefined();
+    expect(await deleteItem(second.node)).toBeUndefined();
     await act(async () => root.unmount());
     await act(async () => second.root.unmount());
   });
 
   it.each(["ready_to_transfer", "transferring", "completed", "cancelled"] as const)(
-    "hides the trash button when the status is %s",
+    "hides Delete operation when the status is %s",
     async (status) => {
       const { node, root } = await render(operation({ status: status as RemittanceOperationStatus }), { role: "owner" });
 
-      expect(deleteButton(node)).toBeNull();
+      expect(await deleteItem(node)).toBeUndefined();
       await act(async () => root.unmount());
     },
   );
 
-  it("hides the trash button on a history operation", async () => {
+  it("hides Delete operation on a history operation", async () => {
     const { node, root } = await render(operation({ status: "incident", isHistory: true }), { role: "owner" });
 
-    expect(deleteButton(node)).toBeNull();
+    expect(await deleteItem(node)).toBeUndefined();
     await act(async () => root.unmount());
   });
 
-  it.each(["ready_to_transfer", "transferring"] as const)("owner sees Close manually when the status is %s", async (status) => {
+  it.each(["ready_to_transfer", "transferring"] as const)("owner sees Close without completing when the status is %s", async (status) => {
     const { node, root } = await render(operation({ status }), { role: "owner" });
 
-    expect(closeButton(node)).toBeTruthy();
+    expect(await closeItem(node)).toBeDefined();
     await act(async () => root.unmount());
   });
 
-  it("hides Close manually for other statuses", async () => {
+  it("hides Close without completing for other statuses", async () => {
     const { node, root } = await render(operation({ status: "deposit_verification" }), { role: "owner" });
 
-    expect(closeButton(node)).toBeFalsy();
+    expect(await closeItem(node)).toBeUndefined();
     await act(async () => root.unmount());
   });
 
-  it("clicking the trash opens the delete form; done refreshes the panel and closes it", async () => {
+  it("hides Close without completing when the group closes the operation", async () => {
+    const { RemittanceOperationCard } = await import("./remittance-operation-card");
+    const holder = document.createElement("div");
+    document.body.appendChild(holder);
+    const root = createRoot(holder);
+    await act(async () =>
+      root.render(
+        <RemittanceOperationCard
+          operation={operation({ status: "ready_to_transfer" })}
+          canEdit
+          role="owner"
+          otherOpenOperations={[]}
+          onChanged={vi.fn()}
+          expanded
+          onToggle={vi.fn()}
+          conversationId="conv-1"
+          closedByGroup
+        />,
+      ),
+    );
+
+    expect(await closeItem(holder)).toBeUndefined();
+    await act(async () => root.unmount());
+  });
+
+  it("choosing Delete operation opens the delete form; done refreshes the panel and closes it", async () => {
     const onChanged = vi.fn();
     const onDeleted = vi.fn();
     const { node, root } = await render(operation({ status: "deposit_verification" }), { role: "admin", onChanged, onDeleted });
 
-    await act(async () => (deleteButton(node) as HTMLButtonElement).click());
+    await chooseFromMenu(node, more, copy.deleteOperation);
     expect(node.querySelector('[data-testid="closing-stub"]')?.getAttribute("data-kind")).toBe("delete");
 
     await act(async () => (node.querySelector('[data-testid="closing-done"]') as HTMLButtonElement).click());
@@ -2416,10 +2466,10 @@ describe("RemittanceOperationCard closing actions", () => {
     await act(async () => root.unmount());
   });
 
-  it("clicking Close manually opens the close form", async () => {
+  it("choosing Close without completing opens the close form", async () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer" }), { role: "owner" });
 
-    await act(async () => (closeButton(node) as HTMLButtonElement).click());
+    await chooseFromMenu(node, more, copy.closeWithoutCompleting);
 
     expect(node.querySelector('[data-testid="closing-stub"]')?.getAttribute("data-kind")).toBe("close");
     await act(async () => root.unmount());
@@ -2495,26 +2545,22 @@ describe("RemittanceOperationCard header layout", () => {
   const ICONS = ["smartphone", "shopping-basket", "stamp", "coins"];
   const actionsRow = (node: Element) => {
     const first = node.querySelector("article")!.firstElementChild!;
-    return first.querySelector("button[aria-expanded]") ? null : first;
+    return first.querySelector("button[aria-expanded]:not([aria-haspopup])") ? null : first;
   };
-  const amountRow = (node: Element) => node.querySelector("article button[aria-expanded]")!.parentElement!;
+  const amountRow = (node: Element) => node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!.parentElement!;
 
-  it("puts delete, split, change state and edit in their own row above the amount row when expanded", async () => {
+  it("puts one More actions menu and the edit pencil in their own row above the amount row when expanded", async () => {
     const { node, root } = await render(operation(), { role: "owner" });
 
     const row = actionsRow(node)!;
     expect(row).not.toBeNull();
     expect(Array.from(row.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"))).toEqual([
-      en.Inbox.operationsPanel.closing.deleteButton,
-      // A remesa with no recipients yet can build a split from scratch.
-      en.Inbox.operationsPanel.editSplit.button,
-      en.Inbox.operationsPanel.splitDeposit.button,
-      en.Inbox.operationsPanel.changeStatus,
+      en.Inbox.operationsPanel.moreActions,
       en.Inbox.operationsPanel.editOperation,
     ]);
     expect(row.className).toContain("justify-end");
     expect(amountRow(node).querySelector('button[aria-label="' + en.Inbox.operationsPanel.editOperation + '"]')).toBeNull();
-    expect(amountRow(node).querySelector('button[aria-label="' + en.Inbox.operationsPanel.closing.deleteButton + '"]')).toBeNull();
+    expect(amountRow(node).querySelector('button[aria-label="' + en.Inbox.operationsPanel.moreActions + '"]')).toBeNull();
     await act(async () => root.unmount());
   });
 
@@ -2532,15 +2578,18 @@ describe("RemittanceOperationCard header layout", () => {
     await act(async () => root.unmount());
   });
 
-  it("keeps only edit split, split, change state and the pencil in the row for a non-manager", async () => {
+  it("keeps the menu with edit split, split deposit and change state, and the pencil, for a non-manager", async () => {
     const { node, root } = await render(operation(), { role: "agent" });
 
-    const labels = Array.from(actionsRow(node)!.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
-    expect(labels).toEqual([
-      en.Inbox.operationsPanel.editSplit.button,
-      en.Inbox.operationsPanel.splitDeposit.button,
-      en.Inbox.operationsPanel.changeStatus,
+    expect(Array.from(actionsRow(node)!.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"))).toEqual([
+      en.Inbox.operationsPanel.moreActions,
       en.Inbox.operationsPanel.editOperation,
+    ]);
+    await openMenu(node, en.Inbox.operationsPanel.moreActions);
+    expect(menuItems(node).map((i) => i.textContent)).toEqual([
+      en.Inbox.operationsPanel.splitDeposit.button,
+      en.Inbox.operationsPanel.editSplit.button,
+      en.Inbox.operationsPanel.changeStatus,
     ]);
     await act(async () => root.unmount());
   });
@@ -2556,7 +2605,7 @@ describe("RemittanceOperationCard header layout", () => {
       operation({ quotedSourceAmount: 26000, sourceCurrency: "GYD", ...(overrides as Partial<RemittanceOperationRead>) }),
     );
 
-    const row = node.querySelector("article button[aria-expanded]")!;
+    const row = node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!;
     for (const icon of ICONS) expect(row.querySelector(`svg.lucide-${icon}`)).toBeNull();
     expect(row.querySelector("[data-service]")).toBeNull();
     expect(row.textContent).toContain("26\u202f000 GYD");
@@ -2625,25 +2674,84 @@ describe("RemittanceOperationCard: remove a recipient", () => {
 // panel-fully-editable T4: move the operation between open states from the card.
 describe("RemittanceOperationCard: change the state", () => {
   const P = en.Inbox.operationsPanel;
-  const click = (el: Element) => act(async () => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  const changeState = async (node: Element) => {
+    if (!menuTrigger(node, P.moreActions)) return undefined;
+    await openMenu(node, P.moreActions);
+    return menuItem(node, P.changeStatus);
+  };
 
   it("an editable open card offers Change state, and it opens the state control", async () => {
     const { node, root } = await render(operation({ status: "collecting_information" }));
 
-    expect(button(node, P.changeStatus)).not.toBeNull();
+    expect(await changeState(node)).toBeDefined();
     expect(node.querySelector("#operation-new-status")).toBeNull();
-    await click(button(node, P.changeStatus)!);
+    await act(async () => menuItem(node, P.changeStatus)!.click());
     expect(node.querySelector("#operation-new-status")).not.toBeNull();
+    // Choosing an item closes the menu.
+    expect(menuItems(node)).toHaveLength(0);
     await act(async () => root.unmount());
   });
 
   it("a card that cannot be edited, and a completed one, offer no Change state", async () => {
     const a = await render(operation({ status: "collecting_information" }), { canEdit: false });
-    expect(button(a.node, P.changeStatus)).toBeNull();
+    expect(await changeState(a.node)).toBeUndefined();
     await act(async () => a.root.unmount());
 
     const b = await render(operation({ status: "completed", isHistory: true }));
-    expect(button(b.node, P.changeStatus)).toBeNull();
+    expect(await changeState(b.node)).toBeUndefined();
     await act(async () => b.root.unmount());
+  });
+});
+
+describe("RemittanceOperationCard: the actions menu", () => {
+  const P = en.Inbox.operationsPanel;
+  const labelsOf = async (node: Element) => {
+    if (!menuTrigger(node, P.moreActions)) return null;
+    await openMenu(node, P.moreActions);
+    return menuItems(node).map((i) => i.textContent);
+  };
+
+  it("lists split, edit split and change state, then a separator and Delete operation (destructive) for an admin", async () => {
+    const { node, root } = await render(operation({ status: "deposit_verification" }), { role: "admin" });
+
+    expect(await labelsOf(node)).toEqual([P.splitDeposit.button, P.editSplit.button, P.changeStatus, P.closing.deleteOperation]);
+    expect(node.querySelectorAll('[role="separator"]')).toHaveLength(1);
+    expect(menuItem(node, P.closing.deleteOperation)!.getAttribute("data-variant")).toBe("destructive");
+    expect(menuItem(node, P.changeStatus)!.getAttribute("data-variant")).toBe("default");
+    await act(async () => root.unmount());
+  });
+
+  it("puts Close without completing after the separator for an admin on a verified operation", async () => {
+    const { node, root } = await render(operation({ status: "ready_to_transfer" }), { role: "admin" });
+
+    expect(await labelsOf(node)).toEqual([P.splitDeposit.button, P.editSplit.button, P.changeStatus, P.closing.closeWithoutCompleting]);
+    expect(node.querySelectorAll('[role="separator"]')).toHaveLength(1);
+    await act(async () => root.unmount());
+  });
+
+  it("shows no separator when there is nothing to separate", async () => {
+    const { node, root } = await render(operation({ status: "deposit_verification" }), { role: "agent" });
+
+    expect(await labelsOf(node)).toEqual([P.splitDeposit.button, P.editSplit.button, P.changeStatus]);
+    expect(node.querySelectorAll('[role="separator"]')).toHaveLength(0);
+    await act(async () => root.unmount());
+  });
+
+  it("renders no menu button when no item applies, but keeps the pencil", async () => {
+    // A closed operation an owner can correct: only the shared edits, and a recharge has no split to edit.
+    const { node, root } = await render(operation({ status: "completed", serviceType: "recarga" }), { role: "owner" });
+
+    expect(menuTrigger(node, P.moreActions)).toBeNull();
+    expect(button(node, P.editOperation)).not.toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("labels the trigger and announces it as a menu for assistive tech", async () => {
+    const { node, root } = await render(operation({ status: "deposit_verification" }), { role: "owner" });
+
+    const trigger = menuTrigger(node, P.moreActions)!;
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => root.unmount());
   });
 });

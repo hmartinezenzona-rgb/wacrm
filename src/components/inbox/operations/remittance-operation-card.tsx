@@ -3,8 +3,10 @@
 import { useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { useServiceName } from "@/hooks/use-service-name";
-import { ArrowRightLeft, AtSign, Banknote, Building2, ChevronDown, CreditCard, Flag, Landmark, ListChecks, Lock, MapPin, Pencil, Phone, Split, Trash2, UserPlus, UserRound, Users } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ArrowRightLeft, AtSign, Banknote, Building2, ChevronDown, CreditCard, Flag, Landmark, ListChecks, Lock, MapPin, MoreHorizontal, Pencil, Phone, Split, Trash2, UserPlus, UserRound, Users, XCircle } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 import { canForceVerify, type AccountRole } from "@/lib/auth/roles";
 import { corregirBeneficiario } from "@/lib/remittance-operations/commands";
 import { effectiveStatus } from "@/lib/remittance-operations/effective-status";
@@ -487,6 +489,14 @@ export function RemittanceOperationCard({
   const canCloseManually =
     isManager && !operation.isHistory && MANUALLY_CLOSABLE_STATUSES.includes(operation.status) && !closedByGroup;
 
+  // The "More actions" menu keeps exactly the visibility rule of the icon each item replaced.
+  const canSplitDeposit = editable;
+  const canEditSplitShares = sharedEditable && canEditSplit(operation);
+  const canChangeStatus = editable;
+  const hasMenuItems = canSplitDeposit || canEditSplitShares || canChangeStatus;
+  const hasDestructiveItems = canCloseManually || canDelete;
+  const showMoreActions = hasMenuItems || hasDestructiveItems;
+
   const showCompleteTransfer = status === "ready_to_transfer" && editable && !completedByGroup;
   const summaryAmount = computeSummaryAmount(operation, t as (key: string, params?: Record<string, unknown>) => string, serviceName);
   const shortfalls = shortfallByBeneficiary(operation, initialReceipts);
@@ -539,55 +549,51 @@ export function RemittanceOperationCard({
     <article
       className={`rounded-xl border px-2 py-2.5 ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : "bg-card"} ${expanded ? "border-primary/40 shadow-[0_1px_3px_rgba(15,38,34,0.08)] dark:border-(--ops-active-border) dark:bg-card-2 dark:shadow-none" : operation.isHistory ? "" : "border-border"}`}
     >
-      {expanded && (canDelete || editable || closedEditable) && (
+      {expanded && (canDelete || canCloseManually || editable || closedEditable) && (
         <div className="mb-1 flex items-center justify-end gap-1">
-          {canDelete && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("closing.deleteButton")}
-              title={t("closing.deleteButton")}
-              onClick={() => toggleForm({ kind: "delete" })}
-            >
-              <Trash2 aria-hidden="true" />
-            </Button>
-          )}
-          {sharedEditable && canEditSplit(operation) && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("editSplit.button")}
-              title={t("editSplit.button")}
-              onClick={() => toggleForm({ kind: "editSplit" })}
-            >
-              <ListChecks aria-hidden="true" />
-            </Button>
-          )}
-          {editable && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("splitDeposit.button")}
-              title={t("splitDeposit.button")}
-              onClick={() => toggleForm({ kind: "split" })}
-            >
-              <Split aria-hidden="true" />
-            </Button>
-          )}
-          {editable && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("changeStatus")}
-              title={t("changeStatus")}
-              onClick={() => toggleForm({ kind: "status" })}
-            >
-              <Flag aria-hidden="true" />
-            </Button>
+          {showMoreActions && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label={t("moreActions")}
+                title={t("moreActions")}
+                className={cn(buttonVariants({ variant: "ghost", size: "icon-xs" }))}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-auto min-w-48">
+                {canSplitDeposit && (
+                  <DropdownMenuItem onClick={() => toggleForm({ kind: "split" })}>
+                    <Split aria-hidden="true" />
+                    {t("splitDeposit.button")}
+                  </DropdownMenuItem>
+                )}
+                {canEditSplitShares && (
+                  <DropdownMenuItem onClick={() => toggleForm({ kind: "editSplit" })}>
+                    <ListChecks aria-hidden="true" />
+                    {t("editSplit.button")}
+                  </DropdownMenuItem>
+                )}
+                {canChangeStatus && (
+                  <DropdownMenuItem onClick={() => toggleForm({ kind: "status" })}>
+                    <Flag aria-hidden="true" />
+                    {t("changeStatus")}
+                  </DropdownMenuItem>
+                )}
+                {hasMenuItems && hasDestructiveItems && <DropdownMenuSeparator />}
+                {canCloseManually && (
+                  <DropdownMenuItem onClick={() => toggleForm({ kind: "close" })}>
+                    <XCircle aria-hidden="true" />
+                    {t("closing.closeWithoutCompleting")}
+                  </DropdownMenuItem>
+                )}
+                {canDelete && (
+                  <DropdownMenuItem variant="destructive" onClick={() => toggleForm({ kind: "delete" })}>
+                    <Trash2 aria-hidden="true" />
+                    {t("closing.deleteOperation")}
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           {sharedEditable && (
             <Button
@@ -611,8 +617,8 @@ export function RemittanceOperationCard({
           onClick={onToggle}
           className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 font-heading text-[15px] font-bold tabular-nums text-foreground">
-            <span className="inline-flex items-center gap-1">
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 text-[15px] font-semibold tabular-nums text-foreground">
+            <span className="inline-flex items-center gap-1 font-panel-mono">
               {source ?? t("amountUnavailable")}
               {isLocked("quoted_source_amount") && lock}
             </span>
@@ -711,6 +717,17 @@ export function RemittanceOperationCard({
             <OperationStatusControl
               operationId={operation.id}
               currentStatus={operation.status}
+              onDone={handleChanged}
+              onCancel={() => setOpenForm(null)}
+            />
+          )}
+
+          {openForm?.kind === "close" && canCloseManually && (
+            <OperationClosingControl
+              operationId={operation.id}
+              kind="close"
+              needsService={needsServiceToClose(operation)}
+              thirdParty={canBePaidByThirdParty(operation) ? thirdPartyInitialOf(operation) : undefined}
               onDone={handleChanged}
               onCancel={() => setOpenForm(null)}
             />
@@ -1017,28 +1034,6 @@ export function RemittanceOperationCard({
                 onClick={() => toggleForm({ kind: "complete" })}
               >
                 {t("completeTransfer.button")}
-              </Button>
-            ))}
-
-          {canCloseManually &&
-            (openForm?.kind === "close" ? (
-              <OperationClosingControl
-                operationId={operation.id}
-                kind="close"
-                needsService={needsServiceToClose(operation)}
-                thirdParty={canBePaidByThirdParty(operation) ? thirdPartyInitialOf(operation) : undefined}
-                onDone={handleChanged}
-                onCancel={() => setOpenForm(null)}
-              />
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                className="w-full"
-                onClick={() => toggleForm({ kind: "close" })}
-              >
-                {t("closing.closeButton")}
               </Button>
             ))}
         </div>

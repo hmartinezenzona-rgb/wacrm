@@ -6,6 +6,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
+import { menuTrigger, openMenu } from "./menu-test-helpers";
 import { formatNumber } from "@/lib/format-number";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,6 +23,7 @@ vi.mock("next-intl", () => ({
 }));
 
 const auth = vi.hoisted(() => ({ role: "agent" as string }));
+vi.mock("@/components/ui/dropdown-menu", () => import("./test-menu-double"));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ accountRole: auth.role }) }));
 vi.mock("@/hooks/use-can", () => ({ useCan: () => true }));
 vi.mock("@/lib/remittance-operations/commands", () => ({}));
@@ -104,14 +106,15 @@ const groupParts = () => [
   op("b", 6200, { mixedGroupId: "a", serviceType: "recarga", deliveryMethod: null }),
 ];
 
-/** The panel is an accordion (one card open at a time): open each card in turn and tally the buttons by label. */
+/** The panel is an accordion (one card open at a time): open each card in turn (and its "More actions" menu) and tally the buttons by label. */
 async function tallyButtons(node: HTMLElement) {
   const tally = new Map<string, number>();
   const count = (label: string | null) => tally.set(label ?? "", (tally.get(label ?? "") ?? 0) + 1);
-  const headers = Array.from(node.querySelectorAll("article button[aria-expanded]")) as HTMLButtonElement[];
+  const headers = Array.from(node.querySelectorAll("article button[aria-expanded]:not([aria-haspopup])")) as HTMLButtonElement[];
   for (const header of headers) {
     await act(async () => header.click());
     const article = header.closest("article")!;
+    if (menuTrigger(article, en.Inbox.operationsPanel.moreActions)) await openMenu(article, en.Inbox.operationsPanel.moreActions);
     Array.from(article.querySelectorAll("button")).forEach((button) => count(button.textContent));
   }
   // The group's own buttons sit at the end of the block, outside the cards.
@@ -175,15 +178,17 @@ describe("OperationsPanelContainer mixed send completion", () => {
     const tally = await tallyButtons(node);
 
     expect(tally.get(en.Inbox.operationsPanel.closing.closeButton)).toBe(1);
+    expect(tally.get(en.Inbox.operationsPanel.closing.closeWithoutCompleting) ?? 0).toBe(0);
     await act(async () => root.unmount());
   });
 
-  it("keeps each card's own Cerrar manualmente when a member needs its service picked first", async () => {
+  it("keeps each card's own Cerrar sin completar when a member needs its service picked first", async () => {
     auth.role = "owner";
     const { node, root } = await renderWith(groupParts(), { a: receiptsOf("a", deposit("T-0001")), b: receiptsOf("b") });
     const tally = await tallyButtons(node);
 
-    expect(tally.get(en.Inbox.operationsPanel.closing.closeButton)).toBe(2);
+    expect(tally.get(en.Inbox.operationsPanel.closing.closeWithoutCompleting)).toBe(2);
+    expect(tally.get(en.Inbox.operationsPanel.closing.closeButton) ?? 0).toBe(0);
     await act(async () => root.unmount());
   });
 
@@ -192,6 +197,7 @@ describe("OperationsPanelContainer mixed send completion", () => {
     const tally = await tallyButtons(node);
 
     expect(tally.get(en.Inbox.operationsPanel.closing.closeButton) ?? 0).toBe(0);
+    expect(tally.get(en.Inbox.operationsPanel.closing.closeWithoutCompleting) ?? 0).toBe(0);
     await act(async () => root.unmount());
   });
 

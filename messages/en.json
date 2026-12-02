@@ -458,6 +458,7 @@
       "confirmNewOperation": "Create operation",
       "optionalAmount": "Optional",
       "changeStatus": "Change state",
+      "moreActions": "More actions",
       "confirmChangeStatus": "Confirm the state change",
       "attachReceipt": {
         "label": "Attach a receipt from the chat",
@@ -515,6 +516,8 @@
       "closing": {
         "deleteButton": "Delete remesa",
         "closeButton": "Close manually",
+        "closeWithoutCompleting": "Close without completing",
+        "deleteOperation": "Delete operation",
         "closeConfirm": "Close remesa",
         "deleteConfirm": "Delete remesa",
         "deleted": "Operation deleted",

@@ -7,6 +7,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
+import { menuItem, menuTrigger, openMenu } from "./menu-test-helpers";
 import type { RemittanceOperationRead } from "@/lib/remittance-operations/types";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -38,6 +39,8 @@ vi.mock("./split-edit-form", async (importOriginal) => {
     ),
   };
 });
+
+vi.mock("@/components/ui/dropdown-menu", () => import("./test-menu-double"));
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -99,13 +102,19 @@ async function render(op: RemittanceOperationRead, options: { canEdit?: boolean;
   return { node, root, onChanged };
 }
 
-const editButton = (node: Element) => node.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const more = en.Inbox.operationsPanel.moreActions;
+/** The "Edit split" menu item, after opening the card's menu; null when the card has no menu or no such item. */
+const editButton = async (node: Element) => {
+  if (!menuTrigger(node, more)) return null;
+  if (!menuItem(node, label)) await openMenu(node, more);
+  return (menuItem(node, label) as HTMLButtonElement | undefined) ?? null;
+};
 
 describe("RemittanceOperationCard edit split", () => {
   it("is offered on an open remesa with two card shares and opens the form with the total", async () => {
     const { node, root } = await render(operation());
 
-    await act(async () => editButton(node)!.click());
+    await act(async () => (await editButton(node))!.click());
 
     const stub = node.querySelector('[data-testid="edit-split-stub"]')!;
     expect(stub.getAttribute("data-operation")).toBe("op-1");
@@ -118,7 +127,7 @@ describe("RemittanceOperationCard edit split", () => {
   it("closes the form and refetches when the edit is done", async () => {
     const { node, root, onChanged } = await render(operation());
 
-    await act(async () => editButton(node)!.click());
+    await act(async () => (await editButton(node))!.click());
     await act(async () => node.querySelector<HTMLButtonElement>('[data-testid="edit-split-done"]')!.click());
 
     expect(node.querySelector('[data-testid="edit-split-stub"]')).toBeNull();
@@ -129,7 +138,7 @@ describe("RemittanceOperationCard edit split", () => {
   it("is offered on a closed operation to an owner/admin", async () => {
     const { node, root } = await render(operation({ status: "completed" }), { role: "admin" });
 
-    expect(editButton(node)).not.toBeNull();
+    expect(await editButton(node)).not.toBeNull();
     await act(async () => root.unmount());
   });
 
@@ -139,14 +148,14 @@ describe("RemittanceOperationCard edit split", () => {
   ])("is offered with %s so a split can be built", async (_label, beneficiaries) => {
     const { node, root } = await render(operation({ beneficiaries: beneficiaries as never }));
 
-    expect(editButton(node)).not.toBeNull();
+    expect(await editButton(node)).not.toBeNull();
     await act(async () => root.unmount());
   });
 
   it("is hidden on a closed operation for an agent", async () => {
     const { node, root } = await render(operation({ status: "completed" }), { role: "agent" });
 
-    expect(editButton(node)).toBeNull();
+    expect(await editButton(node)).toBeNull();
     await act(async () => root.unmount());
   });
 
@@ -159,7 +168,7 @@ describe("RemittanceOperationCard edit split", () => {
   ])("is hidden for %s", async (_label, op, options) => {
     const { node, root } = await render(op, options);
 
-    expect(editButton(node)).toBeNull();
+    expect(await editButton(node)).toBeNull();
     await act(async () => root.unmount());
   });
 });

@@ -7,6 +7,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
+import { menuItem, menuTrigger, openMenu } from "./menu-test-helpers";
 import type { RemittanceOperationRead } from "@/lib/remittance-operations/types";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -34,6 +35,8 @@ vi.mock("./split-deposit-form", () => ({
     </div>
   ),
 }));
+
+vi.mock("@/components/ui/dropdown-menu", () => import("./test-menu-double"));
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -91,13 +94,19 @@ async function render(op: RemittanceOperationRead, options: { canEdit?: boolean;
   return { node, root, onChanged };
 }
 
-const splitButton = (node: Element) => node.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const more = en.Inbox.operationsPanel.moreActions;
+/** The "Split deposit" menu item, after opening the card's menu; null when the card has no menu or no such item. */
+const splitButton = async (node: Element) => {
+  if (!menuTrigger(node, more)) return null;
+  if (!menuItem(node, label)) await openMenu(node, more);
+  return (menuItem(node, label) as HTMLButtonElement | undefined) ?? null;
+};
 
 describe("RemittanceOperationCard split deposit", () => {
   it("opens the editor with the operation alone when it is not grouped", async () => {
     const { node, root } = await render(operation());
 
-    await act(async () => splitButton(node)!.click());
+    await act(async () => (await splitButton(node))!.click());
 
     const stub = node.querySelector('[data-testid="split-stub"]')!;
     expect(stub.getAttribute("data-operation")).toBe("op-1");
@@ -109,7 +118,7 @@ describe("RemittanceOperationCard split deposit", () => {
     const members = [operation({ id: "op-1", mixedGroupId: "op-1" }), operation({ id: "op-2", mixedGroupId: "op-1" })];
     const { node, root, onChanged } = await render(members[1]!, { mixedMembers: members });
 
-    await act(async () => splitButton(node)!.click());
+    await act(async () => (await splitButton(node))!.click());
     expect(node.querySelector('[data-testid="split-stub"]')!.getAttribute("data-members")).toBe("op-1,op-2");
 
     await act(async () => node.querySelector<HTMLButtonElement>('[data-testid="split-done"]')!.click());
@@ -122,8 +131,8 @@ describe("RemittanceOperationCard split deposit", () => {
   it("toggles the editor closed on a second click", async () => {
     const { node, root } = await render(operation());
 
-    await act(async () => splitButton(node)!.click());
-    await act(async () => splitButton(node)!.click());
+    await act(async () => (await splitButton(node))!.click());
+    await act(async () => (await splitButton(node))!.click());
 
     expect(node.querySelector('[data-testid="split-stub"]')).toBeNull();
     await act(async () => root.unmount());
@@ -137,7 +146,7 @@ describe("RemittanceOperationCard split deposit", () => {
       [operation(), { expanded: false }],
     ] as const) {
       const { node, root } = await render(op, options);
-      expect(splitButton(node)).toBeNull();
+      expect(await splitButton(node)).toBeNull();
       await act(async () => root.unmount());
       document.body.replaceChildren();
     }

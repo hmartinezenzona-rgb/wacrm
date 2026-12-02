@@ -230,11 +230,11 @@ function setValue(input: HTMLInputElement, value: string) {
 /** Each operation card's own expand/collapse button (inside its `<article>`) —
  *  scoped so the History section's toggle is never counted as a card. */
 function toggleButtons(node: Element) {
-  return Array.from(node.querySelectorAll<HTMLButtonElement>("article button[aria-expanded]"));
+  return Array.from(node.querySelectorAll<HTMLButtonElement>("article button[aria-expanded]:not([aria-haspopup])"));
 }
 
 function historyToggle(node: Element) {
-  return Array.from(node.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")).find(
+  return Array.from(node.querySelectorAll<HTMLButtonElement>("button[aria-expanded]:not([aria-haspopup])")).find(
     (button) => !button.closest("article") && button.textContent?.startsWith(en.Inbox.operationsPanel.historyTitle),
   );
 }

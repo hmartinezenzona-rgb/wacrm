@@ -11,6 +11,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
+import { menuItem, menuTrigger, openMenu } from "./menu-test-helpers";
 import type { RemittanceBeneficiaryRead, RemittanceOperationRead, RemittanceOperationStatus } from "@/lib/remittance-operations/types";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,6 +40,7 @@ vi.mock("@/lib/remittance-operations/commands", () => ({
   cambiarServicio: vi.fn(),
 }));
 
+vi.mock("@/components/ui/dropdown-menu", () => import("./test-menu-double"));
 vi.mock("./operation-correction-form", () => ({
   OperationCorrectionForm: ({ operation }: { operation: RemittanceOperationRead }) => (
     <div data-testid="correction-stub" data-operation={operation.id} />
@@ -207,10 +209,17 @@ const closedEditAffordances = (node: Element) => ({
   remove: node.querySelectorAll(`button[aria-label="${P.removeBeneficiary}"]`),
 });
 
-const openOnlyAffordances = (node: Element) => ({
-  status: button(node, P.changeStatus),
-  split: button(node, P.splitDeposit.button),
-  delete: button(node, P.closing.deleteButton),
+/** An item of the card's "More actions" menu (opened on demand); null when the card has no menu or no such item. */
+const actionItem = async (node: Element, label: string) => {
+  if (!menuTrigger(node, P.moreActions)) return null;
+  if (!menuItem(node, label)) await openMenu(node, P.moreActions);
+  return menuItem(node, label) ?? null;
+};
+
+const openOnlyAffordances = async (node: Element) => ({
+  status: await actionItem(node, P.changeStatus),
+  split: await actionItem(node, P.splitDeposit.button),
+  delete: await actionItem(node, P.closing.deleteOperation),
   complete: node.textContent?.includes(P.completeTransfer.button) ?? false,
 });
 
@@ -229,10 +238,11 @@ describe.each(["completed", "cancelled"] as const)("a %s operation, owner", (sta
 
   it("hides every open-only control", async () => {
     const { node, root } = await render(closed(status), { role: "owner" });
-    const open = openOnlyAffordances(node);
+    const open = await openOnlyAffordances(node);
 
     expect(open.status).toBeNull();
     expect(open.split).toBeNull();
+    expect(open.delete).toBeNull();
     expect(open.delete).toBeNull();
     expect(open.complete).toBe(false);
     expect(node.querySelector('[data-testid="complete-transfer-stub"]')).toBeNull();
@@ -311,7 +321,7 @@ describe.each(["agent", "viewer", null] as const)("a closed operation, role %s",
 
   it("still refuses the open-only controls", async () => {
     const { node, root } = await render(closed("completed"), { role });
-    const open = openOnlyAffordances(node);
+    const open = await openOnlyAffordances(node);
 
     expect(open.status).toBeNull();
     expect(open.split).toBeNull();
@@ -328,8 +338,8 @@ describe("an open operation keeps its current behavior", () => {
       { role: "owner", otherOpenOperations: [{ id: "op-2", label: "x" }] },
     );
 
-    expect(button(node, P.changeStatus)).not.toBeNull();
-    expect(button(node, P.splitDeposit.button)).not.toBeNull();
+    expect(await actionItem(node, P.changeStatus)).not.toBeNull();
+    expect(await actionItem(node, P.splitDeposit.button)).not.toBeNull();
     expect(button(node, P.editOperation)).not.toBeNull();
     expect(button(node, P.editBeneficiary)).not.toBeNull();
     expect(button(node, P.moveBeneficiary)).not.toBeNull();

@@ -1,0 +1,74 @@
+# Operations panel redesign: warm dark, labelled actions
+
+## Objective
+
+Make the chat operations panel easier to understand and use: one clear next action, ambiguous and destructive actions behind a labelled menu, worded confirmations, readable sizes, and a warm dark ground scoped to the panel.
+
+## Problem
+
+Today the expanded card shows five icon-only toolbar buttons (Trash, ListChecks, Split, Flag, Pencil) plus three icons per beneficiary; confirmations are icon-only check/X pairs, even for delete, close and force; inputs are underline fields in about 230 px; text goes down to 10-11 px.
+
+## Why
+
+The owner (2026-12-01) chose this direction on the mockup canvas https://claude.ai/artifact/NW8dATjY1teZjiwAno5HqU (artboards Recorrido-calido and Estados). Decisions: Option C structure, warm dark ground for the panel only, no progress/step bar, card beneficiaries carry no name.
+
+## Scope (authorized)
+
+- Panel files under `src/components/inbox/operations/` and the panel column width in `src/components/inbox/contact-sidebar.tsx`.
+- Warm tokens scoped to the panel, dark mode only; light mode keeps today's colours with the new structure.
+- Geist and Geist Mono loaded for the panel only (amounts, TransID, card numbers, counts in mono).
+
+## Out of scope (keep exactly as today)
+
+- History block: "Historial (n)" toggle, "Mostrar {count} más", history card lines. Owner said it already looks right.
+- Status labels and tones, the "Cotizado" line, empty/loading/error copy, all behaviour, roles, RPCs, bell defaults.
+- Any shared component outside the panel (for example `ConfirmCancelButtons` users elsewhere): add a panel variant instead of changing it.
+- No stepper, no "Reintentar" button (pending owner decision).
+
+## Constraints
+
+- Behaviour rules verified 2026-12-01 (Engram "Operations panel behaviour rules the redesign must keep"): effective vs raw status gates, role gates (admin-only close, delete, force verify, closed-op edit), service-specific add forms, bell defaults.
+- Accessibility: text ≥ 12 px, icon buttons ≥ 36 px, field borders ≥ 3:1 (#6b685f on #0b0b0a), placeholder #8a877d, visible focus ring, aria-label on every icon-only button.
+- Warm palette: ground #0b0b0a, card #121211, active card #171716, border #2a2926, text #faf9f5, muted #a3a197, badge #1f1f1d; violet only for the primary button and the active-card border.
+
+## TDD
+
+- Mode: strict, enabled. Source: owner's global configuration (`Strict TDD Mode: enabled`).
+- Runner: `npx vitest run <path>` (`npm test` = `vitest run`).
+- Behaviour changes (menu items per role and status, worded confirm labels) need RED then GREEN. Pure styling needs no new test but existing tests must stay green.
+
+## Tasks
+
+- [x] T1 Warm panel scope: panel-scoped tokens (dark only), Geist/Geist Mono for the panel, column 280 → 320 px on desktop. Commit 331adae5. Checks: vitest operations+contact-sidebar 47 files / 764 tests pass; typecheck clean; eslint 0 errors (2 pre-existing warnings in contact-sidebar.tsx).
+- [ ] T2 Card header: mono amounts; replace the Trash/ListChecks/Split/Flag icon toolbar with a labelled "Más acciones" menu (same visibility rules); keep the Pencil icon.
+- [ ] T3 Beneficiary rows: one labelled ⋯ menu per beneficiary (Editar, Mover, Quitar) with the same rules; copy buttons stay icon-only.
+- [ ] T4 Worded confirmations in the panel: delete, close manually, group close, force verify, remove beneficiary: a sentence saying what happens, "Volver" and a labelled action button.
+- [ ] T5 Forms and sizes: boxed inputs in panel forms, 36 px icon buttons, 12 px minimum text, deposit verification shown as a "next step" box.
+- [ ] T6 Local check on staging data (`infra/deployment/panel-local-staging.sh`, port 3100) with the owner.
+
+## Acceptance criteria
+
+- Every action reachable today is still reachable by the same roles in the same statuses; nothing new is reachable.
+- The history block renders exactly as before.
+- `npx vitest run src/components/inbox/operations` green; `npm run typecheck` green; lint clean on changed files.
+
+## Checks
+
+- `npx vitest run src/components/inbox/operations`
+- `npx vitest run src/components/inbox/contact-sidebar.test.tsx`
+- `npm run typecheck`
+- `npx eslint <changed files>`
+
+## Delivery
+
+- Branch `feat/panel-operaciones-calido` from `feat/pago-por-tercero` (ebe9266d). One work-unit commit per task.
+- Forecast above 400 authored lines: the PR strategy is asked before any PR; nothing is pushed until the owner decides after the local check.
+- RDD: off (default), so no native review runs.
+
+## Progress
+
+- 2026-12-01: document created; no code yet.
+
+## Next step
+
+T1.

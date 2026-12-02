@@ -632,7 +632,49 @@
           "no_aplica": "La operación no está esperando verificación",
           "other": "No se pudo verificar ({code})"
         }
-      }
+      },
+      "nextStep": {
+        "label": "Siguiente paso",
+        "completeDataAction": "Completar datos",
+        "addBeneficiaryAction": "Agregar beneficiario",
+        "verify": {
+          "title": "Verificar el depósito",
+          "sentence": "Revisa el comprobante y confirma el monto y el TransID."
+        },
+        "complete": {
+          "title": "Completar la transferencia",
+          "sentence": "El depósito está verificado. Sube la captura de cada entrega."
+        },
+        "completeData": {
+          "title": "Completar los datos de entrega",
+          "sentence": "El dinero ya está. Falta información del beneficiario para transferir."
+        },
+        "addBeneficiary": {
+          "title": "Agregar el beneficiario",
+          "sentence": "Agrega quién recibe el dinero para continuar."
+        },
+        "awaitingDeposit": {
+          "title": "Esperando el depósito",
+          "sentence": "Cuando el cliente envíe el comprobante, adjúntalo para verificarlo."
+        },
+        "collecting": {
+          "title": "Recopilando datos",
+          "sentence": "El bot o el agente aún está reuniendo la información del envío."
+        },
+        "transferring": {
+          "title": "Transfiriendo",
+          "sentence": "La transferencia está en curso."
+        },
+        "group": {
+          "title": "Se completa con el envío mixto",
+          "sentence": "El bloque del envío mixto completa esta parte junto con las demás."
+        },
+        "incident": {
+          "title": "Incidencia",
+          "sentence": "Revisa el depósito antes de seguir."
+        }
+      },
+      "cardMetaVerified": "TransID …{last4} · verificado"
     }
   },
   "Contacts": {

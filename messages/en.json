@@ -632,7 +632,49 @@
           "no_aplica": "The operation is not awaiting verification",
           "other": "Could not verify ({code})"
         }
-      }
+      },
+      "nextStep": {
+        "label": "Next step",
+        "completeDataAction": "Complete details",
+        "addBeneficiaryAction": "Add beneficiary",
+        "verify": {
+          "title": "Verify the deposit",
+          "sentence": "Check the receipt and confirm the amount and the TransID."
+        },
+        "complete": {
+          "title": "Complete the transfer",
+          "sentence": "The deposit is verified. Upload the screenshot of each delivery."
+        },
+        "completeData": {
+          "title": "Complete the delivery details",
+          "sentence": "The money is in. Recipient information is missing before transferring."
+        },
+        "addBeneficiary": {
+          "title": "Add the recipient",
+          "sentence": "Add who receives the money to keep going."
+        },
+        "awaitingDeposit": {
+          "title": "Waiting for the deposit",
+          "sentence": "When the customer sends the receipt, attach it to verify it."
+        },
+        "collecting": {
+          "title": "Collecting information",
+          "sentence": "The bot or the agent is still gathering the details of the send."
+        },
+        "transferring": {
+          "title": "Transferring",
+          "sentence": "The transfer is in progress."
+        },
+        "group": {
+          "title": "Completed with the mixed send",
+          "sentence": "The mixed send block completes this part together with the others."
+        },
+        "incident": {
+          "title": "Incident",
+          "sentence": "Review the deposit before going on."
+        }
+      },
+      "cardMetaVerified": "TransID …{last4} · verified"
     }
   },
   "Contacts": {

@@ -284,6 +284,11 @@ function buttonByText(node: Element, text: string): HTMLButtonElement {
   return Array.from(node.querySelectorAll("button")).find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
 }
 
+/** The "Deliver to" heading: the next-step box has its own h4, so the first h4 of the card is no longer this one. */
+function deliverHeading(node: Element): HTMLElement {
+  return Array.from(node.querySelectorAll<HTMLElement>("h4")).find((h) => h.textContent?.includes(en.Inbox.operationsPanel.deliverTo))!;
+}
+
 describe("RemittanceOperationCard visa", () => {
   const visaOp = (overrides: Partial<RemittanceOperationRead> = {}) =>
     operation({
@@ -975,7 +980,7 @@ describe("RemittanceOperationCard", () => {
       operation({ adminLockedFields: { beneficiaries: { by: "admin-1", at: "2026-09-10T00:00:00Z" } } }),
     );
 
-    const heading = node.querySelector("h4");
+    const heading = deliverHeading(node);
     expect(heading?.textContent).toContain(en.Inbox.operationsPanel.deliverTo);
     expect(heading?.querySelector(`[aria-label="${en.Inbox.operationsPanel.lockedByOperator}"]`)).not.toBeNull();
     await act(async () => root.unmount());
@@ -1013,7 +1018,7 @@ describe("RemittanceOperationCard", () => {
     );
 
     const stub = node.querySelector('[data-testid="deposit-review-stub"]');
-    const heading = node.querySelector("h4");
+    const heading = deliverHeading(node);
     expect(stub).not.toBeNull();
     expect(stub!.getAttribute("data-operation-id")).toBe("op-1");
     expect(heading).not.toBeNull();
@@ -1165,7 +1170,7 @@ describe("RemittanceOperationCard", () => {
       const [trigger] = beneficiaryTriggers(node);
       const edit = await beneficiaryItem(node, en.Inbox.operationsPanel.editBeneficiary);
       const move = await beneficiaryItem(node, en.Inbox.operationsPanel.moveBeneficiary);
-      const deliverToLine = node.querySelector("h4")!;
+      const deliverToLine = deliverHeading(node);
       expect(deliverToLine.textContent).toContain(en.Inbox.operationsPanel.deliverTo);
       expect(deliverToLine.parentElement!.contains(trigger!)).toBe(true);
       expect(edit).toBeDefined();
@@ -1243,7 +1248,7 @@ describe("RemittanceOperationCard", () => {
       );
 
       const [trigger] = beneficiaryTriggers(node);
-      const deliverToLine = node.querySelector("h4")!.parentElement!;
+      const deliverToLine = deliverHeading(node).parentElement!;
       expect(deliverToLine.contains(trigger!)).toBe(true);
       expect(trigger!.closest("li")).toBeNull();
       expect((await beneficiaryMenuItems(node)).map((i) => i.textContent)).toEqual([
@@ -2518,22 +2523,29 @@ describe("RemittanceOperationCard: paid through a third party (migration 428)", 
 
 describe("RemittanceOperationCard header layout", () => {
   const ICONS = ["smartphone", "shopping-basket", "stamp", "coins"];
+  // The More actions menu and the pencil sit on the right of the header row (T7), beside the amount button, not inside it.
+  const HEADER_ACTIONS = [en.Inbox.operationsPanel.moreActions, en.Inbox.operationsPanel.editOperation];
   const actionsRow = (node: Element) => {
-    const first = node.querySelector("article")!.firstElementChild!;
-    return first.querySelector("button[aria-expanded]:not([aria-haspopup])") ? null : first;
+    const buttons = Array.from(node.querySelectorAll<HTMLButtonElement>('[data-slot="card-header"] button')).filter((b) =>
+      HEADER_ACTIONS.includes(b.getAttribute("aria-label") ?? ""),
+    );
+    return buttons.length === 0 ? null : buttons;
   };
-  const amountRow = (node: Element) => node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!.parentElement!;
+  const toggleButton = (node: Element) => node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!;
+  const amountRow = (node: Element) => toggleButton(node).parentElement!;
 
-  it("puts one More actions menu and the edit pencil in their own row above the amount row when expanded", async () => {
+  it("puts one More actions menu and the edit pencil on the right of the header row, beside the amount button", async () => {
     const { node, root } = await render(operation(), { role: "owner" });
 
-    const row = actionsRow(node)!;
-    expect(row).not.toBeNull();
-    expect(Array.from(row.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"))).toEqual([
-      en.Inbox.operationsPanel.moreActions,
-      en.Inbox.operationsPanel.editOperation,
-    ]);
-    expect(row.className).toContain("justify-end");
+    const buttons = actionsRow(node)!;
+    expect(buttons).not.toBeNull();
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(HEADER_ACTIONS);
+    for (const button of buttons) {
+      expect(toggleButton(node).contains(button)).toBe(false);
+      expect(button.closest('[data-slot="card-header"]')).not.toBeNull();
+      // 36px target: the icon-lg size.
+      expect(button.className).toContain("size-9");
+    }
     expect(amountRow(node).querySelector('button[aria-label="' + en.Inbox.operationsPanel.editOperation + '"]')).toBeNull();
     expect(amountRow(node).querySelector('button[aria-label="' + en.Inbox.operationsPanel.moreActions + '"]')).toBeNull();
     await act(async () => root.unmount());
@@ -2556,10 +2568,7 @@ describe("RemittanceOperationCard header layout", () => {
   it("keeps the menu with edit split, split deposit and change state, and the pencil, for a non-manager", async () => {
     const { node, root } = await render(operation(), { role: "agent" });
 
-    expect(Array.from(actionsRow(node)!.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"))).toEqual([
-      en.Inbox.operationsPanel.moreActions,
-      en.Inbox.operationsPanel.editOperation,
-    ]);
+    expect(actionsRow(node)!.map((b) => b.getAttribute("aria-label"))).toEqual(HEADER_ACTIONS);
     await openMenu(node, en.Inbox.operationsPanel.moreActions);
     expect(menuItems(node).map((i) => i.textContent)).toEqual([
       en.Inbox.operationsPanel.splitDeposit.button,
@@ -2587,10 +2596,24 @@ describe("RemittanceOperationCard header layout", () => {
     await act(async () => root.unmount());
   });
 
-  it("shows the deposit method as plain muted text after the status, with no pill or icon", async () => {
+  it("shows the deposit method on the mono meta line under the amount of the expanded card", async () => {
     const { node, root } = await render(operation({ depositMethod: "mmg", status: "deposit_verification" }));
 
-    const statusRow = amountRow(node).nextElementSibling!;
+    const meta = node.querySelector('[data-slot="card-meta"]')!;
+    const method = Array.from(meta.querySelectorAll("span")).find((s) => s.textContent?.includes("MMG"))!;
+    expect(meta.className).toContain("text-muted-foreground");
+    expect(method.querySelector("svg")).toBeNull();
+    expect(method.querySelector(".sr-only")!.textContent).toContain(en.Inbox.operationsPanel.depositMethod);
+    expect(method.getAttribute("title")).toBe(en.Inbox.operationsPanel.depositMethod);
+    // Not repeated on the status row.
+    expect(node.querySelector("article")!.textContent!.match(/MMG/g)).toHaveLength(1);
+    await act(async () => root.unmount());
+  });
+
+  it("collapsed: shows the deposit method as plain muted text after the status, with no pill or icon", async () => {
+    const { node, root } = await render(operation({ depositMethod: "mmg", status: "deposit_verification" }), { expanded: false });
+
+    const statusRow = Array.from(node.querySelectorAll("article div")).find((d) => d.textContent?.includes("MMG") && d.querySelector(".sr-only") && d.className.includes("mt-1.5"))!;
     const method = Array.from(statusRow.querySelectorAll("span")).find((s) => s.textContent?.includes("MMG"))!;
     expect(statusRow.textContent).toContain("·");
     expect(method.className).toContain("text-muted-foreground");

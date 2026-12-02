@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { useServiceName } from "@/hooks/use-service-name";
 import { ArrowRightLeft, AtSign, Banknote, Building2, ChevronDown, CreditCard, Flag, Landmark, ListChecks, Lock, MapPin, MoreHorizontal, Pencil, Phone, Split, Trash2, UserPlus, UserRound, Users, XCircle } from "lucide-react";
@@ -34,7 +34,9 @@ import { CupPlanBlock } from "./cup-plan-block";
 import { CopyChip } from "./copy-chip";
 import { MexicoRecipientRows } from "./mexico-recipient-rows";
 import { DepositReviewContainer } from "./deposit-review-container";
-import type { SummaryAmount } from "./deposit-review-section";
+import { verifiedTransId, type SummaryAmount } from "./deposit-review-section";
+import { NextStepBox } from "./next-step-box";
+import { resolveNextStep, type NextStepKind } from "./next-step";
 import { ConfirmCancelButtons } from "./confirm-cancel-buttons";
 import { InlineEditField } from "./inline-edit-field";
 import { OperationClosingControl } from "./operation-closing-control";
@@ -441,6 +443,9 @@ export function RemittanceOperationCard({
   const t = useTranslations("Inbox.operationsPanel");
   const serviceName = useServiceName();
   const [openForm, setOpenForm] = useState<OpenFormState | null>(null);
+  // The deposit block reports what it loaded; until then (and while the card is collapsed) the panel's prefetch is the source.
+  const [liveReceipts, setLiveReceipts] = useState<OperationReceiptsRead | undefined>(undefined);
+  const [nextStepHost, setNextStepHost] = useState<HTMLDivElement | null>(null);
 
   // Owner/admin only. The raw status (not the effective one) decides, since
   // that is what the RPCs check.
@@ -498,6 +503,27 @@ export function RemittanceOperationCard({
   const showMoreActions = hasMenuItems || hasDestructiveItems;
 
   const showCompleteTransfer = status === "ready_to_transfer" && editable && !completedByGroup;
+  // The open card leads with a next-step box; a history or closed card keeps today's layout.
+  const isOpenCard = !operation.isHistory && !isClosed;
+  const receipts = expanded ? (liveReceipts ?? initialReceipts) : initialReceipts;
+  const verificationInteractive = Boolean(receipts?.canVerify) && editable;
+  const canAddBeneficiary =
+    sharedEditable &&
+    !isVisa(operation) &&
+    !(isSaldo(operation) && operation.beneficiaries.length >= 1) &&
+    !operation.beneficiaries.some((b) => b.beneficiaryType === "efectivo_usd");
+  const nextStepKind: NextStepKind | null = isOpenCard
+    ? resolveNextStep({
+        status,
+        beneficiaryCount: operation.beneficiaries.length,
+        completedByGroup,
+        verificationInteractive,
+        canAddBeneficiary,
+        canComplete: showCompleteTransfer,
+      })
+    : null;
+  const singleEditAction = nextStepKind === "completeData" && operation.beneficiaries.length === 1 && sharedEditable;
+  const transId = verifiedTransId(receipts);
   const summaryAmount = computeSummaryAmount(operation, t as (key: string, params?: Record<string, unknown>) => string, serviceName);
   const shortfalls = shortfallByBeneficiary(operation, initialReceipts);
 
@@ -537,148 +563,273 @@ export function RemittanceOperationCard({
     );
   };
 
-  return (
-    <article
-      className={`rounded-xl border px-2 py-2.5 ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : "bg-card"} ${expanded ? "border-primary/40 shadow-[0_1px_3px_rgba(15,38,34,0.08)] dark:border-(--ops-active-border) dark:bg-card-2 dark:shadow-none" : operation.isHistory ? "" : "border-border"}`}
-    >
-      {expanded && (canDelete || canCloseManually || editable || closedEditable) && (
-        <div className="mb-1 flex items-center justify-end gap-1">
-          {showMoreActions && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                aria-label={t("moreActions")}
-                title={t("moreActions")}
-                className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }))}
-              >
-                <MoreHorizontal aria-hidden="true" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-auto min-w-48">
-                {canSplitDeposit && (
-                  <DropdownMenuItem onClick={() => toggleForm({ kind: "split" })}>
-                    <Split aria-hidden="true" />
-                    {t("splitDeposit.button")}
-                  </DropdownMenuItem>
-                )}
-                {canEditSplitShares && (
-                  <DropdownMenuItem onClick={() => toggleForm({ kind: "editSplit" })}>
-                    <ListChecks aria-hidden="true" />
-                    {t("editSplit.button")}
-                  </DropdownMenuItem>
-                )}
-                {canChangeStatus && (
-                  <DropdownMenuItem onClick={() => toggleForm({ kind: "status" })}>
-                    <Flag aria-hidden="true" />
-                    {t("changeStatus")}
-                  </DropdownMenuItem>
-                )}
-                {hasMenuItems && hasDestructiveItems && <DropdownMenuSeparator />}
-                {canCloseManually && (
-                  <DropdownMenuItem onClick={() => toggleForm({ kind: "close" })}>
-                    <XCircle aria-hidden="true" />
-                    {t("closing.closeWithoutCompleting")}
-                  </DropdownMenuItem>
-                )}
-                {canDelete && (
-                  <DropdownMenuItem variant="destructive" onClick={() => toggleForm({ kind: "delete" })}>
-                    <Trash2 aria-hidden="true" />
-                    {t("closing.deleteOperation")}
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          {sharedEditable && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-lg"
-              aria-label={t("editOperation")}
-              title={t("editOperation")}
-              onClick={() => toggleForm({ kind: "operation" })}
-            >
-              <Pencil aria-hidden="true" />
-            </Button>
-          )}
-        </div>
-      )}
-      <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 px-2 py-1.5 dark:bg-transparent" : ""}`}>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={onToggle}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 text-[15px] font-semibold tabular-nums text-foreground">
-            <span className="inline-flex items-center gap-1 font-panel-mono">
-              {source ?? t("amountUnavailable")}
-              {isLocked("quoted_source_amount") && lock}
-            </span>
-            {destLabel && (
-              <>
-                <span aria-hidden="true" className="text-muted-foreground">
-                  →
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  {destLabel}
-                  {destLocked && lock}
-                </span>
-              </>
-            )}
-          </span>
-          <ChevronDown
-            className={`size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`}
-            aria-hidden="true"
-          />
-        </button>
-      </div>
+  const addBeneficiaryForm = (
+  <BeneficiaryAddControl
+    operationId={operation.id}
+    conversationId={conversationId}
+    serviceType={operation.serviceType}
+    service={currentServiceOf(operation)}
+    quote={
+      operation.beneficiaries.length === 0 &&
+      operation.quotedDestinationAmount !== null &&
+      operation.quotedDestinationAmount > 0 &&
+      operation.destinationCurrency
+        ? { amount: operation.quotedDestinationAmount, currency: operation.destinationCurrency }
+        : null
+    }
+    onDone={handleChanged}
+    onCancel={() => setOpenForm(null)}
+  />
+  );
 
-      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-        {/* In a completable group the status shows once, in the block header; a member shows its own only when it differs. */}
-        {!(completedByGroup && status === "ready_to_transfer") && <StatusChip status={status} label={t(`status.${status}`)} />}
-        {(operation.depositMethod !== null || isLocked("deposit_method")) && (
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={t("depositMethod")}>
-            <span aria-hidden="true">·</span>
+  const completeAction =
+    showCompleteTransfer &&
+    (openForm?.kind === "complete" ? (
+      <CompleteTransferContainer
+        operationId={operation.id}
+        conversationId={conversationId}
+        isZelle={isZelleOperation(operation)}
+        beneficiaries={operation.beneficiaries.map((b) => ({
+          id: b.id,
+          isZelle: b.beneficiaryType === "zelle",
+        }))}
+        thirdParty={canBePaidByThirdParty(operation) ? thirdPartyInitialOf(operation) : undefined}
+        onDone={handleChanged}
+        onCancel={() => setOpenForm(null)}
+      />
+    ) : (
+      <Button type="button" size="lg" className="w-full" onClick={() => toggleForm({ kind: "complete" })}>
+        {t("completeTransfer.button")}
+      </Button>
+    ));
+
+  const canAddBeneficiaryButton = canAddBeneficiary && openForm?.kind !== "addBeneficiary";
+  const boxHostsAddForm = nextStepKind === "addBeneficiary";
+  // Which block renders its own controls inside the box: the deposit verification, or the chat-receipt attach.
+  const hostMode: "verify" | "attach" | undefined =
+    nextStepKind === "verify" && verificationInteractive ? "verify" : nextStepKind === "awaitingDeposit" && editable ? "attach" : undefined;
+
+  let nextStepAction: ReactNode = null;
+  if (nextStepKind === "complete") nextStepAction = completeAction;
+  else if (nextStepKind === "completeData" && singleEditAction && !(openForm?.kind === "beneficiary")) {
+    nextStepAction = (
+      <Button type="button" size="lg" className="w-full" onClick={() => toggleForm({ kind: "beneficiary", beneficiaryId: operation.beneficiaries[0]!.id })}>
+        {t("nextStep.completeDataAction")}
+      </Button>
+    );
+  } else if (nextStepKind === "addBeneficiary") {
+    nextStepAction =
+      openForm?.kind === "addBeneficiary" ? (
+        addBeneficiaryForm
+      ) : (
+        <Button type="button" size="lg" className="w-full" onClick={() => toggleForm({ kind: "addBeneficiary" })}>
+          {t("nextStep.addBeneficiaryAction")}
+        </Button>
+      );
+  }
+
+  const nextStepBox = nextStepKind ? (
+    <NextStepBox
+      label={t("nextStep.label")}
+      title={t(`nextStep.${nextStepKind}.title`)}
+      sentence={t(`nextStep.${nextStepKind}.sentence`)}
+      hostRef={hostMode ? setNextStepHost : undefined}
+    >
+      {nextStepAction}
+    </NextStepBox>
+  ) : null;
+
+  const showHeaderActions = expanded && (canDelete || canCloseManually || editable || closedEditable);
+  const headerActions = showHeaderActions ? (
+    <>
+    {showMoreActions && (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label={t("moreActions")}
+          title={t("moreActions")}
+          className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }))}
+        >
+          <MoreHorizontal aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-48">
+          {canSplitDeposit && (
+            <DropdownMenuItem onClick={() => toggleForm({ kind: "split" })}>
+              <Split aria-hidden="true" />
+              {t("splitDeposit.button")}
+            </DropdownMenuItem>
+          )}
+          {canEditSplitShares && (
+            <DropdownMenuItem onClick={() => toggleForm({ kind: "editSplit" })}>
+              <ListChecks aria-hidden="true" />
+              {t("editSplit.button")}
+            </DropdownMenuItem>
+          )}
+          {canChangeStatus && (
+            <DropdownMenuItem onClick={() => toggleForm({ kind: "status" })}>
+              <Flag aria-hidden="true" />
+              {t("changeStatus")}
+            </DropdownMenuItem>
+          )}
+          {hasMenuItems && hasDestructiveItems && <DropdownMenuSeparator />}
+          {canCloseManually && (
+            <DropdownMenuItem onClick={() => toggleForm({ kind: "close" })}>
+              <XCircle aria-hidden="true" />
+              {t("closing.closeWithoutCompleting")}
+            </DropdownMenuItem>
+          )}
+          {canDelete && (
+            <DropdownMenuItem variant="destructive" onClick={() => toggleForm({ kind: "delete" })}>
+              <Trash2 aria-hidden="true" />
+              {t("closing.deleteOperation")}
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )}
+    {sharedEditable && (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-lg"
+        aria-label={t("editOperation")}
+        title={t("editOperation")}
+        onClick={() => toggleForm({ kind: "operation" })}
+      >
+        <Pencil aria-hidden="true" />
+      </Button>
+    )}
+    </>
+  ) : null;
+
+  const amountLine = (
+    <span className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-1 font-semibold tabular-nums text-foreground ${isOpenCard ? "text-base" : "text-[15px]"}`}>
+      <span className="inline-flex items-center gap-1 font-panel-mono">
+        {source ?? t("amountUnavailable")}
+        {isLocked("quoted_source_amount") && lock}
+      </span>
+      {destLabel && (
+        <>
+          <span aria-hidden="true" className="text-muted-foreground">
+            →
+          </span>
+          <span className={`inline-flex items-center gap-1 ${isOpenCard ? "font-normal text-muted-foreground" : ""}`}>
+            {destLabel}
+            {destLocked && lock}
+          </span>
+        </>
+      )}
+    </span>
+  );
+
+  const toggleButton = (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      onClick={onToggle}
+      className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {amountLine}
+      <ChevronDown
+        className={`size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`}
+        aria-hidden="true"
+      />
+    </button>
+  );
+
+  const depositMethodChip = (operation.depositMethod !== null || isLocked("deposit_method")) && (
+    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={t("depositMethod")}>
+      <span aria-hidden="true">·</span>
+      <span className="sr-only">{t("depositMethod")}: </span>
+      {operation.depositMethod ? methodLabel(operation.depositMethod) : "—"}
+      {isLocked("deposit_method") && lock}
+    </span>
+  );
+
+  // The open card's meta line: the deposit method and, once a deposit is verified, its TransID, in mono.
+  const hasMethod = operation.depositMethod !== null || isLocked("deposit_method");
+  const metaLine =
+    isOpenCard && expanded && (hasMethod || transId) ? (
+      <p data-slot="card-meta" className="mt-0.5 flex flex-wrap items-center gap-x-1 font-panel-mono text-xs text-muted-foreground">
+        {hasMethod && (
+          <span className="inline-flex items-center gap-1" title={t("depositMethod")}>
             <span className="sr-only">{t("depositMethod")}: </span>
             {operation.depositMethod ? methodLabel(operation.depositMethod) : "—"}
             {isLocked("deposit_method") && lock}
           </span>
         )}
-        {!expanded && operation.beneficiaries.length > 1 && (
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={t("beneficiaries")}>
-            <Users className="size-3.5" aria-hidden="true" />
-            {operation.beneficiaries.length}
-          </span>
-        )}
-      </div>
+        {hasMethod && transId && <span aria-hidden="true">·</span>}
+        {transId && <span>{t("cardMetaVerified", { last4: transId.slice(-4) })}</span>}
+      </p>
+    ) : null;
 
-      {quote && !operation.isHistory && !isRecharge(operation) && !isSaldo(operation) && !isCombo(operation) && !isVisa(operation) && (
-        <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
-          {quote.destinationAmount !== null && quote.destinationCurrency !== null
-            ? t("quotedTo", {
-                source: money(quote.gyd, "GYD")!,
-                destination: money(quote.destinationAmount, quote.destinationCurrency)!,
-              })
-            : t("quoted", { source: money(quote.gyd, "GYD")! })}
-        </p>
+  const statusRow = (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      {/* In a completable group the status shows once, in the block header; a member shows its own only when it differs. */}
+      {!(completedByGroup && status === "ready_to_transfer") && <StatusChip status={status} label={t(`status.${status}`)} />}
+      {!(isOpenCard && expanded) && depositMethodChip}
+      {!expanded && operation.beneficiaries.length > 1 && (
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={t("beneficiaries")}>
+          <Users className="size-3.5" aria-hidden="true" />
+          {operation.beneficiaries.length}
+        </span>
       )}
+    </div>
+  );
 
-      {operation.isHistory && (
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          {t("history.completedAt", { date: formatCompletedAt(operation.deliveredAt ?? operation.completedAt) })}
-          {operation.deliveryMode &&
-            DELIVERY_MODE_HISTORY_KEY[operation.deliveryMode] &&
-            ` · ${t(DELIVERY_MODE_HISTORY_KEY[operation.deliveryMode]!)}`}
-        </p>
+  const quoteLine = quote && !operation.isHistory && !isRecharge(operation) && !isSaldo(operation) && !isCombo(operation) && !isVisa(operation) && (
+    <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
+      {quote.destinationAmount !== null && quote.destinationCurrency !== null
+        ? t("quotedTo", {
+            source: money(quote.gyd, "GYD")!,
+            destination: money(quote.destinationAmount, quote.destinationCurrency)!,
+          })
+        : t("quoted", { source: money(quote.gyd, "GYD")! })}
+    </p>
+  );
+
+  const historyLine = operation.isHistory && (
+    <p className="mt-1 text-[11px] text-muted-foreground">
+      {t("history.completedAt", { date: formatCompletedAt(operation.deliveredAt ?? operation.completedAt) })}
+      {operation.deliveryMode &&
+        DELIVERY_MODE_HISTORY_KEY[operation.deliveryMode] &&
+        ` · ${t(DELIVERY_MODE_HISTORY_KEY[operation.deliveryMode]!)}`}
+    </p>
+  );
+
+  return (
+    <article
+      className={`rounded-xl border px-2 py-2.5 ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : "bg-card"} ${expanded ? "border-primary/40 shadow-[0_1px_3px_rgba(15,38,34,0.08)] dark:border-(--ops-active-border) dark:bg-card-2 dark:shadow-none" : operation.isHistory ? "" : "border-border"}`}
+    >
+      {isOpenCard ? (
+        <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 px-2 py-1.5 dark:bg-transparent" : ""}`}>
+          <div data-slot="card-header" className="flex items-start gap-1">
+            <div className="min-w-0 flex-1">
+              <div className="flex min-h-9 items-center">{toggleButton}</div>
+              {metaLine}
+            </div>
+            {headerActions}
+          </div>
+          {statusRow}
+          {quoteLine}
+        </div>
+      ) : (
+        <>
+          {showHeaderActions && <div className="mb-1 flex items-center justify-end gap-1">{headerActions}</div>}
+          <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 px-2 py-1.5 dark:bg-transparent" : ""}`}>
+            <div className="flex items-center gap-1">{toggleButton}</div>
+            {statusRow}
+            {quoteLine}
+            {historyLine}
+          </div>
+        </>
       )}
-      </div>
 
       {operation.status === "completed" && operation.pagadoPorTercero && (
         <p className="mt-1 text-[11px] text-muted-foreground">{t("thirdParty.paidLine")}</p>
       )}
 
       {expanded && (
-        <div className="mt-3 space-y-2.5">
+        <div className={isOpenCard ? "mt-3 space-y-3" : "mt-3 space-y-2.5"}>
           {closedEditable && <ClosedEditBanner />}
 
           {openForm?.kind === "operation" && (
@@ -734,6 +885,8 @@ export function RemittanceOperationCard({
             />
           )}
 
+          {nextStepBox}
+
           <DepositReviewContainer
             operationId={operation.id}
             canEdit={editable}
@@ -745,6 +898,13 @@ export function RemittanceOperationCard({
             initialData={initialReceipts}
             moveTargets={otherOpenOperations}
             conversationId={conversationId}
+            {...(isOpenCard
+              ? {
+                  onData: setLiveReceipts,
+                  nextStepHost: hostMode ? nextStepHost : null,
+                  hostMode,
+                }
+              : {})}
           />
 
           {!isVisa(operation) && (
@@ -760,8 +920,7 @@ export function RemittanceOperationCard({
                   t("beneficiaryActions"),
                   openForm?.kind === "beneficiary" && openForm.beneficiaryId === operation.beneficiaries[0]!.id,
                 )}
-              {sharedEditable && openForm?.kind !== "addBeneficiary" && !(isSaldo(operation) && operation.beneficiaries.length >= 1) &&
-                !operation.beneficiaries.some((b) => b.beneficiaryType === "efectivo_usd") && (
+              {canAddBeneficiaryButton && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -774,24 +933,9 @@ export function RemittanceOperationCard({
                 </Button>
               )}
             </div>
-            {openForm?.kind === "addBeneficiary" && (
+            {openForm?.kind === "addBeneficiary" && !boxHostsAddForm && (
               <div className="mt-1.5">
-                <BeneficiaryAddControl
-                  operationId={operation.id}
-                  conversationId={conversationId}
-                  serviceType={operation.serviceType}
-                  service={currentServiceOf(operation)}
-                  quote={
-                    operation.beneficiaries.length === 0 &&
-                    operation.quotedDestinationAmount !== null &&
-                    operation.quotedDestinationAmount > 0 &&
-                    operation.destinationCurrency
-                      ? { amount: operation.quotedDestinationAmount, currency: operation.destinationCurrency }
-                      : null
-                  }
-                  onDone={handleChanged}
-                  onCancel={() => setOpenForm(null)}
-                />
+                {addBeneficiaryForm}
               </div>
             )}
             {operation.beneficiaries.length === 0 ? (
@@ -1005,30 +1149,7 @@ export function RemittanceOperationCard({
 
           {operation.status === "completed" && <CupPlanBlock operationId={operation.id} />}
 
-          {showCompleteTransfer &&
-            (openForm?.kind === "complete" ? (
-              <CompleteTransferContainer
-                operationId={operation.id}
-                conversationId={conversationId}
-                isZelle={isZelleOperation(operation)}
-                beneficiaries={operation.beneficiaries.map((b) => ({
-                  id: b.id,
-                  isZelle: b.beneficiaryType === "zelle",
-                }))}
-                thirdParty={canBePaidByThirdParty(operation) ? thirdPartyInitialOf(operation) : undefined}
-                onDone={handleChanged}
-                onCancel={() => setOpenForm(null)}
-              />
-            ) : (
-              <Button
-                type="button"
-                size="lg"
-                className="w-full"
-                onClick={() => toggleForm({ kind: "complete" })}
-              >
-                {t("completeTransfer.button")}
-              </Button>
-            ))}
+          {showCompleteTransfer && nextStepKind !== "complete" && completeAction}
         </div>
       )}
     </article>

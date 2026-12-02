@@ -132,6 +132,9 @@ interface RenderOptions {
   onAddAmount?: () => void;
   moveTargets?: { id: string; label: string }[];
   conversationId?: string;
+  onData?: (data: OperationReceiptsRead) => void;
+  nextStepHost?: HTMLElement | null;
+  hostMode?: "verify" | "attach";
 }
 
 async function renderContainer(options: RenderOptions = {}) {
@@ -151,6 +154,9 @@ async function renderContainer(options: RenderOptions = {}) {
         onAddAmount={options.onAddAmount}
         moveTargets={options.moveTargets}
         conversationId={options.conversationId}
+        onData={options.onData}
+        nextStepHost={options.nextStepHost}
+        hostMode={options.hostMode}
       />,
     ),
   );
@@ -685,5 +691,67 @@ describe("DepositReviewContainer: move to deposit verification from the receipt 
     await flush();
 
     expect(moveButton(node)).toBeUndefined();
+  });
+});
+
+describe("DepositReviewContainer inside the card's next-step box", () => {
+  it("reports the loaded receipts so the card can read the deposit state", async () => {
+    fetchOperationReceipts.mockResolvedValue({ ok: true, data: readModel() });
+    const onData = vi.fn();
+
+    await renderContainer({ onData });
+    await flush();
+
+    expect(onData).toHaveBeenCalledWith(expect.objectContaining({ operationId: "op-1", canVerify: true }));
+  });
+
+  it("puts the interactive verify box in the host, and nothing of it in the deposit block", async () => {
+    fetchOperationReceipts.mockResolvedValue({ ok: true, data: readModel() });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+
+    const { node } = await renderContainer({ nextStepHost: host, hostMode: "verify" });
+    await flush();
+
+    expect(host.querySelector("#deposit-review-ref-comp-1")).not.toBeNull();
+    expect(node.querySelector("#deposit-review-ref-comp-1")).toBeNull();
+    expect(textButton(host, T.verify)).toBeDefined();
+  });
+
+  it("verifies from the host exactly as from the deposit block", async () => {
+    fetchOperationReceipts.mockResolvedValue({ ok: true, data: readModel() });
+    verifyDeposit.mockResolvedValue({ ok: true, result: verifyResult() });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    await renderContainer({ nextStepHost: host, hostMode: "verify" });
+    await flush();
+
+    await act(async () => textButton(host, T.verify)!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await flush();
+
+    expect(verifyDeposit).toHaveBeenCalledWith("op-1", [{ ref: "10412345678901", amount: 25000 }], true);
+  });
+
+  it("does not host the verify box for someone who cannot edit", async () => {
+    fetchOperationReceipts.mockResolvedValue({ ok: true, data: readModel() });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+
+    await renderContainer({ nextStepHost: host, hostMode: "verify", canEdit: false });
+    await flush();
+
+    expect(host.children).toHaveLength(0);
+  });
+
+  it("puts the chat-receipt attach action in the host when the step is waiting for the deposit", async () => {
+    fetchOperationReceipts.mockResolvedValue({ ok: true, data: readModel({ status: "collecting_information", canVerify: false, receipts: [] }) });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+
+    const { node } = await renderContainer({ nextStepHost: host, hostMode: "attach", conversationId: "conv-1" });
+    await flush();
+
+    expect(host.querySelector('[data-testid="attach-receipt"]')).not.toBeNull();
+    expect(node.querySelector('[data-testid="attach-receipt"]')).toBeNull();
   });
 });

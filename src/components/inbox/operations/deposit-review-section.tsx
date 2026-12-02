@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
+import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, Banknote, CircleCheck, Hash } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,9 @@ interface DepositReviewSectionProps {
    *  editable); renders the missing-amount row as a button when given,
    *  plain amber text otherwise. */
   onAddAmount?: () => void;
+  /** The card's "Next step" box. When given, the interactive verification (its box, the result line and the force action) renders
+   *  there instead of here, with the section's own state; the card shows the title. Ignored while the form is read-only. */
+  host?: HTMLElement | null;
 }
 
 interface Draft {
@@ -79,6 +83,12 @@ function verifiedRef(receipts: DepositReceipt[]): string | null {
   return null;
 }
 
+/** The TransID of a verified deposit, for the card's meta line; `null` before verification or without a reference. */
+export function verifiedTransId(data: OperationReceiptsRead | undefined): string | null {
+  if (!data || data.canVerify || !VERIFIED_STATUSES.includes(data.status)) return null;
+  return verifiedRef(data.receipts);
+}
+
 /** The ‹ › switch between receipts: a 36px target with the visible focus ring the base button has. */
 const RECEIPT_SWITCH =
   "inline-flex size-9 items-center justify-center rounded-md text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40";
@@ -106,6 +116,7 @@ export function DepositReviewSection({
   onForce,
   summaryAmount,
   onAddAmount,
+  host,
 }: DepositReviewSectionProps) {
   const t = useTranslations("Inbox.operationsPanel");
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => draftsFrom(data.receipts));
@@ -207,7 +218,9 @@ export function DepositReviewSection({
   const current = unmatched.length === 0 ? null : unmatched[Math.min(unmatchedIndex, unmatched.length - 1)];
   const draft = current ? (drafts[current.compId] ?? { ref: "", amount: "" }) : null;
 
-  return (
+  const hosted = Boolean(host) && canVerify;
+
+  const content = (
     <div className="space-y-2">
       {result && (
         <p
@@ -221,9 +234,9 @@ export function DepositReviewSection({
       {current && draft && (
         <div
           data-slot={canVerify ? "deposit-next-step" : undefined}
-          className={canVerify ? "space-y-3 rounded-xl border border-border bg-card-2 p-3" : "space-y-2"}
+          className={canVerify ? (hosted ? "space-y-3" : "space-y-3 rounded-xl border border-border bg-card-2 p-3") : "space-y-2"}
         >
-          {canVerify && <h4 className="text-sm font-semibold text-foreground">{t("depositReview.nextStepTitle")}</h4>}
+          {canVerify && !hosted && <h4 className="text-sm font-semibold text-foreground">{t("depositReview.nextStepTitle")}</h4>}
           {unmatched.length > 1 && (
             <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
               <button
@@ -338,4 +351,6 @@ export function DepositReviewSection({
       )}
     </div>
   );
+
+  return hosted ? createPortal(content, host!) : content;
 }

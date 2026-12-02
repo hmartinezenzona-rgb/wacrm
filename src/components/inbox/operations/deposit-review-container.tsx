@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 import { canForceVerify, type AccountRole } from "@/lib/auth/roles";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,12 @@ interface DepositReviewContainerProps {
   moveTargets?: { id: string; label: string }[];
   /** The operation's conversation: where the "attach a receipt from the chat" picker reads the images (migration 382). */
   conversationId?: string;
+  /** Called with the receipts each time they load or reload, so the card can read the deposit state (verified, pending, TransID). */
+  onData?: (data: OperationReceiptsRead) => void;
+  /** The card's "Next step" box, when the step it shows is this block's own action: `verify` hosts the interactive verification
+   *  there, `attach` hosts the chat-receipt action. The controls and their state stay here; only where they render changes. */
+  nextStepHost?: HTMLElement | null;
+  hostMode?: "verify" | "attach";
 }
 
 type ResultBanner = { kind: "success" | "error"; message: string } | null;
@@ -96,6 +103,9 @@ export function DepositReviewContainer({
   initialData,
   moveTargets,
   conversationId,
+  onData,
+  nextStepHost,
+  hostMode,
 }: DepositReviewContainerProps) {
   const t = useTranslations("Inbox.operationsPanel");
   const [state, setState] = useState<FetchState>(() =>
@@ -147,6 +157,11 @@ export function DepositReviewContainer({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     refetchSilently();
   }, [refreshToken, refetchSilently]);
+
+  const loadedData = state.status === "loaded" ? state.data : null;
+  useEffect(() => {
+    if (loadedData) onData?.(loadedData);
+  }, [loadedData, onData]);
 
   function messageForResultado(resultado: string): { kind: "success" | "error"; message: string } {
     const isSuccess = SUCCESS_RESULTS.includes(resultado);
@@ -257,6 +272,11 @@ export function DepositReviewContainer({
 
   if (!showSection && !canAttach && !canMoveDeposit) return null;
 
+  // (382) An image of the chat becomes a receipt of this operation (it verifies nothing: the verify above does).
+  const attachControl = canAttach ? (
+    <AttachReceiptControl operationId={operationId} conversationId={conversationId!} onAttached={load} verifyAvailable={canVerify} />
+  ) : null;
+
   return (
     <>
       {showSection && (
@@ -270,12 +290,15 @@ export function DepositReviewContainer({
           onForce={handleForce}
           summaryAmount={summaryAmount}
           onAddAmount={onAddAmount}
+          host={hostMode === "verify" ? nextStepHost : null}
         />
       )}
-      {canAttach && (
-        // (382) An image of the chat becomes a receipt of this operation (it verifies nothing: the verify above does).
-        <AttachReceiptControl operationId={operationId} conversationId={conversationId!} onAttached={load} verifyAvailable={canVerify} />
-      )}
+      {canAttach &&
+        (nextStepHost && hostMode === "attach" ? (
+          createPortal(attachControl, nextStepHost)
+        ) : (
+          attachControl
+        ))}
       {canMoveToVerification && (
         // (379) This operation is not awaiting verification, so the verify form does not exist yet: move it there.
         <div className="space-y-1">

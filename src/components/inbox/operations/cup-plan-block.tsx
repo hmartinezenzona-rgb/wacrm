@@ -97,7 +97,7 @@ export function CupPlanView({
         )}
         <CardRows cards={cards} testId="cup-plan-card" />
         {missingText !== null && (
-          <p role="status" className="flex items-center gap-1.5 text-[11px] text-status-attention">
+          <p role="status" className="flex items-center gap-1.5 text-xs text-status-attention">
             <span aria-hidden="true" data-testid="cup-plan-dot" className="size-1.5 shrink-0 rounded-full bg-current" />
             {t("missing", { amount: missingText })}
           </p>

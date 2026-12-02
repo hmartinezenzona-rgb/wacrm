@@ -6,7 +6,7 @@ import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
-import { EDIT_AREA, FieldRow, UnderlineInput } from "./edit-form-fields";
+import { EDIT_AREA, FieldRow, FieldInput } from "./edit-form-fields";
 import { setComboCosto } from "@/lib/remittance-operations/commands";
 import { formatNumber } from "@/lib/format-number";
 import { parseCostInput } from "@/lib/remittance-operations/cost-input";
@@ -59,13 +59,13 @@ export function ComboCostField({ operationId, costGyd, completed, onSaved }: Com
     return (
       <div className="flex items-center gap-1 border-l-2 border-border pl-2">
         <p className="min-w-0 flex-1 text-sm">
-          <span className="text-[11px] text-muted-foreground">{t("comboCost.label")}: </span>
+          <span className="text-xs text-muted-foreground">{t("comboCost.label")}: </span>
           <span className="font-medium">{formatNumber(current)} GYD</span>
         </p>
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon-lg"
           aria-label={t("comboCost.change")}
           title={t("comboCost.change")}
           className="text-muted-foreground"
@@ -81,7 +81,7 @@ export function ComboCostField({ operationId, costGyd, completed, onSaved }: Com
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon-lg"
           aria-label={t("comboCost.clear")}
           title={t("comboCost.clear")}
           className="text-muted-foreground hover:text-destructive"
@@ -115,7 +115,7 @@ export function ComboCostField({ operationId, costGyd, completed, onSaved }: Com
       <div className="flex items-center gap-1">
         <div className="min-w-0 flex-1">
           <FieldRow label={t("comboCost.label")} htmlFor={`combo-cost-${operationId}`}>
-            <UnderlineInput
+            <FieldInput
               id={`combo-cost-${operationId}`}
               inputMode="decimal"
               value={value}
@@ -127,7 +127,7 @@ export function ComboCostField({ operationId, costGyd, completed, onSaved }: Com
         <ConfirmCancelButtons type="submit" onCancel={cancelEdit} pending={pending} />
       </div>
       {completed && current === null && (
-        <p className="text-[11px] text-amber-600 dark:text-amber-400">{t("comboCost.missing")}</p>
+        <p className="text-xs text-amber-600 dark:text-amber-400">{t("comboCost.missing")}</p>
       )}
       {error && (
         <p role="alert" className="text-xs text-destructive">

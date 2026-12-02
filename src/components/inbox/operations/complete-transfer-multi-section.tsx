@@ -92,7 +92,7 @@ export function CompleteTransferMultiSection({
       onKeyDown={busy ? undefined : cancelOnEscape(onCancel)}
     >
       {!hideActions && (
-        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
           {t("title")}
         </p>
       )}
@@ -102,7 +102,7 @@ export function CompleteTransferMultiSection({
       <div className="space-y-3">
         {items.map((item) => (
           <div key={item.beneficiaryId} className="space-y-1">
-            <p className="text-[11px] font-medium text-muted-foreground">{item.label}</p>
+            <p className="text-xs font-medium text-muted-foreground">{item.label}</p>
             <DeliveryProofPanel
               file={item.file}
               previewUrl={item.previewUrl}
@@ -143,8 +143,8 @@ export function CompleteTransferMultiSection({
           role={banner.kind === "warning" ? "status" : "alert"}
           className={
             banner.kind === "warning"
-              ? "rounded-md bg-amber-500/10 px-2 py-1.5 text-[11px] leading-relaxed text-status-attention"
-              : "rounded-md bg-destructive/10 px-2 py-1.5 text-[11px] leading-relaxed text-destructive"
+              ? "rounded-md bg-amber-500/10 px-2 py-1.5 text-xs leading-relaxed text-status-attention"
+              : "rounded-md bg-destructive/10 px-2 py-1.5 text-xs leading-relaxed text-destructive"
           }
         >
           {banner.text}

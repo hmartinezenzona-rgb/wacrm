@@ -138,10 +138,10 @@ describe("ConfirmCancelButtons", () => {
     await act(async () => root.unmount());
   });
 
-  it("gives every button a 32px hit area", async () => {
+  it("gives every button a 36px hit area", async () => {
     const { node, root } = await render();
 
-    for (const button of Array.from(node.querySelectorAll("button"))) expect(button.className).toContain("size-8");
+    for (const button of Array.from(node.querySelectorAll("button"))) expect(button.className).toContain("size-9");
     await act(async () => root.unmount());
   });
 });

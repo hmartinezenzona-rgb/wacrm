@@ -86,7 +86,7 @@ export function CompleteTransferSection({
       onKeyDown={busy ? undefined : cancelOnEscape(onCancel)}
     >
       {!hideActions && (
-        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
           {t("title")}
         </p>
       )}
@@ -130,8 +130,8 @@ export function CompleteTransferSection({
           role={banner.kind === "warning" ? "status" : "alert"}
           className={
             banner.kind === "warning"
-              ? "rounded-md bg-amber-500/10 px-2 py-1.5 text-[11px] leading-relaxed text-status-attention"
-              : "rounded-md bg-destructive/10 px-2 py-1.5 text-[11px] leading-relaxed text-destructive"
+              ? "rounded-md bg-amber-500/10 px-2 py-1.5 text-xs leading-relaxed text-status-attention"
+              : "rounded-md bg-destructive/10 px-2 py-1.5 text-xs leading-relaxed text-destructive"
           }
         >
           {banner.text}

@@ -130,7 +130,7 @@ export function ComboBeneficiaryEditFields({ beneficiary, onCancel, onSaved }: C
         inputMode="decimal"
         autoFocus
       />
-      <p className="px-1 text-[11px] text-muted-foreground">{t("comboMinimumHint")}</p>
+      <p className="px-1 text-xs text-muted-foreground">{t("comboMinimumHint")}</p>
       <InlineEditField
         id={`inline-name-${id}`}
         icon={<UserRound className="size-3.5" aria-hidden="true" />}
@@ -160,7 +160,7 @@ export function ComboBeneficiaryEditFields({ beneficiary, onCancel, onSaved }: C
         ariaLabel={t("address")}
         disabled={pending}
       />
-      <p className="px-1 text-[11px] text-muted-foreground">{t("comboProvinceHint")}</p>
+      <p className="px-1 text-xs text-muted-foreground">{t("comboProvinceHint")}</p>
       <InlineEditField
         id={`inline-reference-${id}`}
         icon={<FileText className="size-3.5" aria-hidden="true" />}

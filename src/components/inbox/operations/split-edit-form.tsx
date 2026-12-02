@@ -10,7 +10,7 @@ import { formatNumber } from "@/lib/format-number";
 import { editarReparto } from "@/lib/remittance-operations/commands";
 import type { RemittanceBeneficiaryRead, RemittanceOperationRead } from "@/lib/remittance-operations/types";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
-import { EDIT_AREA, UNDERLINE_SELECT_TRIGGER, UnderlineInput } from "./edit-form-fields";
+import { EDIT_AREA, BOXED_SELECT_TRIGGER, FieldInput } from "./edit-form-fields";
 import { parseAmount } from "./split-deposit-form";
 
 /** The rails a split of card shares can hold (crm_editar_reparto refuses any other). */
@@ -137,7 +137,7 @@ export function SplitEditForm({ operationId, beneficiaries, total, currency, onD
   }
 
   const field = (row: ShareRow, label: string, value: string, key: keyof ShareRow, inputMode?: "numeric" | "decimal") => (
-    <UnderlineInput
+    <FieldInput
       aria-label={label}
       placeholder={label}
       inputMode={inputMode}
@@ -158,7 +158,7 @@ export function SplitEditForm({ operationId, beneficiaries, total, currency, onD
               disabled={pending}
               onValueChange={(value) => updateRow(row.key, { type: value ?? "cuban_card" })}
             >
-              <SelectTrigger className={UNDERLINE_SELECT_TRIGGER} aria-label={t("editSplit.type")}>
+              <SelectTrigger className={BOXED_SELECT_TRIGGER} aria-label={t("editSplit.type")}>
                 {/* Base UI paints the raw value unless it is given the label. */}
                 <SelectValue>{(value) => t(`editSplit.types.${(value as string) || row.type}`)}</SelectValue>
               </SelectTrigger>
@@ -174,7 +174,7 @@ export function SplitEditForm({ operationId, beneficiaries, total, currency, onD
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon-lg"
                 aria-label={t("editSplit.removeRow")}
                 title={t("editSplit.removeRow")}
                 disabled={pending}
@@ -200,7 +200,7 @@ export function SplitEditForm({ operationId, beneficiaries, total, currency, onD
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon-lg"
           aria-label={t("editSplit.addRow")}
           title={t("editSplit.addRow")}
           disabled={pending}

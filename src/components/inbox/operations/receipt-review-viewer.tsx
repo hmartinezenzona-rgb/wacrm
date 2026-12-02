@@ -99,10 +99,10 @@ export function ReceiptReviewViewer({ src, alt }: ReceiptReviewViewerProps) {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {t("depositReview.receipt")}
         </p>
-        <span className="text-[10px] tabular-nums text-muted-foreground">
+        <span className="text-xs tabular-nums text-muted-foreground">
           {Math.round(transform.scale * 100)}%
         </span>
       </div>

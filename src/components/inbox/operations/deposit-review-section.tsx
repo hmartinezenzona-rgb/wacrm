@@ -6,7 +6,7 @@ import { AlertTriangle, Banknote, CircleCheck, Hash } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cancelOnEscape } from "./confirm-cancel-buttons";
 import { ConfirmMessage, LabelledConfirmButtons } from "./worded-confirm";
-import { FieldRow, UnderlineInput } from "./edit-form-fields";
+import { FieldRow, FieldInput } from "./edit-form-fields";
 import { NotifyToggle } from "./notify-toggle";
 import { ReceiptReviewViewer } from "./receipt-review-viewer";
 import type { DepositReceipt, OperationReceiptsRead, VerifyDepositItem } from "@/lib/remittance-operations/types";
@@ -78,6 +78,10 @@ function verifiedRef(receipts: DepositReceipt[]): string | null {
   }
   return null;
 }
+
+/** The ‹ › switch between receipts: a 36px target with the visible focus ring the base button has. */
+const RECEIPT_SWITCH =
+  "inline-flex size-9 items-center justify-center rounded-md text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40";
 
 /**
  * Presentational deposit review block rendered inside an expanded
@@ -215,14 +219,18 @@ export function DepositReviewSection({
       )}
 
       {current && draft && (
-        <div className="space-y-2">
+        <div
+          data-slot={canVerify ? "deposit-next-step" : undefined}
+          className={canVerify ? "space-y-3 rounded-xl border border-border bg-card-2 p-3" : "space-y-2"}
+        >
+          {canVerify && <h4 className="text-sm font-semibold text-foreground">{t("depositReview.nextStepTitle")}</h4>}
           {unmatched.length > 1 && (
-            <div className="flex items-center justify-center gap-2 text-[10px] text-muted-foreground">
+            <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
               <button
                 type="button"
                 onClick={() => setUnmatchedIndex((i) => Math.max(0, i - 1))}
                 disabled={unmatchedIndex === 0}
-                className="underline underline-offset-2 disabled:opacity-40 disabled:no-underline"
+                className={RECEIPT_SWITCH}
               >
                 ‹
               </button>
@@ -231,7 +239,7 @@ export function DepositReviewSection({
                 type="button"
                 onClick={() => setUnmatchedIndex((i) => Math.min(unmatched.length - 1, i + 1))}
                 disabled={unmatchedIndex === unmatched.length - 1}
-                className="underline underline-offset-2 disabled:opacity-40 disabled:no-underline"
+                className={RECEIPT_SWITCH}
               >
                 ›
               </button>
@@ -244,7 +252,7 @@ export function DepositReviewSection({
             <>
               <div className="space-y-1">
                 <FieldRow label={t("depositReview.amountDeposited")} htmlFor={`deposit-review-amount-${current.compId}`}>
-                <UnderlineInput
+                <FieldInput
                   id={`deposit-review-amount-${current.compId}`}
                   inputMode="numeric"
                   value={draft.amount}
@@ -254,7 +262,7 @@ export function DepositReviewSection({
                 />
                 </FieldRow>
                 <FieldRow label={t("depositReview.transId")} htmlFor={`deposit-review-ref-${current.compId}`}>
-                <UnderlineInput
+                <FieldInput
                   id={`deposit-review-ref-${current.compId}`}
                   className="font-mono"
                   inputMode="numeric"
@@ -269,6 +277,7 @@ export function DepositReviewSection({
               <div className="flex items-center gap-1">
                 <Button
                   type="button"
+                  size="lg"
                   className="flex-1"
                   disabled={busy || items.length === 0}
                   onClick={() => onVerify(items, notify)}
@@ -305,7 +314,7 @@ export function DepositReviewSection({
           {!forcing && (
             <button
               type="button"
-              className="w-full text-center text-xs text-muted-foreground underline underline-offset-2"
+              className="w-full rounded-md py-2 text-center text-xs text-muted-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => setForcing(true)}
             >
               {t("depositReview.force")}

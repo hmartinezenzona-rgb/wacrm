@@ -605,6 +605,7 @@
       "depositReview": {
         "verified": "Depósito verificado",
         "receipt": "Comprobante",
+        "nextStepTitle": "Verificar el depósito",
         "receiptPosition": "{current}/{total}",
         "amountDeposited": "Monto depositado",
         "transId": "TransID",

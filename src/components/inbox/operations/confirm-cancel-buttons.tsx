@@ -51,7 +51,7 @@ export function ConfirmCancelButtons({
         <Button
           type="button"
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           aria-label={cancelText}
           title={cancelText}
           className="text-muted-foreground"
@@ -64,7 +64,7 @@ export function ConfirmCancelButtons({
       <Button
         type={type}
         variant="ghost"
-        size="icon"
+        size="icon-lg"
         aria-label={confirmText}
         title={confirmText}
         aria-busy={pending || undefined}

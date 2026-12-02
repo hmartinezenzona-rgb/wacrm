@@ -1944,10 +1944,11 @@ describe("RemittanceOperationCard", () => {
       expect(accountInput.value).toBe("yaima@example.invalid");
       // The first field takes focus so it is obvious the data is now editable.
       expect(document.activeElement).toBe(nameInput);
-      // Minimalist edit look: a bottom rule on a transparent row, not a filled, fully bordered box.
-      expect(nameInput.parentElement!.className).toContain("border-b");
+      // Boxed field: a full border on a transparent 38px row (not a filled box, not an underline).
+      expect(nameInput.parentElement!.className).toContain("border border-input");
+      expect(nameInput.parentElement!.className).toContain("h-[38px]");
+      expect(nameInput.parentElement!.className).not.toContain("border-b");
       expect(nameInput.parentElement!.className).not.toContain("bg-muted");
-      expect(nameInput.parentElement!.className).not.toContain("rounded-md");
       expect(button(node, "Copy Name")).toBeNull();
       expect(button(node, "Copy Zelle account")).toBeNull();
       expect(node.querySelector("select")).toBeNull();

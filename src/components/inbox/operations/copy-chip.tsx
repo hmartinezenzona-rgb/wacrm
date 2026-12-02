@@ -98,7 +98,7 @@ export function CopyChip({
             </span>
           )}
           <span className="min-w-0 flex-1 break-words font-mono text-xs">{display ?? value}</span>
-          {hint && <span className="shrink-0 text-[10px] text-muted-foreground">{hint}</span>}
+          {hint && <span className="shrink-0 text-xs text-muted-foreground">{hint}</span>}
         </>
       )}
     </button>

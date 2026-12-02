@@ -24,10 +24,12 @@ interface MixedSendBlockProps {
   awaitingDeposit?: boolean;
   /** The open inline completion: it replaces the shares, cards and actions under the header. */
   section?: ReactNode;
+  /** A block of the history list: it keeps its title exactly as it always rendered (the history block is not part of the panel redesign). */
+  history?: boolean;
 }
 
 /** Header over the cards of one mixed send (migration 253): the deposit they share and each member's service and share. */
-export function MixedSendBlock({ members, children, statusChip, depositTransId, actions, section, awaitingDeposit }: MixedSendBlockProps) {
+export function MixedSendBlock({ members, children, statusChip, depositTransId, actions, section, awaitingDeposit, history = false }: MixedSendBlockProps) {
   const t = useTranslations("Inbox.operationsPanel.mixedSend");
   const serviceName = useServiceName();
 
@@ -35,7 +37,7 @@ export function MixedSendBlock({ members, children, statusChip, depositTransId, 
     <section className="space-y-2 rounded-xl border border-dashed border-border p-2">
       <header className="px-1">
         <div className="flex items-center justify-between gap-2">
-          <h4 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t("title")}</h4>
+          <h4 className={`${history ? "text-[10px]" : "text-xs"} font-semibold uppercase tracking-[0.14em] text-muted-foreground`}>{t("title")}</h4>
           {statusChip && <StatusChip status={statusChip.status} label={statusChip.label} />}
         </div>
         <p className="text-sm font-semibold tabular-nums text-foreground">

@@ -130,7 +130,7 @@ export function IdPhotoPicker({ conversationId, selectedWamid, label, disabled =
                         loading="lazy"
                         className="aspect-square w-full rounded-md bg-muted object-cover"
                       />
-                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                         {senderLabel(image.senderType)} · {time}
                       </span>
                     </button>

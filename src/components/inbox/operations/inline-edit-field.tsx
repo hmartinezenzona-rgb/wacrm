@@ -13,7 +13,7 @@ interface InlineEditFieldProps {
   disabled?: boolean;
   inputMode?: "numeric" | "decimal";
   /** "name" renders sans-serif text-sm, matching the read-only name chip;
-   *  every other field ("mono", the default) renders font-mono text-xs,
+   *  every other field ("mono", the default) renders font-mono text-sm,
    *  matching every other read-only chip. */
   variant?: "mono" | "name";
   /** Focus the input on mount — set on the first field of an edit session. */
@@ -23,10 +23,9 @@ interface InlineEditFieldProps {
 /**
  * One inline-editable data row inside a beneficiary's edit mode. Visually
  * replaces a read-only `CopyChip` in the same position: same leading icon,
- * full width, h-8, transparent with only a bottom rule (the field reads as
- * the same row that became editable, not a boxed form), the rule turning to
- * the ring colour plus a soft ring on the wrapper on focus (so clicking the
- * icon area focuses the input too).
+ * full width, a 38px boxed field (full border, 14px text) so it reads as
+ * something to type in, the border turning to the ring colour plus a soft ring
+ * on the wrapper on focus (so clicking the icon area focuses the input too).
  */
 export function InlineEditField({
   id,
@@ -40,10 +39,10 @@ export function InlineEditField({
   variant = "mono",
   autoFocus = false,
 }: InlineEditFieldProps) {
-  const textClassName = variant === "name" ? "font-sans text-sm font-medium" : "font-mono text-xs";
+  const textClassName = variant === "name" ? "font-sans text-sm font-medium" : "font-mono text-sm";
 
   return (
-    <div className="flex h-8 w-full items-center gap-1.5 rounded-sm border-b border-input bg-transparent px-1 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
+    <div className="flex h-[38px] w-full items-center gap-2 rounded-lg border border-input bg-transparent px-2.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40">
       <span className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground" aria-hidden="true">
         {icon}
       </span>

@@ -7,7 +7,7 @@ import { useServiceName } from "@/hooks/use-service-name";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
-import { EDIT_AREA, FieldRow, UNDERLINE_SELECT_TRIGGER, UnderlineInput } from "./edit-form-fields";
+import { EDIT_AREA, FieldRow, BOXED_SELECT_TRIGGER, FieldInput } from "./edit-form-fields";
 import { crearOperacion } from "@/lib/remittance-operations/commands";
 import { OPERATION_SERVICES } from "@/lib/remittance-operations/services";
 
@@ -73,7 +73,7 @@ export function OperationCreateControl({ conversationId, onCreated }: OperationC
       <Button
         type="button"
         variant="ghost"
-        size="icon-xs"
+        size="icon-lg"
         aria-label={t("newOperation")}
         title={t("newOperation")}
         onClick={() => setOpen(true)}
@@ -87,7 +87,7 @@ export function OperationCreateControl({ conversationId, onCreated }: OperationC
     <form onSubmit={handleSubmit} onKeyDown={cancelOnEscape(close)} className={`${EDIT_AREA} w-full`}>
       <FieldRow label={t("serviceChange.label")} htmlFor="new-operation-service">
         <Select id="new-operation-service" value={service} disabled={pending} onValueChange={(value) => setService(value ?? "")}>
-          <SelectTrigger className={UNDERLINE_SELECT_TRIGGER}>
+          <SelectTrigger className={BOXED_SELECT_TRIGGER}>
             {/* Base UI paints the raw value unless it is given the label. */}
             <SelectValue placeholder={t("serviceChange.choose")}>
               {(value) => (value ? serviceName(value as string) : t("serviceChange.choose"))}
@@ -103,7 +103,7 @@ export function OperationCreateControl({ conversationId, onCreated }: OperationC
         </Select>
       </FieldRow>
       <FieldRow label={t("quotedSourceAmount")} htmlFor="new-operation-amount">
-        <UnderlineInput
+        <FieldInput
           id="new-operation-amount"
           inputMode="decimal"
           value={amount}

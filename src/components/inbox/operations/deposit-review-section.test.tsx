@@ -395,6 +395,31 @@ describe("DepositReviewSection", () => {
       ], true);
     });
 
+    it("frames the interactive verification as one next-step box: title, receipt, amount, TransID, bell and Verify", async () => {
+      const { node } = await render();
+
+      const box = node.querySelector<HTMLElement>('[data-slot="deposit-next-step"]')!;
+      expect(box).not.toBeNull();
+      expect(box.querySelector("h4")!.textContent).toBe(T.nextStepTitle);
+      expect(box.querySelector("img")).not.toBeNull();
+      expect(box.querySelector("#deposit-review-amount-comp-1")).not.toBeNull();
+      expect(box.querySelector("#deposit-review-ref-comp-1")).not.toBeNull();
+      expect(box.querySelector("button[aria-pressed]")).not.toBeNull();
+      const verify = Array.from(box.querySelectorAll("button")).find((b) => b.textContent?.trim() === T.verify)!;
+      expect(verify.className).toContain("bg-primary");
+      // The title comes first, the primary action last.
+      expect(box.firstElementChild).toBe(box.querySelector("h4"));
+      expect(box.lastElementChild!.contains(verify)).toBe(true);
+    });
+
+    it("has no next-step box when the receipt is read-only (canVerify false) or there is no receipt to review", async () => {
+      const readOnly = await render({ canVerify: false });
+      expect(readOnly.node.querySelector('[data-slot="deposit-next-step"]')).toBeNull();
+
+      const empty = await render({ data: readModel({ receipts: [] }) });
+      expect(empty.node.querySelector('[data-slot="deposit-next-step"]')).toBeNull();
+    });
+
     it("read-only when canVerify is false: shows values as text, no inputs, no verify/force", async () => {
       const { node } = await render({ canVerify: false });
 

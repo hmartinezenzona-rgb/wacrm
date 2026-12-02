@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
-import { EDIT_AREA, FieldRow, UNDERLINE_SELECT_TRIGGER } from "./edit-form-fields";
+import { EDIT_AREA, FieldRow, BOXED_SELECT_TRIGGER } from "./edit-form-fields";
 import { reasignarBeneficiario } from "@/lib/remittance-operations/commands";
 
 interface ReassignTarget {
@@ -58,7 +58,7 @@ export function BeneficiaryReassignControl({
           disabled={pending}
           onValueChange={(value) => setTargetOperationId(value ?? "")}
         >
-          <SelectTrigger className={UNDERLINE_SELECT_TRIGGER}>
+          <SelectTrigger className={BOXED_SELECT_TRIGGER}>
             {/* Base UI paints the raw value unless it is given the label. */}
             <SelectValue placeholder={t("selectTarget")}>
               {(value) => targets.find((target) => target.id === value)?.label ?? t("selectTarget")}

@@ -49,7 +49,14 @@ export function LabelledConfirmButtons({
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {children}
-      <Button type="button" variant="outline" size="lg" onClick={onCancel} disabled={pending}>
+      <Button
+        type="button"
+        variant="outline"
+        size="lg"
+        className="border-[var(--ops-secondary-border,var(--border))]"
+        onClick={onCancel}
+        disabled={pending}
+      >
         {cancelLabel ?? t("back")}
       </Button>
       <Button

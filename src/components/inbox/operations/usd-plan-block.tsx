@@ -63,7 +63,7 @@ export function UsdPlanView({ read }: { read: UsdPanelRead }) {
       <LineRows lines={visible.lines} testId="usd-used-line" />
       <p className={ROW}>{t("cost", { usdt: formatUsd(visible.investedUsdt) })}</p>
       {visible.shortfallUsd > 0 ? (
-        <p role="status" className="text-[11px] text-status-attention">
+        <p role="status" className="text-xs text-status-attention">
           {t("shortfall", { amount: formatUsd(visible.shortfallUsd) })}
         </p>
       ) : null}

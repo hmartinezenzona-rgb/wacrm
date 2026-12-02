@@ -468,7 +468,7 @@ export function OperationsPanelContainer({ conversationId }: OperationsPanelCont
                   />
                 ));
                 return block.grouped ? (
-                  <MixedSendBlock key={block.members[0]!.mixedGroupId} members={block.members}>
+                  <MixedSendBlock key={block.members[0]!.mixedGroupId} members={block.members} history>
                     {cards}
                   </MixedSendBlock>
                 ) : (

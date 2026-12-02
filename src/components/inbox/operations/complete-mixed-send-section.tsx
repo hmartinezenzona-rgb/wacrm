@@ -97,7 +97,7 @@ export function CompleteMixedSendSection({ conversationId, parts, onClose }: Com
       className="space-y-2 rounded-lg border border-border bg-muted/30 p-3"
       onKeyDown={running ? undefined : cancelOnEscape(close)}
     >
-      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t("title")}</p>
+      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t("title")}</p>
 
       <div className="space-y-2">
         {parts.map((part) => (
@@ -108,7 +108,7 @@ export function CompleteMixedSendSection({ conversationId, parts, onClose }: Com
                 {part.title}
               </h5>
               {doneIds.has(part.id) && (
-                <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                   {t("partDone")}
                 </span>
               )}
@@ -140,12 +140,12 @@ export function CompleteMixedSendSection({ conversationId, parts, onClose }: Com
 
       {notify && (
         <div className="rounded-md border border-border bg-card px-2 py-1.5 text-xs text-foreground">
-          <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t("customerMessageTitle")}</p>
+          <p className="mb-0.5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t("customerMessageTitle")}</p>
           <CustomerMessage text={t("customerMessage")} />
         </div>
       )}
 
-      {showMissing && <p className="text-[11px] text-amber-600 dark:text-amber-400">{t("missing", { count: missing })}</p>}
+      {showMissing && <p className="text-xs text-amber-600 dark:text-amber-400">{t("missing", { count: missing })}</p>}
 
       <ConfirmCancelButtons
         onCancel={close}

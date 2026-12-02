@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { FieldRow, UNDERLINE_SELECT_TRIGGER, UnderlineInput } from "./edit-form-fields";
+import { FieldRow, BOXED_SELECT_TRIGGER, FieldInput } from "./edit-form-fields";
 import { MEXICO_WITHDRAWAL_BANKS, type MexicoBeneficiaryType } from "@/lib/remittance-operations/mexico";
 
 interface MexicoBeneficiaryFieldsProps {
@@ -43,7 +43,7 @@ export function MexicoBeneficiaryFields(props: MexicoBeneficiaryFieldsProps) {
           disabled={props.disabled}
           onValueChange={(value) => props.onTypeChange((value ?? "mexico_cuenta") as MexicoBeneficiaryType)}
         >
-          <SelectTrigger className={UNDERLINE_SELECT_TRIGGER}>
+          <SelectTrigger className={BOXED_SELECT_TRIGGER}>
             <SelectValue>{(value) => (value === "mexico_retiro" ? t("mexicoWithdrawal") : t("mexicoAccount"))}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -54,13 +54,13 @@ export function MexicoBeneficiaryFields(props: MexicoBeneficiaryFieldsProps) {
       </FieldRow>
 
       <FieldRow label={t("name")} htmlFor="add-beneficiary-name">
-        <UnderlineInput id="add-beneficiary-name" value={props.name} onChange={(event) => props.onNameChange(event.target.value)} />
+        <FieldInput id="add-beneficiary-name" value={props.name} onChange={(event) => props.onNameChange(event.target.value)} />
       </FieldRow>
 
       {isAccount ? (
         <>
           <FieldRow label={t("clabe")} htmlFor="add-beneficiary-clabe">
-            <UnderlineInput
+            <FieldInput
               id="add-beneficiary-clabe"
               inputMode="numeric"
               value={props.clabe}
@@ -68,7 +68,7 @@ export function MexicoBeneficiaryFields(props: MexicoBeneficiaryFieldsProps) {
             />
           </FieldRow>
           <FieldRow label={t("bank")} htmlFor="add-beneficiary-bank">
-            <UnderlineInput id="add-beneficiary-bank" value={props.bankName} onChange={(event) => props.onBankNameChange(event.target.value)} />
+            <FieldInput id="add-beneficiary-bank" value={props.bankName} onChange={(event) => props.onBankNameChange(event.target.value)} />
           </FieldRow>
         </>
       ) : (
@@ -80,7 +80,7 @@ export function MexicoBeneficiaryFields(props: MexicoBeneficiaryFieldsProps) {
               disabled={props.disabled}
               onValueChange={(value) => props.onWithdrawalBankChange(value ?? MEXICO_WITHDRAWAL_BANKS[0])}
             >
-              <SelectTrigger className={UNDERLINE_SELECT_TRIGGER}>
+              <SelectTrigger className={BOXED_SELECT_TRIGGER}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -93,7 +93,7 @@ export function MexicoBeneficiaryFields(props: MexicoBeneficiaryFieldsProps) {
             </Select>
           </FieldRow>
           <FieldRow label={t("phone")} htmlFor="add-beneficiary-phone">
-            <UnderlineInput
+            <FieldInput
               id="add-beneficiary-phone"
               inputMode="numeric"
               value={props.phone}
@@ -104,7 +104,7 @@ export function MexicoBeneficiaryFields(props: MexicoBeneficiaryFieldsProps) {
       )}
 
       <FieldRow label={t("amountUsd")} htmlFor="add-beneficiary-amount">
-        <UnderlineInput
+        <FieldInput
           id="add-beneficiary-amount"
           inputMode="decimal"
           value={props.amount}

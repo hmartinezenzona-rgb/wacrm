@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
-import { EDIT_AREA, FieldRow, UNDERLINE_SELECT_TRIGGER } from "./edit-form-fields";
+import { EDIT_AREA, FieldRow, BOXED_SELECT_TRIGGER } from "./edit-form-fields";
 import { moverDeposito } from "@/lib/remittance-operations/commands";
 import type { MatchedDeposit } from "@/lib/remittance-operations/types";
 
@@ -72,12 +72,12 @@ export function ConsumedDepositsControl({ operationId, deposits, targets, onMove
               <span className="font-semibold tabular-nums">
                 {deposit.amount === null ? "" : `${deposit.amount.toLocaleString("en-US")} ${deposit.currency ?? ""}`}
               </span>{" "}
-              <span className="font-mono text-[11px] text-muted-foreground">{deposit.transId}</span>
+              <span className="font-mono text-xs text-muted-foreground">{deposit.transId}</span>
             </div>
             <Button
               type="button"
               variant="ghost"
-              size="icon-xs"
+              size="icon-lg"
               aria-label={t("depositMove.button")}
               title={t("depositMove.button")}
               onClick={() => {
@@ -94,7 +94,7 @@ export function ConsumedDepositsControl({ operationId, deposits, targets, onMove
               <p className="text-muted-foreground">{t("depositMove.warning")}</p>
               <FieldRow label={t("depositMove.choose")} htmlFor={`deposit-move-${deposit.transId}`}>
                 <Select id={`deposit-move-${deposit.transId}`} value={choice} disabled={pending} onValueChange={(value) => setChoice(value ?? "")}>
-                  <SelectTrigger className={UNDERLINE_SELECT_TRIGGER}>
+                  <SelectTrigger className={BOXED_SELECT_TRIGGER}>
                     {/* Base UI paints the raw value unless it is given the label. */}
                     <SelectValue placeholder={t("depositMove.choose")}>
                       {(value) =>

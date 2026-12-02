@@ -6,7 +6,7 @@ import { useServiceName } from "@/hooks/use-service-name";
 import { toast } from "sonner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
-import { EDIT_AREA, FieldPair, FieldRow, PairCell, UNDERLINE_SELECT_TRIGGER, UnderlineInput } from "./edit-form-fields";
+import { EDIT_AREA, FieldPair, FieldRow, PairCell, BOXED_SELECT_TRIGGER, FieldInput } from "./edit-form-fields";
 import type { CalculatorRates } from "@/lib/calculator/ledger-read-model";
 import { cambiarServicio, corregirOperacion, fetchCalculatorRates } from "@/lib/remittance-operations/commands";
 import { destinationCurrencyOf, previewDestinationAmount } from "@/lib/remittance-operations/destination-quote";
@@ -149,7 +149,7 @@ export function OperationCorrectionForm({ operation, onDone, onCancel }: Operati
   }
 
   const depositInput = (
-    <UnderlineInput
+    <FieldInput
       id="operation-quoted-source-amount"
       value={quotedSourceAmount}
       onChange={(event) => setQuotedSourceAmount(event.target.value)}
@@ -160,7 +160,7 @@ export function OperationCorrectionForm({ operation, onDone, onCancel }: Operati
     <form onSubmit={handleSubmit} onKeyDown={cancelOnEscape(onCancel)} className={EDIT_AREA}>
       <FieldRow label={t("serviceChange.label")} htmlFor="operation-service">
         <Select id="operation-service" value={service} disabled={pending} onValueChange={(v) => setService(v ?? "")}>
-          <SelectTrigger className={UNDERLINE_SELECT_TRIGGER}>
+          <SelectTrigger className={BOXED_SELECT_TRIGGER}>
             {/* Base UI paints the raw value unless it is given the label. */}
             <SelectValue placeholder={t("serviceChange.choose")}>
               {(v) =>
@@ -188,7 +188,7 @@ export function OperationCorrectionForm({ operation, onDone, onCancel }: Operati
           </PairCell>
           <PairCell label={t("quotedDestinationAmount")} htmlFor="operation-quoted-destination-amount">
             <div className="flex items-center gap-1">
-              <UnderlineInput
+              <FieldInput
                 id="operation-quoted-destination-amount"
                 value={shownDestinationAmount}
                 placeholder={shownDestinationAmount === "" && (serviceChanged || depositChanged) ? t("recalculatedOnSave") : undefined}
@@ -202,7 +202,7 @@ export function OperationCorrectionForm({ operation, onDone, onCancel }: Operati
         </FieldPair>
       )}
       <FieldRow label={t("depositMethod")} htmlFor="operation-deposit-method">
-        <UnderlineInput
+        <FieldInput
           id="operation-deposit-method"
           value={depositMethod}
           onChange={(event) => setDepositMethod(event.target.value)}

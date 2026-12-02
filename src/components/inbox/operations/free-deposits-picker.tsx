@@ -75,12 +75,12 @@ export function FreeDepositsPicker({ operationId, busy, onLink }: FreeDepositsPi
                   {formatReceived(deposit.receivedAt)}
                   {deposit.holder ? ` · ${deposit.holder}` : ""}
                 </p>
-                <p className="truncate font-mono text-[11px] text-muted-foreground">{deposit.transId}</p>
+                <p className="truncate font-mono text-xs text-muted-foreground">{deposit.transId}</p>
               </div>
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon-lg"
                 aria-label={t("freeDeposits.link")}
                 title={t("freeDeposits.link")}
                 disabled={busy}

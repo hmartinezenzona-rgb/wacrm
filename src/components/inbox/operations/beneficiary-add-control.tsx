@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useServiceName } from "@/hooks/use-service-name";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
-import { EDIT_AREA, FieldRow, UNDERLINE_SELECT_TRIGGER, UnderlineInput } from "./edit-form-fields";
+import { EDIT_AREA, FieldRow, BOXED_SELECT_TRIGGER, FieldInput } from "./edit-form-fields";
 import { IdPhotoFormRow } from "./beneficiary-id-photo";
 import { agregarBeneficiario } from "@/lib/remittance-operations/commands";
 import { buildMexicoBeneficiaryDatos, MEXICO_WITHDRAWAL_BANKS, type MexicoBeneficiaryType } from "@/lib/remittance-operations/mexico";
@@ -254,7 +254,7 @@ export function BeneficiaryAddControl({ operationId, conversationId, serviceType
     return (
       <form {...formProps}>
         <FieldRow label={t("phone")} htmlFor="add-beneficiary-phone">
-          <UnderlineInput
+          <FieldInput
             id="add-beneficiary-phone"
             inputMode="numeric"
             value={phone}
@@ -278,7 +278,7 @@ export function BeneficiaryAddControl({ operationId, conversationId, serviceType
       <form {...formProps}>
         {textFields.map((field) => (
           <FieldRow key={field.id} label={field.label} htmlFor={`add-beneficiary-${field.id}`}>
-            <UnderlineInput
+            <FieldInput
               id={`add-beneficiary-${field.id}`}
               inputMode={field.numeric ? "numeric" : undefined}
               value={field.value}
@@ -287,14 +287,14 @@ export function BeneficiaryAddControl({ operationId, conversationId, serviceType
           </FieldRow>
         ))}
         <FieldRow label={`${t("amount")} (GYD)`} htmlFor="add-beneficiary-amount">
-          <UnderlineInput
+          <FieldInput
             id="add-beneficiary-amount"
             inputMode="decimal"
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
           />
         </FieldRow>
-        <p className="text-[11px] text-muted-foreground">{t("comboMinimumHint")}</p>
+        <p className="text-xs text-muted-foreground">{t("comboMinimumHint")}</p>
         {actions}
       </form>
     );
@@ -328,7 +328,7 @@ export function BeneficiaryAddControl({ operationId, conversationId, serviceType
   const typePicker = serviceFixesType ? null : (
       <FieldRow label={t("beneficiaryTypeLabel")} htmlFor="add-beneficiary-type">
         <Select id="add-beneficiary-type" value={beneficiaryType} disabled={pending} onValueChange={(v) => setPickedType(v ?? "cuban_card")}>
-          <SelectTrigger className={UNDERLINE_SELECT_TRIGGER}>
+          <SelectTrigger className={BOXED_SELECT_TRIGGER}>
             {/* Base UI paints the raw value unless it is given the label. */}
             <SelectValue>{(v) => serviceName((v as string) || beneficiaryType)}</SelectValue>
           </SelectTrigger>
@@ -348,10 +348,10 @@ export function BeneficiaryAddControl({ operationId, conversationId, serviceType
       <form {...formProps}>
         {typePicker}
         <FieldRow label={t("name")} htmlFor="add-beneficiary-name">
-          <UnderlineInput id="add-beneficiary-name" value={name} onChange={(event) => setName(event.target.value)} />
+          <FieldInput id="add-beneficiary-name" value={name} onChange={(event) => setName(event.target.value)} />
         </FieldRow>
         <FieldRow label={t("phone")} htmlFor="add-beneficiary-phone">
-          <UnderlineInput
+          <FieldInput
             id="add-beneficiary-phone"
             inputMode="numeric"
             value={phone}
@@ -359,7 +359,7 @@ export function BeneficiaryAddControl({ operationId, conversationId, serviceType
           />
         </FieldRow>
         <FieldRow label={t("address")} htmlFor="add-beneficiary-address">
-          <UnderlineInput id="add-beneficiary-address" value={address} onChange={(event) => setAddress(event.target.value)} />
+          <FieldInput id="add-beneficiary-address" value={address} onChange={(event) => setAddress(event.target.value)} />
         </FieldRow>
         {conversationId && <IdPhotoFormRow conversationId={conversationId} value={photoWamid} disabled={pending} onChange={setPhotoWamid} />}
         {actions}
@@ -374,10 +374,10 @@ export function BeneficiaryAddControl({ operationId, conversationId, serviceType
       {isZelle ? (
         <>
           <FieldRow label={t("name")} htmlFor="add-beneficiary-name">
-            <UnderlineInput id="add-beneficiary-name" value={name} onChange={(event) => setName(event.target.value)} />
+            <FieldInput id="add-beneficiary-name" value={name} onChange={(event) => setName(event.target.value)} />
           </FieldRow>
           <FieldRow label={t("zelleAccount")} htmlFor="add-beneficiary-zelle-account">
-            <UnderlineInput
+            <FieldInput
               id="add-beneficiary-zelle-account"
               value={zelleAccount}
               onChange={(event) => setZelleAccount(event.target.value)}
@@ -387,7 +387,7 @@ export function BeneficiaryAddControl({ operationId, conversationId, serviceType
       ) : (
         <>
           <FieldRow label={t("card")} htmlFor="add-beneficiary-card-number">
-            <UnderlineInput
+            <FieldInput
               id="add-beneficiary-card-number"
               inputMode="numeric"
               value={cardNumber}
@@ -395,7 +395,7 @@ export function BeneficiaryAddControl({ operationId, conversationId, serviceType
             />
           </FieldRow>
           <FieldRow label={t("phone")} htmlFor="add-beneficiary-phone">
-            <UnderlineInput
+            <FieldInput
               id="add-beneficiary-phone"
               inputMode="numeric"
               value={phone}
@@ -406,7 +406,7 @@ export function BeneficiaryAddControl({ operationId, conversationId, serviceType
       )}
 
       <FieldRow label={`${t("amount")} (${currency})`} htmlFor="add-beneficiary-amount">
-        <UnderlineInput
+        <FieldInput
           id="add-beneficiary-amount"
           inputMode="decimal"
           value={amount}

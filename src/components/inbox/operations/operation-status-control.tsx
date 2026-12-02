@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
-import { EDIT_AREA, FieldRow, UNDERLINE_SELECT_TRIGGER } from "./edit-form-fields";
+import { EDIT_AREA, FieldRow, BOXED_SELECT_TRIGGER } from "./edit-form-fields";
 import { NotifyToggle } from "./notify-toggle";
 import { cambiarEstado } from "@/lib/remittance-operations/commands";
 
@@ -50,7 +50,7 @@ export function OperationStatusControl({ operationId, currentStatus, onDone, onC
     <form onSubmit={handleSubmit} onKeyDown={cancelOnEscape(onCancel)} className={EDIT_AREA}>
       <FieldRow label={t("changeStatus")} htmlFor="operation-new-status">
         <Select id="operation-new-status" value={estado} disabled={pending} onValueChange={(value) => setEstado(value ?? "")}>
-          <SelectTrigger className={UNDERLINE_SELECT_TRIGGER}>
+          <SelectTrigger className={BOXED_SELECT_TRIGGER}>
             {/* Base UI paints the raw value unless it is given the label. */}
             <SelectValue placeholder={t("changeStatus")}>
               {(value) => (value ? t(`status.${value as string}`) : t("changeStatus"))}

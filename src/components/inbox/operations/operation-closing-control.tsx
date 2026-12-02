@@ -114,7 +114,7 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
       {error && <p className="text-xs text-destructive">{error}</p>}
 
       {askService && (
-        <div className="flex items-center justify-end gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-1">
           {SERVICES.map((method) => {
             const label = serviceName(method);
             const selected = service === method;
@@ -123,7 +123,7 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
                 key={method}
                 type="button"
                 variant="outline"
-                size="icon-sm"
+                size="icon-lg"
                 aria-label={label}
                 title={label}
                 aria-pressed={selected}

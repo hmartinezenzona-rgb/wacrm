@@ -26,7 +26,7 @@ export function NotifyToggle({ notify, onChange, disabled }: NotifyToggleProps) 
     <Button
       type="button"
       variant="ghost"
-      size="icon-sm"
+      size="icon-lg"
       aria-pressed={notify}
       aria-label={label}
       title={label}

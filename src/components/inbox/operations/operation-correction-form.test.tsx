@@ -477,13 +477,16 @@ describe("OperationCorrectionForm", () => {
     });
   });
 
-  it("is an unboxed edit area with icon-only check and X, and Escape in a field cancels", async () => {
+  it("is an unboxed edit area with boxed fields, icon-only check and X, and Escape in a field cancels", async () => {
     const { node, root, onCancel } = await render(operation());
 
     const form = node.querySelector("form")!;
     expect(form.className).not.toContain("bg-muted");
     expect(form.className).not.toContain("rounded-md");
-    expect(node.querySelector("input")!.className).toContain("border-b");
+    // The fields are boxed (full border, 38px tall) so they read as something to type in; the area itself is not.
+    expect(node.querySelector("input")!.className).toContain("border border-input");
+    expect(node.querySelector("input")!.className).toContain("h-[38px]");
+    expect(node.querySelector("input")!.className).not.toContain("border-b");
     expect(node.querySelector(`button[aria-label="${en.Inbox.operationsPanel.save}"]`)!.getAttribute("type")).toBe("submit");
     expect(Array.from(node.querySelectorAll("button")).every((b) => (b.textContent ?? "").trim() === "")).toBe(true);
 

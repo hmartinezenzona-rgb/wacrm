@@ -6,26 +6,26 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 /**
- * Shared look of the panel's edit fields: transparent, a bottom rule, no side
- * or top borders, h-8 / text-sm, the rule turning to the ring colour on focus.
- * Tokens only, so it reads the same in the light and dark themes.
+ * Shared look of the panel's edit fields: a boxed field (full border, 38px tall, 14px text) so it reads as something to
+ * type in. The border is `--input`, which the warm dark scope (`.ops-panel`) sets to #6b685f, 3:1 against the ground;
+ * the ring colour on focus is the accent. Tokens only, so light and dark both follow.
  */
-export const UNDERLINE_FIELD =
-  "h-8 rounded-none border-0 border-b border-input bg-transparent px-1 text-sm shadow-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:bg-transparent dark:bg-transparent dark:disabled:bg-transparent";
+export const BOXED_FIELD =
+  "h-[38px] rounded-lg border border-input bg-transparent px-2.5 text-sm shadow-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 disabled:bg-transparent dark:bg-transparent dark:disabled:bg-transparent";
 
 /** Same look for a Select trigger (full width). */
-export const UNDERLINE_SELECT_TRIGGER = `${UNDERLINE_FIELD} w-full min-w-0 justify-between py-0 pl-1 pr-1 data-[size=default]:h-8 dark:hover:bg-transparent`;
+export const BOXED_SELECT_TRIGGER = `${BOXED_FIELD} w-full min-w-0 justify-between py-0 pl-1 pr-1 data-[size=default]:h-[38px] dark:hover:bg-transparent`;
 
-export const FIELD_LABEL = "text-[11px] font-normal text-muted-foreground";
+export const FIELD_LABEL = "text-xs font-normal text-muted-foreground";
 
-export function UnderlineInput({ className, ...props }: ComponentProps<typeof Input>) {
-  return <Input className={cn(UNDERLINE_FIELD, className)} {...props} />;
+export function FieldInput({ className, ...props }: ComponentProps<typeof Input>) {
+  return <Input className={cn(BOXED_FIELD, className)} {...props} />;
 }
 
 /** One label-left row: small muted label, then the field filling the rest. */
 export function FieldRow({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[5.5rem_1fr] items-center gap-x-2">
+    <div className="grid grid-cols-[6rem_1fr] items-center gap-x-2">
       <Label htmlFor={htmlFor} className={`${FIELD_LABEL} truncate`} title={label}>
         {label}
       </Label>
@@ -51,4 +51,4 @@ export function PairCell({ label, htmlFor, children }: { label: string; htmlFor:
 }
 
 /** Left rule that marks an edit area as part of the card without boxing it. */
-export const EDIT_AREA = "space-y-1 border-l-2 border-border pl-2";
+export const EDIT_AREA = "space-y-2 border-l-2 border-border pl-2";

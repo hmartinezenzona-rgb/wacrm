@@ -512,7 +512,7 @@ export function RemittanceOperationCard({
     const canMove = editable && otherOpenOperations.length > 0;
     return (
       <DropdownMenu>
-        <DropdownMenuTrigger aria-label={label} title={label} className={cn(buttonVariants({ variant: "ghost", size: "icon-xs" }))}>
+        <DropdownMenuTrigger aria-label={label} title={label} className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }))}>
           <MoreHorizontal aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-40">
@@ -548,7 +548,7 @@ export function RemittanceOperationCard({
               <DropdownMenuTrigger
                 aria-label={t("moreActions")}
                 title={t("moreActions")}
-                className={cn(buttonVariants({ variant: "ghost", size: "icon-xs" }))}
+                className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }))}
               >
                 <MoreHorizontal aria-hidden="true" />
               </DropdownMenuTrigger>
@@ -591,7 +591,7 @@ export function RemittanceOperationCard({
             <Button
               type="button"
               variant="ghost"
-              size="icon-xs"
+              size="icon-lg"
               aria-label={t("editOperation")}
               title={t("editOperation")}
               onClick={() => toggleForm({ kind: "operation" })}
@@ -750,7 +750,7 @@ export function RemittanceOperationCard({
           {!isVisa(operation) && (
           <div className="border-t border-border pt-2.5">
             <div className="flex min-h-6 items-center gap-1">
-              <h4 className="flex flex-1 items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              <h4 className="flex flex-1 items-center gap-1 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                 {t("deliverTo")}
                 {isLocked("beneficiaries") && <Lock size={12} aria-label={t("lockedByOperator")} />}
               </h4>
@@ -765,7 +765,7 @@ export function RemittanceOperationCard({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
+                  size="icon-lg"
                   aria-label={t("addBeneficiary")}
                   title={t("addBeneficiary")}
                   onClick={() => toggleForm({ kind: "addBeneficiary" })}

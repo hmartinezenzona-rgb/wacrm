@@ -4,7 +4,8 @@ import { useState, type ChangeEvent } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, Banknote, CircleCheck, Hash } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
+import { cancelOnEscape } from "./confirm-cancel-buttons";
+import { ConfirmMessage, LabelledConfirmButtons } from "./worded-confirm";
 import { FieldRow, UnderlineInput } from "./edit-form-fields";
 import { NotifyToggle } from "./notify-toggle";
 import { ReceiptReviewViewer } from "./receipt-review-viewer";
@@ -312,16 +313,16 @@ export function DepositReviewSection({
           )}
 
           {forcing && (
-            <div className="border-l-2 border-border pl-2" onKeyDown={busy ? undefined : cancelOnEscape(cancelForce)}>
-              <ConfirmCancelButtons
+            <div className="space-y-2 border-l-2 border-border pl-2" onKeyDown={busy ? undefined : cancelOnEscape(cancelForce)}>
+              <ConfirmMessage>{t("depositReview.forceMessage")}</ConfirmMessage>
+              <LabelledConfirmButtons
                 onCancel={cancelForce}
                 onConfirm={confirmForce}
-                cancelLabel={t("depositReview.cancel")}
                 confirmLabel={t("depositReview.forceConfirm")}
                 pending={busy}
               >
                 <NotifyToggle notify={notify} onChange={setNotify} disabled={busy} />
-              </ConfirmCancelButtons>
+              </LabelledConfirmButtons>
             </div>
           )}
         </>

@@ -119,11 +119,11 @@ function textButton(node: Element, text: string) {
 }
 
 function forceConfirmButton(node: Element) {
-  return node.querySelector<HTMLButtonElement>(`button[aria-label="${T.forceConfirm}"]`)!;
+  return textButton(node, T.forceConfirm)!;
 }
 
-function cancelIconButton(node: Element) {
-  return node.querySelector<HTMLButtonElement>(`button[aria-label="${T.cancel}"]`)!;
+function backButton(node: Element) {
+  return textButton(node, en.Inbox.operationsPanel.back)!;
 }
 
 describe("DepositReviewSection", () => {
@@ -438,21 +438,24 @@ describe("DepositReviewSection", () => {
       expect(onForce).toHaveBeenCalledWith(false);
     });
 
-    it("force form is icon-only: no reason label or input, bell on by default, check confirms and X cancels", async () => {
+    it("force form is worded: it says what happens, bell on by default, a labelled action confirms and Back cancels", async () => {
       const { node, onForce } = await render();
 
       await act(async () => textButton(node, T.force)!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 
       expect(node.querySelector("#deposit-review-force-reason")).toBeNull();
       expect(node.textContent).not.toContain("Reason");
-      expect(textButton(node, T.forceConfirm)).toBeUndefined();
+      expect(node.textContent).toContain(T.forceMessage);
+      expect(textButton(node, T.forceConfirm)).not.toBeUndefined();
+      expect(node.querySelector(`button[aria-label="${T.forceConfirm}"]`)).toBeNull();
+      expect(node.querySelector(`button[aria-label="${T.cancel}"]`)).toBeNull();
       const bells = Array.from(node.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"));
       expect(bells.some((b) => b.getAttribute("aria-pressed") === "true")).toBe(true);
       expect(forceConfirmButton(node).disabled).toBe(false);
-      expect(forceConfirmButton(node).className).toContain("text-emerald-600");
+      expect(forceConfirmButton(node).className).toContain("bg-primary");
 
-      await act(async () => cancelIconButton(node).dispatchEvent(new MouseEvent("click", { bubbles: true })));
-      expect(node.querySelector(`button[aria-label="${T.forceConfirm}"]`)).toBeNull();
+      await act(async () => backButton(node).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      expect(textButton(node, T.forceConfirm)).toBeUndefined();
       expect(onForce).not.toHaveBeenCalled();
 
       await act(async () => textButton(node, T.force)!.dispatchEvent(new MouseEvent("click", { bubbles: true })));

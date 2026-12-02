@@ -261,7 +261,7 @@ describe("DepositReviewContainer", () => {
 
     const forceToggle = textButton(node, T.force)!;
     await act(async () => forceToggle.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    const forceConfirm = node.querySelector<HTMLButtonElement>(`button[aria-label="${T.forceConfirm}"]`)!;
+    const forceConfirm = Array.from(node.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === T.forceConfirm)!;
     await act(async () => forceConfirm.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     await flush();
 
@@ -281,7 +281,7 @@ describe("DepositReviewContainer", () => {
 
     const forceToggle = textButton(node, T.force)!;
     await act(async () => forceToggle.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    const forceConfirm = node.querySelector<HTMLButtonElement>(`button[aria-label="${T.forceConfirm}"]`)!;
+    const forceConfirm = Array.from(node.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === T.forceConfirm)!;
     await act(async () => forceConfirm.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     await flush();
 

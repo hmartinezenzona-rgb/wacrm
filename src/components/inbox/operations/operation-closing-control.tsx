@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { parseDeleteRefusal } from "@/lib/remittance-operations/delete-refusal";
 import { parseDeliveryRefusal } from "@/lib/remittance-operations/delivery-refusal";
 import { cerrarOperacionManual, eliminarOperacion } from "@/lib/remittance-operations/commands";
-import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
+import { cancelOnEscape } from "./confirm-cancel-buttons";
+import { ConfirmMessage, LabelledConfirmButtons } from "./worded-confirm";
 import { NotifyToggle } from "./notify-toggle";
 import { CupPlanBlock } from "./cup-plan-block";
 import { MethodIcon } from "./operation-icons";
@@ -108,7 +109,8 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
   }
 
   return (
-    <div className="space-y-1 border-l-2 border-border pl-2" onKeyDown={cancelOnEscape(onCancel)}>
+    <div className="space-y-2 border-l-2 border-border pl-2" onKeyDown={cancelOnEscape(onCancel)}>
+      <ConfirmMessage>{isClose ? t("closing.closeMessage") : t("closing.deleteMessage")}</ConfirmMessage>
       {error && <p className="text-xs text-destructive">{error}</p>}
 
       {askService && (
@@ -153,15 +155,16 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
         <CupPlanBlock operationId={operationId} sourceCardId={cupSourceCardId} onSourceCardChange={setCupSourceCardId} />
       )}
 
-      <ConfirmCancelButtons
+      <LabelledConfirmButtons
         onCancel={onCancel}
         onConfirm={handleConfirm}
         confirmLabel={confirmLabel}
+        destructive={!isClose}
         pending={pending}
         confirmDisabled={askService && service === null}
       >
         {isClose && <NotifyToggle notify={notify} onChange={setNotify} disabled={pending} />}
-      </ConfirmCancelButtons>
+      </LabelledConfirmButtons>
     </div>
   );
 }

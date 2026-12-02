@@ -31,8 +31,9 @@ const S = en.Inbox.operationsPanel.mixedSend;
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => document.body.replaceChildren());
 
+/** A button by its accessible name: its visible text, or its aria-label when it is icon-only (the bell). */
 const byLabel = (label: string) =>
-  Array.from(document.body.querySelectorAll("button")).find((b) => b.getAttribute("aria-label") === label) as HTMLButtonElement;
+  Array.from(document.body.querySelectorAll("button")).find((b) => (b.textContent?.trim() || b.getAttribute("aria-label")) === label) as HTMLButtonElement;
 
 async function open(onDone = vi.fn(), onCancel = vi.fn()) {
   const { MixedCloseControl } = await import("./mixed-close-control");
@@ -44,6 +45,16 @@ async function open(onDone = vi.fn(), onCancel = vi.fn()) {
 }
 
 describe("MixedCloseControl", () => {
+  it("says what happens to the whole send and offers a labelled Back and a labelled action", async () => {
+    const { root } = await open();
+
+    expect(document.body.textContent).toContain(S.closeMessage.replace("{count}", "2"));
+    expect(byLabel(S.closeConfirm).textContent?.trim()).toBe(S.closeConfirm);
+    expect(byLabel(en.Inbox.operationsPanel.back).textContent?.trim()).toBe(en.Inbox.operationsPanel.back);
+    expect(document.body.querySelector(`button[aria-label="${en.Inbox.operationsPanel.cancel}"]`)).toBeNull();
+    await act(async () => root.unmount());
+  });
+
   it("closes every member through the per-operation close, in order, with the bell off by default", async () => {
     cerrarOperacionManual.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: "x" });
     const { root, onDone } = await open();
@@ -106,10 +117,10 @@ describe("MixedCloseControl", () => {
     await act(async () => root.unmount());
   });
 
-  it("cancels from the X without closing anything", async () => {
+  it("goes back without closing anything", async () => {
     const { root, onCancel } = await open();
 
-    await act(async () => byLabel(en.Inbox.operationsPanel.cancel).click());
+    await act(async () => byLabel(en.Inbox.operationsPanel.back).click());
 
     expect(cerrarOperacionManual).not.toHaveBeenCalled();
     expect(onCancel).toHaveBeenCalledTimes(1);

@@ -42,8 +42,10 @@ afterEach(() => {
 
 const t = en.Inbox.operationsPanel.closing;
 
+/** A button by its accessible name: its visible text, or its aria-label when it is icon-only (the bell). */
 function buttonByLabel(node: Element, label: string): HTMLButtonElement {
-  return node.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+  const buttons = Array.from(node.querySelectorAll("button"));
+  return (buttons.find((b) => b.getAttribute("aria-label") === label) ?? buttons.find((b) => b.textContent?.trim() === label)) as HTMLButtonElement;
 }
 
 async function render(
@@ -80,28 +82,48 @@ const SERVICE_LABELS = {
 };
 
 describe("OperationClosingControl", () => {
-  it("has no reason field and no text buttons, only icon buttons with accessible names", async () => {
+  it("has no reason field; it says what happens and offers a labelled Back and a labelled action", async () => {
     const { node, root } = await render("close");
 
     expect(node.querySelector("textarea")).toBeNull();
     expect(node.querySelector("label")).toBeNull();
+    expect(node.textContent).toContain(t.closeMessage);
     const confirm = buttonByLabel(node, t.closeConfirm);
-    const cancel = buttonByLabel(node, en.Inbox.operationsPanel.cancel);
-    expect(confirm).not.toBeNull();
-    expect(cancel).not.toBeNull();
-    expect(confirm.textContent?.trim()).toBe("");
-    expect(cancel.textContent?.trim()).toBe("");
-    expect(confirm.title).toBe(t.closeConfirm);
-    expect(confirm.querySelector("svg")).not.toBeNull();
-    expect(confirm.className).toContain("emerald");
+    const back = buttonByLabel(node, en.Inbox.operationsPanel.back);
+    expect(confirm).toBeDefined();
+    expect(back).toBeDefined();
+    // Words, not icons: the visible text is the accessible name, so there is no aria-label to contradict it.
+    expect(confirm.textContent?.trim()).toBe(t.closeConfirm);
+    expect(back.textContent?.trim()).toBe(en.Inbox.operationsPanel.back);
+    expect(confirm.hasAttribute("aria-label")).toBe(false);
+    expect(back.hasAttribute("aria-label")).toBe(false);
+    // The old icon-only pair is gone.
+    expect(node.querySelector(`button[aria-label="${en.Inbox.operationsPanel.cancel}"]`)).toBeNull();
+    expect(confirm.className).not.toContain("emerald");
     await act(async () => root.unmount());
+  });
+
+  it("delete: says it disappears and cannot be undone, with a destructive labelled action", async () => {
+    const { node, root } = await render("delete");
+
+    expect(node.textContent).toContain(t.deleteMessage);
+    const confirm = buttonByLabel(node, t.deleteConfirm);
+    expect(confirm.textContent?.trim()).toBe(t.deleteConfirm);
+    expect(confirm.className).toContain("bg-destructive/10");
+    expect(buttonByLabel(node, en.Inbox.operationsPanel.back)).toBeDefined();
+    // The close action is the primary button, not the red one.
+    const close = await render("close");
+    expect(buttonByLabel(close.node, t.closeConfirm).className).toContain("bg-primary");
+    expect(buttonByLabel(close.node, t.closeConfirm).className).not.toContain("bg-destructive/10");
+    await act(async () => root.unmount());
+    await act(async () => close.root.unmount());
   });
 
   it("close: confirm sends notify=false by default (bell off) and no reason, then onDone", async () => {
     cerrarOperacionManual.mockResolvedValue({ ok: true, newStatus: "completed", completedAt: null });
     const { node, root, onDone } = await render("close");
 
-    expect(node.textContent).toBe(""); // no explanatory text (owner, 2026-10-03)
+    expect(node.textContent).toContain(t.closeMessage); // the redesign (owner, 2026-12-01) states what happens
     const bell = node.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
     expect(bell.getAttribute("aria-pressed")).toBe("false");
     expect(bell.getAttribute("aria-label")).toBe(en.Inbox.operationsPanel.notify.off);
@@ -157,7 +179,7 @@ describe("OperationClosingControl", () => {
     eliminarOperacion.mockResolvedValue({ ok: true, newStatus: "cancelled" });
     const { node, root, onDone } = await render("delete");
 
-    expect(node.textContent).toBe(""); // no explanatory text (owner, 2026-10-03)
+    expect(node.textContent).toContain(t.deleteMessage); // the redesign (owner, 2026-12-01) states what happens
     expect(node.querySelector("button[aria-pressed]")).toBeNull();
     await act(async () => buttonByLabel(node, t.deleteConfirm).click());
 
@@ -181,7 +203,7 @@ describe("OperationClosingControl", () => {
   it("cancel calls onCancel without any command", async () => {
     const { node, root, onCancel } = await render("close");
 
-    await act(async () => buttonByLabel(node, en.Inbox.operationsPanel.cancel).click());
+    await act(async () => buttonByLabel(node, en.Inbox.operationsPanel.back).click());
 
     expect(onCancel).toHaveBeenCalled();
     expect(cerrarOperacionManual).not.toHaveBeenCalled();
@@ -281,7 +303,7 @@ describe("OperationClosingControl", () => {
     it("shows no icons for delete, nor for close when a beneficiary or method exists", async () => {
       for (const [kind, needs] of [["delete", true], ["close", false], ["close", undefined]] as const) {
         const { node, root } = await render(kind, vi.fn(), vi.fn(), needs);
-        for (const label of labels) expect(buttonByLabel(node, label)).toBeNull();
+        for (const label of labels) expect(buttonByLabel(node, label)).toBeUndefined();
         await act(async () => root.unmount());
         document.body.replaceChildren();
       }

@@ -4,7 +4,8 @@ import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { cerrarOperacionManual } from "@/lib/remittance-operations/commands";
 import { parseDeliveryRefusal } from "@/lib/remittance-operations/delivery-refusal";
-import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
+import { cancelOnEscape } from "./confirm-cancel-buttons";
+import { ConfirmMessage, LabelledConfirmButtons } from "./worded-confirm";
 import { NotifyToggle } from "./notify-toggle";
 
 interface MixedCloseControlProps {
@@ -52,14 +53,15 @@ export function MixedCloseControl({ operationIds, onDone, onCancel }: MixedClose
   }
 
   return (
-    <div className="space-y-1 border-l-2 border-border pl-2" onKeyDown={pending ? undefined : cancelOnEscape(onCancel)}>
+    <div className="space-y-2 border-l-2 border-border pl-2" onKeyDown={pending ? undefined : cancelOnEscape(onCancel)}>
+      <ConfirmMessage>{tGroup("closeMessage", { count: operationIds.length })}</ConfirmMessage>
       {error && <p className="text-xs text-destructive">{error}</p>}
       {doneCount > 0 && (
         <p className="text-xs text-muted-foreground">{tGroup("closeProgress", { done: doneCount, total: operationIds.length })}</p>
       )}
-      <ConfirmCancelButtons onCancel={onCancel} onConfirm={handleConfirm} confirmLabel={tGroup("closeConfirm")} cancelLabel={t("cancel")} pending={pending}>
+      <LabelledConfirmButtons onCancel={onCancel} onConfirm={handleConfirm} confirmLabel={tGroup("closeConfirm")} pending={pending}>
         <NotifyToggle notify={notify} onChange={setNotify} disabled={pending} />
-      </ConfirmCancelButtons>
+      </LabelledConfirmButtons>
     </div>
   );
 }

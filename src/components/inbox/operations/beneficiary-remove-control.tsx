@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
+import { cancelOnEscape } from "./confirm-cancel-buttons";
+import { ConfirmMessage, LabelledConfirmButtons } from "./worded-confirm";
 import { quitarBeneficiario } from "@/lib/remittance-operations/commands";
 
 interface BeneficiaryRemoveControlProps {
@@ -35,15 +36,10 @@ export function BeneficiaryRemoveControl({ beneficiaryId, onDone, onCancel }: Be
   }
 
   return (
-    <div className="space-y-1 border-l-2 border-border pl-2" onKeyDown={cancelOnEscape(onCancel)}>
-      <p className="text-xs text-muted-foreground">{t("removeBeneficiaryWarning")}</p>
+    <div className="space-y-2 border-l-2 border-border pl-2" onKeyDown={cancelOnEscape(onCancel)}>
+      <ConfirmMessage>{t("removeBeneficiaryWarning")}</ConfirmMessage>
       {error && <p className="text-xs text-destructive">{error}</p>}
-      <ConfirmCancelButtons
-        onCancel={onCancel}
-        onConfirm={handleConfirm}
-        confirmLabel={t("confirmRemoveBeneficiary")}
-        pending={pending}
-      />
+      <LabelledConfirmButtons onCancel={onCancel} onConfirm={handleConfirm} confirmLabel={t("confirmRemoveBeneficiary")} pending={pending} />
     </div>
   );
 }

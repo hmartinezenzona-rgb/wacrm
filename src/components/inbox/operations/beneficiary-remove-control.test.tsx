@@ -38,16 +38,22 @@ async function render(onDone = vi.fn(), onCancel = vi.fn()) {
   return { node, root, onDone, onCancel };
 }
 
-const confirmButton = (node: HTMLElement) => node.querySelector(`button[aria-label="${P.confirmRemoveBeneficiary}"]`) as HTMLButtonElement;
-const cancelButton = (node: HTMLElement) => node.querySelector(`button[aria-label="${P.cancel}"]`) as HTMLButtonElement;
+const byText = (node: HTMLElement, text: string) =>
+  Array.from(node.querySelectorAll("button")).find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
+const confirmButton = (node: HTMLElement) => byText(node, P.confirmRemoveBeneficiary);
+const cancelButton = (node: HTMLElement) => byText(node, P.back);
 
 describe("BeneficiaryRemoveControl", () => {
   it("warns that the recipient is taken off the send and offers confirm and cancel", async () => {
     const { node, root } = await render();
 
     expect(node.textContent).toContain(P.removeBeneficiaryWarning);
-    expect(confirmButton(node)).not.toBeNull();
-    expect(cancelButton(node)).not.toBeNull();
+    expect(confirmButton(node)).toBeDefined();
+    expect(cancelButton(node)).toBeDefined();
+    // Labelled words, not the old icon-only pair.
+    expect(node.querySelector(`button[aria-label="${P.cancel}"]`)).toBeNull();
+    expect(confirmButton(node).hasAttribute("aria-label")).toBe(false);
+    expect(confirmButton(node).className).toContain("bg-primary");
     expect(quitarBeneficiario).not.toHaveBeenCalled();
     await act(async () => root.unmount());
   });

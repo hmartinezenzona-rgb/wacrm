@@ -2639,7 +2639,7 @@ describe("RemittanceOperationCard: remove a recipient", () => {
     expect(node.textContent).toContain(P.removeBeneficiaryWarning);
     expect(quitarBeneficiario).not.toHaveBeenCalled();
 
-    await click(button(node, P.confirmRemoveBeneficiary)!);
+    await click(buttonByText(node, P.confirmRemoveBeneficiary));
     expect(quitarBeneficiario).toHaveBeenCalledWith("b-2");
     expect(onChanged).toHaveBeenCalled();
     await act(async () => root.unmount());

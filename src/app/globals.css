@@ -640,39 +640,17 @@ html[data-mode="dark"] {
   }
 }
 /* ============================================================
- * Operations panel (chat sidebar): warm dark scope.
+ * Operations panel (chat sidebar) scope.
  *
- * `.ops-panel` is the panel root. In dark mode it re-points the neutral
- * tokens to a warm palette, so every shadcn primitive and `bg-card`,
- * `border-border`, `text-muted-foreground` inside the panel follows without
- * a per-component colour. Violet stays the accent (--primary, --ring) and is
- * used only for the primary button, the focus ring and the expanded card.
- * Light mode is untouched: the class then changes nothing but the font.
- *
- * Contrast on the ground #0b0b0a: text #faf9f5 18.7:1, muted #a3a197 7.6:1 (6.4:1 on the
- * #1f1f1d badge), placeholder #8a877d 5.5:1, field border #6b685f 3.5:1 (3.2:1 on the active
- * card; non-text needs 3:1). The secondary button border #55534c is 2.6:1: its text label,
- * not the border, identifies it.
+ * The panel follows the app theme (grounds, cards, text). In dark mode it only
+ * raises the field border to 3:1 against the ground (non-text contrast), and
+ * takes the expanded-card border and the placeholder from the theme.
  * ============================================================ */
 html[data-mode="dark"] .ops-panel {
-  --background: #0b0b0a;
-  --foreground: #faf9f5;
-  --card: #121211;
-  --card-foreground: #faf9f5;
-  --card-2: #171716; /* active / expanded card */
-  --border: #2a2926;
-  --muted: #1f1f1d; /* badge background */
-  --muted-foreground: #a3a197;
-  --secondary: #1f1f1d;
-  --secondary-foreground: #faf9f5;
-  --accent: #1f1f1d;
-  --accent-foreground: #faf9f5;
-  --input: #6b685f; /* field border */
-  --ops-placeholder: #8a877d;
-  --ops-secondary-border: #55534c;
-  --ops-active-border: oklch(0.62 0.2 293); /* expanded card: solid violet */
-  background-color: var(--background);
-  color: var(--foreground);
+  --input: color-mix(in oklch, var(--foreground) 45%, var(--background));
+  --ops-placeholder: var(--muted-foreground);
+  --ops-secondary-border: color-mix(in oklch, var(--foreground) 35%, var(--background));
+  --ops-active-border: var(--primary);
 }
 
 .ops-panel {

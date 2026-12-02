@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Shared look of the panel's edit fields: a boxed field (full border, 38px tall, 14px text) so it reads as something to
- * type in. The border is `--input`, which the warm dark scope (`.ops-panel`) sets to #6b685f, 3:1 against the ground;
+ * type in. The border is `--input`, which the panel's dark scope (`.ops-panel`) raises to 3:1 against the ground;
  * the ring colour on focus is the accent. Tokens only, so light and dark both follow.
  */
 export const BOXED_FIELD =

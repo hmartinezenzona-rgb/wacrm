@@ -77,6 +77,17 @@ describe("MethodIcon", () => {
 });
 
 describe("StatusChip", () => {
+  it("keeps 11px by default and reaches 12px for the operations panel", async () => {
+    const small = await renderNode(<StatusChip status="incident" label="Incident" />);
+    expect(small.node.querySelector("span")!.className).toContain("text-[11px]");
+    await act(async () => small.root.unmount());
+
+    const panel = await renderNode(<StatusChip status="incident" label="Incident" size="panel" />);
+    expect(panel.node.querySelector("span")!.className).toContain("text-xs");
+    expect(panel.node.querySelector("span")!.className).not.toContain("text-[11px]");
+    await act(async () => panel.root.unmount());
+  });
+
   it("renders the label with a status dot inside a soft pill (no border)", async () => {
     const { node, root } = await renderNode(<StatusChip status="incident" label="Incident" />);
 

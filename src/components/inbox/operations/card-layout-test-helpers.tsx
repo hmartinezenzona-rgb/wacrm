@@ -1,4 +1,4 @@
-// Shared builders for the card tests of the redesigned open card (next-step box, summary rows, collapsed line).
+// Shared builders for the card tests of the redesigned open card (header, summary rows, collapsed line, primary action).
 // The vi.mock calls stay in each test file: they are hoisted per file.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -87,6 +87,7 @@ export interface RenderOptions {
   initialReceipts?: OperationReceiptsRead;
   completedByGroup?: boolean;
   otherOpenOperations?: { id: string; label: string }[];
+  onToggle?: () => void;
 }
 
 export async function render(op: RemittanceOperationRead, options: RenderOptions = {}) {
@@ -103,7 +104,7 @@ export async function render(op: RemittanceOperationRead, options: RenderOptions
         otherOpenOperations={options.otherOpenOperations ?? []}
         onChanged={vi.fn()}
         expanded={options.expanded ?? true}
-        onToggle={vi.fn()}
+        onToggle={options.onToggle ?? vi.fn()}
         conversationId="conv-1"
         initialReceipts={options.initialReceipts}
         completedByGroup={options.completedByGroup}
@@ -114,10 +115,6 @@ export async function render(op: RemittanceOperationRead, options: RenderOptions
 }
 
 
-export const box = (node: Element) => node.querySelector<HTMLElement>('[data-slot="next-step"]');
-export const boxTitle = (node: Element) => box(node)?.querySelector('[data-slot="next-step-title"]')?.textContent ?? null;
-export const boxButtons = (node: Element) => Array.from(box(node)?.querySelectorAll("button") ?? []).map((b) => b.textContent!.trim());
 export const row = (node: Element, name: "deposit" | "deliver" | "details") => node.querySelector<HTMLButtonElement>(`button[data-row="${name}"]`);
 export const panelOf = (button: HTMLElement) => document.getElementById(button.getAttribute("aria-controls")!)!;
 export const rowSummary = (node: Element, name: "deposit" | "deliver" | "details") => row(node, name)?.querySelector('[data-slot="row-summary"]')?.textContent ?? null;
-export const boxButton = (node: Element, label: string) => Array.from(box(node)?.querySelectorAll("button") ?? []).find((b) => b.textContent!.trim() === label)!;

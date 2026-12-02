@@ -941,7 +941,8 @@ describe("RemittanceOperationCard", () => {
     await act(async () => root.unmount());
   });
 
-  it("shows only the source amount and the destination name in the header, never the destination amount", async () => {
+  // T10 (owner, 2026-12-01): the open card's header now carries the quoted destination amount, "45 000 GYD → 24 300 CUP".
+  it("shows the source amount and the quoted destination amount with its currency in the header", async () => {
     const { node, root } = await render(
       operation({
         quotedSourceAmount: 26000,
@@ -952,17 +953,15 @@ describe("RemittanceOperationCard", () => {
       }),
     );
     const toggleButton = node.querySelector("button[aria-expanded]:not([aria-haspopup])")!;
-    expect(toggleButton.textContent).toContain("26\u202f000 GYD");
-    expect(toggleButton.textContent).toContain("Zelle");
-    expect(toggleButton.textContent).not.toContain("USD");
-    expect(toggleButton.textContent).not.toContain("100");
+    expect(toggleButton.textContent).toBe("26\u202f000 GYD → 100 USD");
     await act(async () => root.unmount());
   });
 
-  it("does not render the destination amount anywhere when there are no beneficiaries", async () => {
+  it("renders the destination amount only in the header when there are no beneficiaries", async () => {
     const { node, root } = await render(operation({ quotedDestinationAmount: 150000, destinationCurrency: "CUP" }));
 
-    expect(node.textContent).not.toContain("150\u202f000");
+    expect(node.querySelector("article button[aria-expanded]")!.textContent).toContain("150\u202f000 CUP");
+    expect(node.textContent!.split("150\u202f000")).toHaveLength(2);
     await act(async () => root.unmount());
   });
 
@@ -2534,7 +2533,6 @@ describe("RemittanceOperationCard header layout", () => {
     return buttons.length === 0 ? null : buttons;
   };
   const toggleButton = (node: Element) => node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!;
-  const amountRow = (node: Element) => toggleButton(node).parentElement!;
 
   it("puts one More actions menu and the edit pencil on the right of the header row, beside the amount button", async () => {
     const { node, root } = await render(operation(), { role: "owner" });
@@ -2548,8 +2546,9 @@ describe("RemittanceOperationCard header layout", () => {
       // 36px target: the icon-lg size.
       expect(button.className).toContain("size-9");
     }
-    expect(amountRow(node).querySelector('button[aria-label="' + en.Inbox.operationsPanel.editOperation + '"]')).toBeNull();
-    expect(amountRow(node).querySelector('button[aria-label="' + en.Inbox.operationsPanel.moreActions + '"]')).toBeNull();
+    // The buttons come after the amount block in the header, never inside it.
+    expect(toggleButton(node).nextElementSibling).toBe(buttons[0]!.parentElement);
+    expect(toggleButton(node).querySelector("button")).toBeNull();
     await act(async () => root.unmount());
   });
 

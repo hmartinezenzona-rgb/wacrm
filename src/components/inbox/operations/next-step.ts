@@ -1,5 +1,5 @@
-// The "next step" an open operation card leads with: ONE step per effective status, named from controls the card already
-// shows and already gates. Pure: no I/O, no copy (the card maps a kind to its messages).
+// The pending action of an open operation card: ONE per effective status, named from controls the card already shows and
+// already gates. It feeds the collapsed card's "Next: …" line and which rows open by default. Pure: no I/O, no copy.
 
 import type { EffectiveStatus } from "@/lib/remittance-operations/effective-status";
 
@@ -61,16 +61,15 @@ export function resolveNextStep(input: NextStepInput): NextStepKind | null {
 
 export interface AutoOpenInput {
   kind: NextStepKind | null;
-  /** The box carries the one beneficiary edit action. */
-  singleEdit: boolean;
-  verificationInteractive: boolean;
   editable: boolean;
 }
 
-/** The rows the current step needs open by default; the person's own open/close wins after that. */
-export function autoOpenRows({ kind, singleEdit, verificationInteractive, editable }: AutoOpenInput): { deliver: boolean; deposit: boolean } {
+/** The rows the pending action needs open by default; the person's own open/close wins after that. */
+export function autoOpenRows({ kind, editable }: AutoOpenInput): { deliver: boolean; deposit: boolean } {
   return {
-    deliver: kind === "completeData" && !singleEdit,
-    deposit: kind === "incident" || (kind === "verify" && !verificationInteractive && editable),
+    // Recipient data to fill in, or no recipient yet (the add form lives in this row).
+    deliver: kind === "completeData" || kind === "addBeneficiary",
+    // The deposit to verify (its form lives in this row), or an incident to read.
+    deposit: kind === "incident" || (kind === "verify" && editable),
   };
 }

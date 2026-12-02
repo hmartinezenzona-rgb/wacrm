@@ -439,6 +439,8 @@
       "idPhotoFromTeam": "Equipo",
       "idPhotoFromBot": "Bot",
       "editOperation": "Editar operación",
+      "collapse": "Contraer",
+      "expand": "Expandir",
       "editBeneficiary": "Editar",
       "moveBeneficiary": "Mover",
       "beneficiaryActions": "Acciones del beneficiario",
@@ -605,7 +607,6 @@
       "depositReview": {
         "verified": "Depósito verificado",
         "receipt": "Comprobante",
-        "nextStepTitle": "Verificar el depósito",
         "receiptPosition": "{current}/{total}",
         "amountDeposited": "Monto depositado",
         "transId": "TransID",
@@ -634,44 +635,32 @@
         }
       },
       "nextStep": {
-        "label": "Siguiente paso",
-        "completeDataAction": "Completar datos",
-        "addBeneficiaryAction": "Agregar beneficiario",
         "verify": {
-          "title": "Verificar el depósito",
-          "sentence": "Revisa el comprobante y confirma el monto y el TransID."
+          "title": "Verificar el depósito"
         },
         "complete": {
-          "title": "Completar la transferencia",
-          "sentence": "El depósito está verificado. Sube la captura de cada entrega."
+          "title": "Completar la transferencia"
         },
         "completeData": {
-          "title": "Completar los datos de entrega",
-          "sentence": "El dinero ya está. Falta información del beneficiario para transferir."
+          "title": "Completar los datos de entrega"
         },
         "addBeneficiary": {
-          "title": "Agregar el beneficiario",
-          "sentence": "Agrega quién recibe el dinero para continuar."
+          "title": "Agregar el beneficiario"
         },
         "awaitingDeposit": {
-          "title": "Esperando el depósito",
-          "sentence": "Cuando el cliente envíe el comprobante, adjúntalo para verificarlo."
+          "title": "Esperando el depósito"
         },
         "collecting": {
-          "title": "Recopilando datos",
-          "sentence": "El bot o el agente aún está reuniendo la información del envío."
+          "title": "Recopilando datos"
         },
         "transferring": {
-          "title": "Transfiriendo",
-          "sentence": "La transferencia está en curso."
+          "title": "Transfiriendo"
         },
         "group": {
-          "title": "Se completa con el envío mixto",
-          "sentence": "El bloque del envío mixto completa esta parte junto con las demás."
+          "title": "Se completa con el envío mixto"
         },
         "incident": {
-          "title": "Incidencia",
-          "sentence": "Revisa el depósito antes de seguir."
+          "title": "Incidencia"
         },
         "line": "Siguiente: {title}"
       },

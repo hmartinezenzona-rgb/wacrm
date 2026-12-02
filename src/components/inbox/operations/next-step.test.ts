@@ -37,27 +37,26 @@ describe("resolveNextStep", () => {
 });
 
 describe("autoOpenRows", () => {
-  it("opens Deliver to when recipient data is missing and no single edit button exists", () => {
-    expect(autoOpenRows({ kind: "completeData", singleEdit: false, verificationInteractive: false, editable: true })).toEqual({ deliver: true, deposit: false });
+  it("opens Deliver to when recipient data is missing, one recipient or many", () => {
+    expect(autoOpenRows({ kind: "completeData", editable: true })).toEqual({ deliver: true, deposit: false });
   });
 
-  it("keeps Deliver to closed when the box carries the single edit button", () => {
-    expect(autoOpenRows({ kind: "completeData", singleEdit: true, verificationInteractive: false, editable: true })).toEqual({ deliver: false, deposit: false });
+  it("opens Deliver to when there is no recipient and adding is allowed", () => {
+    expect(autoOpenRows({ kind: "addBeneficiary", editable: true })).toEqual({ deliver: true, deposit: false });
   });
 
-  it("opens Deposit for an incident and for a deposit the box cannot verify", () => {
-    expect(autoOpenRows({ kind: "incident", singleEdit: false, verificationInteractive: false, editable: true }).deposit).toBe(true);
-    expect(autoOpenRows({ kind: "verify", singleEdit: false, verificationInteractive: false, editable: true }).deposit).toBe(true);
+  it("opens Deposit for an incident and for a deposit to verify that the person can act on", () => {
+    expect(autoOpenRows({ kind: "incident", editable: true }).deposit).toBe(true);
+    expect(autoOpenRows({ kind: "verify", editable: true }).deposit).toBe(true);
   });
 
-  it("keeps Deposit closed when the box verifies it, or when the viewer cannot act", () => {
-    expect(autoOpenRows({ kind: "verify", singleEdit: false, verificationInteractive: true, editable: true }).deposit).toBe(false);
-    expect(autoOpenRows({ kind: "verify", singleEdit: false, verificationInteractive: false, editable: false }).deposit).toBe(false);
+  it("keeps Deposit closed when the viewer cannot act", () => {
+    expect(autoOpenRows({ kind: "verify", editable: false }).deposit).toBe(false);
   });
 
   it("opens nothing for the other steps", () => {
-    for (const kind of ["complete", "addBeneficiary", "awaitingDeposit", "collecting", "transferring", "group"] as const) {
-      expect(autoOpenRows({ kind, singleEdit: false, verificationInteractive: false, editable: true })).toEqual({ deliver: false, deposit: false });
+    for (const kind of ["complete", "awaitingDeposit", "collecting", "transferring", "group"] as const) {
+      expect(autoOpenRows({ kind, editable: true })).toEqual({ deliver: false, deposit: false });
     }
   });
 });

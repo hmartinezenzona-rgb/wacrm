@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// T8 of the operations panel redesign: everything under the next-step box is a short collapsible row (Deposit, Deliver to,
+// T8 of the operations panel redesign: everything in the open card body is a short collapsible row (Deposit, Deliver to,
 // Details), each a real button with aria-expanded/aria-controls and a one-line summary. The step opens the row it needs.
 
 import React, { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatNumber } from "@/lib/format-number";
 import en from "../../../../messages/en.json";
-import { beneficiary, box, boxButton, operation, panelOf, receipts, render, row, rowSummary, verifiedReceipts } from "./card-next-step-test-helpers";
+import { beneficiary, operation, panelOf, receipts, render, row, rowSummary, verifiedReceipts } from "./card-layout-test-helpers";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -49,9 +49,7 @@ vi.mock("./complete-transfer-container", () => ({
 vi.mock("./cup-plan-block", () => ({ CupPlanBlock: () => <div data-testid="cup-plan-stub" /> }));
 vi.mock("./combo-cost-field", () => ({ ComboCostField: () => <div data-testid="combo-cost-stub" /> }));
 vi.mock("./deposit-review-container", () => ({
-  DepositReviewContainer: ({ nextStepHost }: { nextStepHost?: HTMLElement | null }) => (
-    <div data-testid="deposit-review-stub" data-has-host={String(Boolean(nextStepHost))} />
-  ),
+  DepositReviewContainer: () => <div data-testid="deposit-review-stub" />,
 }));
 
 afterEach(() => {
@@ -85,7 +83,7 @@ describe("summary rows", () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer", beneficiariesComplete: false, beneficiaries: [beneficiary(), beneficiary({ id: "ben-2", position: 2 })] }));
     const deliver = row(node, "deliver")!;
 
-    // Recipient data is missing and there is no single edit button: the row the step needs opens by itself.
+    // Recipient data is missing: the row the step needs opens by itself.
     expect(deliver.getAttribute("aria-expanded")).toBe("true");
     expect(panelOf(deliver).hidden).toBe(false);
 
@@ -103,22 +101,21 @@ describe("summary rows", () => {
 
     expect(row(node, "deposit")!.getAttribute("aria-expanded")).toBe("false");
     expect(panelOf(row(node, "deposit")!).querySelector('[data-testid="deposit-review-stub"]')).not.toBeNull();
-    expect(box(node)).not.toBeNull();
     await act(async () => root.unmount());
   });
 
-  it("keeps Deliver to closed when the box carries the single edit action, and opens it with the form", async () => {
+  it("opens Deliver to by itself when recipient data is missing, even with one recipient, and its edit form lives inside", async () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer", beneficiariesComplete: false }));
-    expect(row(node, "deliver")!.getAttribute("aria-expanded")).toBe("false");
-
-    await act(async () => boxButton(node, en.Inbox.operationsPanel.nextStep.completeDataAction).click());
-
     expect(row(node, "deliver")!.getAttribute("aria-expanded")).toBe("true");
+
+    await act(async () => panelOf(row(node, "deliver")!).querySelector<HTMLElement>(`button[aria-label="${en.Inbox.operationsPanel.beneficiaryActions}"]`)!.click());
+    await act(async () => Array.from(document.querySelectorAll<HTMLElement>("[role=menuitem]")).find((el) => el.textContent!.trim() === en.Inbox.operationsPanel.editBeneficiary)!.click());
+
     expect(panelOf(row(node, "deliver")!).querySelector("input")).not.toBeNull();
     await act(async () => root.unmount());
   });
 
-  it("opens Deposit by itself for an incident the box cannot resolve", async () => {
+  it("opens Deposit by itself for an incident", async () => {
     const { node, root } = await render(operation({ status: "incident" }));
 
     expect(row(node, "deposit")!.getAttribute("aria-expanded")).toBe("true");

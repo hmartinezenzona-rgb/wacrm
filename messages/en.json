@@ -439,6 +439,8 @@
       "idPhotoFromTeam": "Team",
       "idPhotoFromBot": "Bot",
       "editOperation": "Edit operation",
+      "collapse": "Collapse",
+      "expand": "Expand",
       "editBeneficiary": "Edit",
       "moveBeneficiary": "Move",
       "beneficiaryActions": "Beneficiary actions",
@@ -605,7 +607,6 @@
       "depositReview": {
         "verified": "Deposit verified",
         "receipt": "Receipt",
-        "nextStepTitle": "Verify the deposit",
         "receiptPosition": "{current}/{total}",
         "amountDeposited": "Amount deposited",
         "transId": "TransID",
@@ -634,44 +635,32 @@
         }
       },
       "nextStep": {
-        "label": "Next step",
-        "completeDataAction": "Complete details",
-        "addBeneficiaryAction": "Add beneficiary",
         "verify": {
-          "title": "Verify the deposit",
-          "sentence": "Check the receipt and confirm the amount and the TransID."
+          "title": "Verify the deposit"
         },
         "complete": {
-          "title": "Complete the transfer",
-          "sentence": "The deposit is verified. Upload the screenshot of each delivery."
+          "title": "Complete the transfer"
         },
         "completeData": {
-          "title": "Complete the delivery details",
-          "sentence": "The money is in. Recipient information is missing before transferring."
+          "title": "Complete the delivery details"
         },
         "addBeneficiary": {
-          "title": "Add the recipient",
-          "sentence": "Add who receives the money to keep going."
+          "title": "Add the recipient"
         },
         "awaitingDeposit": {
-          "title": "Waiting for the deposit",
-          "sentence": "When the customer sends the receipt, attach it to verify it."
+          "title": "Waiting for the deposit"
         },
         "collecting": {
-          "title": "Collecting information",
-          "sentence": "The bot or the agent is still gathering the details of the send."
+          "title": "Collecting information"
         },
         "transferring": {
-          "title": "Transferring",
-          "sentence": "The transfer is in progress."
+          "title": "Transferring"
         },
         "group": {
-          "title": "Completed with the mixed send",
-          "sentence": "The mixed send block completes this part together with the others."
+          "title": "Completed with the mixed send"
         },
         "incident": {
-          "title": "Incident",
-          "sentence": "Review the deposit before going on."
+          "title": "Incident"
         },
         "line": "Next: {title}"
       },

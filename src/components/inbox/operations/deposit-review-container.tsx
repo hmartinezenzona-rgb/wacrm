@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 import { canForceVerify, type AccountRole } from "@/lib/auth/roles";
 import { Button } from "@/components/ui/button";
@@ -49,10 +48,6 @@ interface DepositReviewContainerProps {
   conversationId?: string;
   /** Called with the receipts each time they load or reload, so the card can read the deposit state (verified, pending, TransID). */
   onData?: (data: OperationReceiptsRead) => void;
-  /** The card's "Next step" box, when the step it shows is this block's own action: `verify` hosts the interactive verification
-   *  there, `attach` hosts the chat-receipt action. The controls and their state stay here; only where they render changes. */
-  nextStepHost?: HTMLElement | null;
-  hostMode?: "verify" | "attach";
 }
 
 type ResultBanner = { kind: "success" | "error"; message: string } | null;
@@ -104,8 +99,6 @@ export function DepositReviewContainer({
   moveTargets,
   conversationId,
   onData,
-  nextStepHost,
-  hostMode,
 }: DepositReviewContainerProps) {
   const t = useTranslations("Inbox.operationsPanel");
   const [state, setState] = useState<FetchState>(() =>
@@ -290,15 +283,9 @@ export function DepositReviewContainer({
           onForce={handleForce}
           summaryAmount={summaryAmount}
           onAddAmount={onAddAmount}
-          host={hostMode === "verify" ? nextStepHost : null}
         />
       )}
-      {canAttach &&
-        (nextStepHost && hostMode === "attach" ? (
-          createPortal(attachControl, nextStepHost)
-        ) : (
-          attachControl
-        ))}
+      {attachControl}
       {canMoveToVerification && (
         // (379) This operation is not awaiting verification, so the verify form does not exist yet: move it there.
         <div className="space-y-1">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { useServiceName } from "@/hooks/use-service-name";
 import { ArrowRightLeft, AtSign, Banknote, Building2, ChevronDown, CreditCard, Flag, Landmark, ListChecks, Lock, MapPin, MoreHorizontal, Pencil, Phone, SlidersHorizontal, Split, Trash2, UserPlus, UserRound, Users, Wallet, XCircle } from "lucide-react";
@@ -35,7 +35,6 @@ import { CopyChip } from "./copy-chip";
 import { MexicoRecipientRows } from "./mexico-recipient-rows";
 import { DepositReviewContainer } from "./deposit-review-container";
 import { isDepositVerified, verifiedTransId, type SummaryAmount } from "./deposit-review-section";
-import { NextStepBox } from "./next-step-box";
 import { OperationSummaryRow } from "./operation-summary-row";
 import { autoOpenRows, resolveNextStep, type NextStepKind } from "./next-step";
 import { ConfirmCancelButtons } from "./confirm-cancel-buttons";
@@ -448,8 +447,7 @@ export function RemittanceOperationCard({
   const [openForm, setOpenForm] = useState<OpenFormState | null>(null);
   // The deposit block reports what it loaded; until then (and while the card is collapsed) the panel's prefetch is the source.
   const [liveReceipts, setLiveReceipts] = useState<OperationReceiptsRead | undefined>(undefined);
-  const [nextStepHost, setNextStepHost] = useState<HTMLDivElement | null>(null);
-  // The person's own open/close of a summary row; until they touch one, the step decides (autoOpenRows).
+  // The person's own open/close of a summary row; until they touch one, the pending action decides (autoOpenRows).
   const [rowChoice, setRowChoice] = useState<Partial<Record<SummaryRowName, boolean>>>({});
 
   // Owner/admin only. The raw status (not the effective one) decides, since
@@ -508,7 +506,7 @@ export function RemittanceOperationCard({
   const showMoreActions = hasMenuItems || hasDestructiveItems;
 
   const showCompleteTransfer = status === "ready_to_transfer" && editable && !completedByGroup;
-  // The open card leads with a next-step box; a history or closed card keeps today's layout.
+  // The open card has the one-line header, the summary rows and its primary action at the end; a history or closed card keeps today's layout.
   const isOpenCard = !operation.isHistory && !isClosed;
   const receipts = expanded ? (liveReceipts ?? initialReceipts) : initialReceipts;
   const verificationInteractive = Boolean(receipts?.canVerify) && editable;
@@ -527,7 +525,6 @@ export function RemittanceOperationCard({
         canComplete: showCompleteTransfer,
       })
     : null;
-  const singleEditAction = nextStepKind === "completeData" && operation.beneficiaries.length === 1 && sharedEditable;
   const transId = verifiedTransId(receipts);
   const summaryAmount = computeSummaryAmount(operation, t as (key: string, params?: Record<string, unknown>) => string, serviceName);
   const shortfalls = shortfallByBeneficiary(operation, initialReceipts);
@@ -603,56 +600,12 @@ export function RemittanceOperationCard({
         onCancel={() => setOpenForm(null)}
       />
     ) : (
-      <Button type="button" size="lg" className="w-full" onClick={() => toggleForm({ kind: "complete" })}>
+      <Button type="button" size="lg" className="h-11 w-full" onClick={() => toggleForm({ kind: "complete" })}>
         {t("completeTransfer.button")}
       </Button>
     ));
 
   const canAddBeneficiaryButton = canAddBeneficiary && openForm?.kind !== "addBeneficiary";
-  const boxHostsAddForm = nextStepKind === "addBeneficiary";
-  // Which block renders its own controls inside the box: the deposit verification, or the chat-receipt attach.
-  const hostMode: "verify" | "attach" | undefined =
-    nextStepKind === "verify" && verificationInteractive ? "verify" : nextStepKind === "awaitingDeposit" && editable ? "attach" : undefined;
-
-  let nextStepAction: ReactNode = null;
-  if (nextStepKind === "complete") nextStepAction = completeAction;
-  else if (nextStepKind === "completeData" && singleEditAction && !(openForm?.kind === "beneficiary")) {
-    nextStepAction = (
-      <Button
-        type="button"
-        size="lg"
-        className="w-full"
-        onClick={() => {
-          // The edit form lives in the Deliver to row: show it.
-          setRowChoice((current) => ({ ...current, deliver: true }));
-          toggleForm({ kind: "beneficiary", beneficiaryId: operation.beneficiaries[0]!.id });
-        }}
-      >
-        {t("nextStep.completeDataAction")}
-      </Button>
-    );
-  } else if (nextStepKind === "addBeneficiary") {
-    nextStepAction =
-      openForm?.kind === "addBeneficiary" ? (
-        addBeneficiaryForm
-      ) : (
-        <Button type="button" size="lg" className="w-full" onClick={() => toggleForm({ kind: "addBeneficiary" })}>
-          {t("nextStep.addBeneficiaryAction")}
-        </Button>
-      );
-  }
-
-  const nextStepBox = nextStepKind ? (
-    <NextStepBox
-      label={t("nextStep.label")}
-      title={t(`nextStep.${nextStepKind}.title`)}
-      sentence={t(`nextStep.${nextStepKind}.sentence`)}
-      hostRef={hostMode ? setNextStepHost : undefined}
-    >
-      {nextStepAction}
-    </NextStepBox>
-  ) : null;
-
   const depositBlock = (
     <DepositReviewContainer
       operationId={operation.id}
@@ -665,13 +618,7 @@ export function RemittanceOperationCard({
       initialData={initialReceipts}
       moveTargets={otherOpenOperations}
       conversationId={conversationId}
-      {...(isOpenCard
-        ? {
-            onData: setLiveReceipts,
-            nextStepHost: hostMode ? nextStepHost : null,
-            hostMode,
-          }
-        : {})}
+      {...(isOpenCard ? { onData: setLiveReceipts } : {})}
     />
   );
 
@@ -700,7 +647,7 @@ export function RemittanceOperationCard({
 
   const deliverContent = (
     <>
-      {openForm?.kind === "addBeneficiary" && !boxHostsAddForm && (
+      {openForm?.kind === "addBeneficiary" && (
         <div className="mt-1.5">
           {addBeneficiaryForm}
         </div>
@@ -914,7 +861,7 @@ export function RemittanceOperationCard({
     />
   );
 
-  const autoOpen = autoOpenRows({ kind: nextStepKind, singleEdit: singleEditAction, verificationInteractive, editable });
+  const autoOpen = autoOpenRows({ kind: nextStepKind, editable });
   const rowOpen = (name: SummaryRowName): boolean => rowChoice[name] ?? (name === "details" ? false : autoOpen[name]);
   const toggleRow = (name: SummaryRowName) => setRowChoice((current) => ({ ...current, [name]: !rowOpen(name) }));
 
@@ -1064,8 +1011,42 @@ export function RemittanceOperationCard({
     </>
   ) : null;
 
-  const amountLine = (
-    <span className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-1 font-semibold tabular-nums text-foreground ${isOpenCard ? "text-base" : "text-[15px]"}`}>
+  // The open card's destination shows the quoted amount in the destination currency ("24 300 CUP"); a service-labelled
+  // destination (recharge, combo, visa, balance, mixed) keeps its label, and a missing amount leaves the currency alone.
+  const showsDestinationAmount =
+    operation.quotedDestinationAmount !== null &&
+    operation.destinationCurrency !== null &&
+    !isRecharge(operation) &&
+    !isCombo(operation) &&
+    !isVisa(operation) &&
+    !isSaldo(operation) &&
+    destLabel !== serviceName("mixed");
+  const openDestination = showsDestinationAmount ? money(operation.quotedDestinationAmount, operation.destinationCurrency) : destLabel;
+
+  const amountLine = isOpenCard ? (
+    // One line, never wrapped: the block takes the width the header buttons leave.
+    <span
+      data-slot="card-amount"
+      className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-base font-semibold tabular-nums text-foreground"
+    >
+      <span className="font-panel-mono">
+        {source ?? t("amountUnavailable")}
+        {isLocked("quoted_source_amount") && <> {lock}</>}
+      </span>
+      {openDestination && (
+        <>
+          <span aria-hidden="true" className="font-normal text-muted-foreground">
+            {" → "}
+          </span>
+          <span className="font-normal text-muted-foreground">
+            {openDestination}
+            {destLocked && <> {lock}</>}
+          </span>
+        </>
+      )}
+    </span>
+  ) : (
+    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 font-semibold tabular-nums text-foreground text-[15px]">
       <span className="inline-flex items-center gap-1 font-panel-mono">
         {source ?? t("amountUnavailable")}
         {isLocked("quoted_source_amount") && lock}
@@ -1075,7 +1056,7 @@ export function RemittanceOperationCard({
           <span aria-hidden="true" className="text-muted-foreground">
             →
           </span>
-          <span className={`inline-flex items-center gap-1 ${isOpenCard ? "font-normal text-muted-foreground" : ""}`}>
+          <span className="inline-flex items-center gap-1">
             {destLabel}
             {destLocked && lock}
           </span>
@@ -1084,19 +1065,36 @@ export function RemittanceOperationCard({
     </span>
   );
 
+  // The open card's chevron is its own icon-only 36 px button at the far right of the header; every other card keeps it
+  // inside the toggle.
   const toggleButton = (
     <button
       type="button"
       aria-expanded={expanded}
       onClick={onToggle}
-      className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={`flex min-w-0 flex-1 items-center rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring ${isOpenCard ? "min-h-9" : "gap-2"}`}
     >
       {amountLine}
-      <ChevronDown
-        className={`size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`}
-        aria-hidden="true"
-      />
+      {!isOpenCard && (
+        <ChevronDown
+          className={`size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`}
+          aria-hidden="true"
+        />
+      )}
     </button>
+  );
+
+  const chevronButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-lg"
+      aria-label={expanded ? t("collapse") : t("expand")}
+      title={expanded ? t("collapse") : t("expand")}
+      onClick={onToggle}
+    >
+      <ChevronDown aria-hidden="true" className={`transition-transform ${expanded ? "rotate-180" : ""}`} />
+    </Button>
   );
 
   const depositMethodChip = (operation.depositMethod !== null || isLocked("deposit_method")) && (
@@ -1108,19 +1106,19 @@ export function RemittanceOperationCard({
     </span>
   );
 
-  // The open card's meta line: the deposit method and, once a deposit is verified, its TransID, in mono.
+  // The open card's meta line: the deposit method and, once a deposit is verified, its TransID, in mono on one line.
   const hasMethod = operation.depositMethod !== null || isLocked("deposit_method");
   const metaLine =
     isOpenCard && expanded && (hasMethod || transId) ? (
-      <p data-slot="card-meta" className="mt-0.5 flex flex-wrap items-center gap-x-1 font-panel-mono text-xs text-muted-foreground">
+      <p data-slot="card-meta" className="mt-0.5 overflow-hidden text-ellipsis whitespace-nowrap font-panel-mono text-xs text-muted-foreground">
         {hasMethod && (
-          <span className="inline-flex items-center gap-1" title={t("depositMethod")}>
+          <span title={t("depositMethod")}>
             <span className="sr-only">{t("depositMethod")}: </span>
             {operation.depositMethod ? methodLabel(operation.depositMethod) : "—"}
-            {isLocked("deposit_method") && lock}
+            {isLocked("deposit_method") && <> {lock}</>}
           </span>
         )}
-        {hasMethod && transId && <span aria-hidden="true">·</span>}
+        {hasMethod && transId && <span aria-hidden="true">{" · "}</span>}
         {transId && <span>{t("cardMetaVerified", { last4: transId.slice(-4) })}</span>}
       </p>
     ) : null;
@@ -1128,7 +1126,9 @@ export function RemittanceOperationCard({
   const statusRow = (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
       {/* In a completable group the status shows once, in the block header; a member shows its own only when it differs. */}
-      {!(completedByGroup && status === "ready_to_transfer") && <StatusChip status={status} label={t(`status.${status}`)} />}
+      {!(completedByGroup && status === "ready_to_transfer") && (
+        <StatusChip status={status} label={t(`status.${status}`)} size={isOpenCard ? "panel" : "default"} />
+      )}
       {!(isOpenCard && expanded) && depositMethodChip}
       {!expanded && operation.beneficiaries.length > 1 && (
         <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={t("beneficiaries")}>
@@ -1172,17 +1172,18 @@ export function RemittanceOperationCard({
 
   return (
     <article
-      className={`rounded-xl border px-2 py-2.5 ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : ""} ${cardLook}`}
+      className={`rounded-xl border ${isOpenCard ? "p-3" : "px-2 py-2.5"} ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : ""} ${cardLook}`}
     >
       {isOpenCard ? (
-        <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 px-2 py-1.5 dark:bg-transparent" : ""}`}>
+        <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 dark:bg-transparent" : ""}`}>
           <div data-slot="card-header" className="flex items-start gap-1">
-            <div className="min-w-0 flex-1">
-              <div className="flex min-h-9 items-center">{toggleButton}</div>
-              {metaLine}
+            {toggleButton}
+            <div className="flex shrink-0 items-center">
+              {headerActions}
+              {chevronButton}
             </div>
-            {headerActions}
           </div>
+          {metaLine}
           {statusRow}
           {quoteLine}
           {!expanded && nextStepKind && (
@@ -1244,17 +1245,6 @@ export function RemittanceOperationCard({
             />
           )}
 
-          {openForm?.kind === "close" && canCloseManually && (
-            <OperationClosingControl
-              operationId={operation.id}
-              kind="close"
-              needsService={needsServiceToClose(operation)}
-              thirdParty={canBePaidByThirdParty(operation) ? thirdPartyInitialOf(operation) : undefined}
-              onDone={handleChanged}
-              onCancel={() => setOpenForm(null)}
-            />
-          )}
-
           {openForm?.kind === "delete" && (
             <OperationClosingControl
               operationId={operation.id}
@@ -1263,8 +1253,6 @@ export function RemittanceOperationCard({
               onCancel={() => setOpenForm(null)}
             />
           )}
-
-          {nextStepBox}
 
           {isOpenCard ? openRows : depositBlock}
 
@@ -1285,7 +1273,19 @@ export function RemittanceOperationCard({
 
           {operation.status === "completed" && <CupPlanBlock operationId={operation.id} />}
 
-          {showCompleteTransfer && nextStepKind !== "complete" && completeAction}
+          {/* The end of the card: the admin's close form, then the one primary action (its form replaces it when open). */}
+          {openForm?.kind === "close" && canCloseManually && (
+            <OperationClosingControl
+              operationId={operation.id}
+              kind="close"
+              needsService={needsServiceToClose(operation)}
+              thirdParty={canBePaidByThirdParty(operation) ? thirdPartyInitialOf(operation) : undefined}
+              onDone={handleChanged}
+              onCancel={() => setOpenForm(null)}
+            />
+          )}
+
+          {showCompleteTransfer && completeAction}
         </div>
       )}
     </article>

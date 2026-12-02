@@ -5,7 +5,8 @@
 import React, { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
-import { box, operation, render } from "./card-next-step-test-helpers";
+import es from "../../../../messages/es.json";
+import { operation, render } from "./card-layout-test-helpers";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -48,9 +49,7 @@ vi.mock("./complete-transfer-container", () => ({
 vi.mock("./cup-plan-block", () => ({ CupPlanBlock: () => <div data-testid="cup-plan-stub" /> }));
 vi.mock("./combo-cost-field", () => ({ ComboCostField: () => <div data-testid="combo-cost-stub" /> }));
 vi.mock("./deposit-review-container", () => ({
-  DepositReviewContainer: ({ nextStepHost }: { nextStepHost?: HTMLElement | null }) => (
-    <div data-testid="deposit-review-stub" data-has-host={String(Boolean(nextStepHost))} />
-  ),
+  DepositReviewContainer: () => <div data-testid="deposit-review-stub" />,
 }));
 
 afterEach(() => {
@@ -59,14 +58,21 @@ afterEach(() => {
 });
 
 describe("collapsed open card", () => {
-  it("names the next step in one line, and shows no box or rows", async () => {
+  it("names the next step in one line, and shows no next-step box or rows", async () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer" }), { expanded: false });
 
     const line = node.querySelector('[data-slot="next-step-line"]')!;
     expect(line.textContent).toBe("Next: complete the transfer");
-    expect(box(node)).toBeNull();
+    expect(node.querySelector('[data-slot="next-step"]')).toBeNull();
     expect(node.querySelector("button[data-row]")).toBeNull();
     await act(async () => root.unmount());
+  });
+
+  it("reads \"Siguiente: <action in lower case>\" in Spanish, with no \"paso\"", () => {
+    const nextStep = es.Inbox.operationsPanel.nextStep;
+    const line = nextStep.line.replace("{title}", nextStep.complete.title.toLowerCase());
+    expect(line).toBe("Siguiente: completar la transferencia");
+    expect(line).not.toContain("paso");
   });
 
   it.each([
@@ -136,7 +142,7 @@ describe("history cards keep today's rendering", () => {
     it(`has none of the new structure (expanded: ${expanded})`, async () => {
       const { node, root } = await render(history(), { expanded, role: "owner" });
 
-      expect(box(node)).toBeNull();
+      expect(node.querySelector('[data-slot="next-step"]')).toBeNull();
       expect(node.querySelector('[data-slot="next-step-line"]')).toBeNull();
       expect(node.querySelector("button[data-row]")).toBeNull();
       expect(node.querySelector('[data-slot="card-meta"]')).toBeNull();
@@ -150,7 +156,7 @@ describe("history cards keep today's rendering", () => {
   it("a closed operation that is not in history also keeps the old layout", async () => {
     const { node, root } = await render(operation({ status: "completed", isHistory: false }), { role: "owner" });
 
-    expect(box(node)).toBeNull();
+    expect(node.querySelector('[data-slot="next-step"]')).toBeNull();
     expect(node.querySelector("button[data-row]")).toBeNull();
     await act(async () => root.unmount());
   });

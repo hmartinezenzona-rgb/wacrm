@@ -79,7 +79,6 @@ interface RenderOptions {
   onForce?: (notify: boolean) => void;
   summaryAmount?: SummaryAmount | null;
   onAddAmount?: () => void;
-  host?: HTMLElement | null;
 }
 
 async function render(options: RenderOptions = {}) {
@@ -101,7 +100,6 @@ async function render(options: RenderOptions = {}) {
         onForce={onForce}
         summaryAmount={options.summaryAmount}
         onAddAmount={options.onAddAmount}
-        host={options.host}
       />,
     ),
   );
@@ -397,67 +395,28 @@ describe("DepositReviewSection", () => {
       ], true);
     });
 
-    it("frames the interactive verification as one next-step box: title, receipt, amount, TransID, bell and Verify", async () => {
+    it("frames the interactive verification as one box with no step title: receipt, amount, TransID, bell and Verify last", async () => {
       const { node } = await render();
 
-      const box = node.querySelector<HTMLElement>('[data-slot="deposit-next-step"]')!;
+      const box = node.querySelector<HTMLElement>('[data-slot="deposit-verify"]')!;
       expect(box).not.toBeNull();
-      expect(box.querySelector("h4")!.textContent).toBe(T.nextStepTitle);
+      expect(box.querySelector("h4")).toBeNull();
+      expect(box.textContent).not.toMatch(/next step/i);
       expect(box.querySelector("img")).not.toBeNull();
       expect(box.querySelector("#deposit-review-amount-comp-1")).not.toBeNull();
       expect(box.querySelector("#deposit-review-ref-comp-1")).not.toBeNull();
       expect(box.querySelector("button[aria-pressed]")).not.toBeNull();
       const verify = Array.from(box.querySelectorAll("button")).find((b) => b.textContent?.trim() === T.verify)!;
       expect(verify.className).toContain("bg-primary");
-      // The title comes first, the primary action last.
-      expect(box.firstElementChild).toBe(box.querySelector("h4"));
       expect(box.lastElementChild!.contains(verify)).toBe(true);
-    });
-
-    it("hosted in the card's next-step box, the verify controls move there and the section keeps the title to the card", async () => {
-      const host = document.createElement("div");
-      document.body.appendChild(host);
-      const { node } = await render({ host });
-
-      expect(node.querySelector("#deposit-review-amount-comp-1")).toBeNull();
-      const hosted = host.querySelector<HTMLElement>('[data-slot="deposit-next-step"]')!;
-      expect(hosted).not.toBeNull();
-      expect(hosted.querySelector("h4")).toBeNull();
-      expect(hosted.querySelector("img")).not.toBeNull();
-      expect(hosted.querySelector("#deposit-review-amount-comp-1")).not.toBeNull();
-      expect(hosted.querySelector("#deposit-review-ref-comp-1")).not.toBeNull();
-      expect(Array.from(host.querySelectorAll("button")).some((b) => b.textContent?.trim() === T.verify)).toBe(true);
-      expect(host.textContent).toContain(T.force);
-    });
-
-    it("keeps the drafts of a hosted section across renders (one component, one state)", async () => {
-      const host = document.createElement("div");
-      document.body.appendChild(host);
-      const { node, onVerify } = await render({ host });
-      const amount = host.querySelector<HTMLInputElement>("#deposit-review-amount-comp-1")!;
-      await act(async () => setValue(amount, "777"));
-
-      expect(node.ownerDocument.body.contains(host)).toBe(true);
-      const verify = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.trim() === T.verify)!;
-      await act(async () => verify.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-      expect(onVerify).toHaveBeenCalledWith([{ ref: "10412345678901", amount: 777 }], true);
-    });
-
-    it("a read-only viewer is never moved into the host", async () => {
-      const host = document.createElement("div");
-      document.body.appendChild(host);
-      const { node } = await render({ host, canVerify: false });
-
-      expect(host.children).toHaveLength(0);
-      expect(node.textContent).toContain("10412345678901");
     });
 
     it("has no next-step box when the receipt is read-only (canVerify false) or there is no receipt to review", async () => {
       const readOnly = await render({ canVerify: false });
-      expect(readOnly.node.querySelector('[data-slot="deposit-next-step"]')).toBeNull();
+      expect(readOnly.node.querySelector('[data-slot="deposit-verify"]')).toBeNull();
 
       const empty = await render({ data: readModel({ receipts: [] }) });
-      expect(empty.node.querySelector('[data-slot="deposit-next-step"]')).toBeNull();
+      expect(empty.node.querySelector('[data-slot="deposit-verify"]')).toBeNull();
     });
 
     it("read-only when canVerify is false: shows values as text, no inputs, no verify/force", async () => {

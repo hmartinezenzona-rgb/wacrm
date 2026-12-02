@@ -256,7 +256,7 @@ export function OperationsPanelContainer({ conversationId }: OperationsPanelCont
     // The message itself stays for screen readers, which had it before
     // and get nothing from a pulsing rectangle.
     return (
-      <div className="space-y-2" role="status" aria-busy="true">
+      <div className="ops-panel space-y-2 rounded-xl p-2" role="status" aria-busy="true">
         <span className="sr-only">{t("loading")}</span>
         <Skeleton className="mx-1 h-3 w-28" />
         <div className="rounded-lg border border-border bg-card px-2 py-2.5">
@@ -320,7 +320,7 @@ export function OperationsPanelContainer({ conversationId }: OperationsPanelCont
   ) : null;
 
   return (
-    <div className="space-y-2">
+    <div className="ops-panel space-y-2 rounded-xl p-2">
       {data.resolverState === "ninguna" ? (
         <div className="flex flex-wrap items-center gap-1">
           <p className="flex-1 px-1 py-2 text-xs text-muted-foreground">{t("noOpenOperations")}</p>

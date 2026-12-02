@@ -537,7 +537,7 @@ export function RemittanceOperationCard({
 
   return (
     <article
-      className={`rounded-xl border px-2 py-2.5 ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : "bg-card"} ${expanded ? "border-primary/40 shadow-[0_1px_3px_rgba(15,38,34,0.08)]" : operation.isHistory ? "" : "border-border"}`}
+      className={`rounded-xl border px-2 py-2.5 ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : "bg-card"} ${expanded ? "border-primary/40 shadow-[0_1px_3px_rgba(15,38,34,0.08)] dark:border-(--ops-active-border) dark:bg-card-2 dark:shadow-none" : operation.isHistory ? "" : "border-border"}`}
     >
       {expanded && (canDelete || editable || closedEditable) && (
         <div className="mb-1 flex items-center justify-end gap-1">
@@ -603,7 +603,7 @@ export function RemittanceOperationCard({
           )}
         </div>
       )}
-      <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 px-2 py-1.5" : ""}`}>
+      <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 px-2 py-1.5 dark:bg-transparent" : ""}`}>
       <div className="flex items-center gap-1">
         <button
           type="button"

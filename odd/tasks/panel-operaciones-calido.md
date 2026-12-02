@@ -43,7 +43,7 @@ The owner (2026-12-01) chose this direction on the mockup canvas https://claude.
 - [x] T2 Card header: mono amounts; replace the Trash/ListChecks/Split/Flag icon toolbar with a labelled "Más acciones" menu (same visibility rules); keep the Pencil icon. Commit 4e83a9e3. RED: 25 tests failed before the implementation. Checks: vitest operations+contact-sidebar 47 files / 771 tests pass; typecheck clean; eslint 0 errors.
 - [x] T3 Beneficiary rows: one labelled ⋯ menu per beneficiary (Editar, Mover, Quitar) with the same rules; copy buttons stay icon-only. Commit 28bf6d41. RED: about 40 tests failed before the implementation. Checks: vitest src/components/inbox 50 files / 808 tests pass; typecheck clean; eslint 0 errors (1 pre-existing warning).
 - [x] T4 Worded confirmations in the panel: delete, close manually, group close, force verify, remove beneficiary: a sentence saying what happens, "Volver" and a labelled action button. Commit 666e9ef0. RED: 18 tests failed before the implementation. New `worded-confirm.tsx` (ConfirmCancelButtons untouched). Checks: vitest src/components/inbox 51 files / 815 tests pass; typecheck clean; eslint 0 errors.
-- [ ] T5 Forms and sizes: boxed inputs in panel forms, 36 px icon buttons, 12 px minimum text, deposit verification shown as a "next step" box.
+- [x] T5 Forms and sizes: boxed inputs in panel forms, 36 px icon buttons, 12 px minimum text, deposit verification shown as a "next step" box. Commit 3fe55f5d. RED: the next-step box test failed first; three styling tests that asserted the old underline/32 px look were updated to the new look. Left at 11 px on purpose (out of scope): Cotizado line, history completed line, paid-by-third-party line, StatusChip, history MixedSendBlock title. Checks: full vitest 332 files / 4576 tests pass; typecheck clean; eslint 0 errors.
 - [ ] T6 Local check on staging data (`infra/deployment/panel-local-staging.sh`, port 3100) with the owner.
 
 ## Acceptance criteria
@@ -68,7 +68,8 @@ The owner (2026-12-01) chose this direction on the mockup canvas https://claude.
 ## Progress
 
 - 2026-12-01: document created; no code yet.
+- 2026-12-01: T1-T5 implemented, one commit each; T6 (local check with the owner) pending.
 
 ## Next step
 
-T1.
+T6: local check on staging data with the owner.

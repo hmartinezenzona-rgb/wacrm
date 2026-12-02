@@ -44,7 +44,10 @@ The owner (2026-12-01) chose this direction on the mockup canvas https://claude.
 - [x] T3 Beneficiary rows: one labelled ⋯ menu per beneficiary (Editar, Mover, Quitar) with the same rules; copy buttons stay icon-only. Commit 28bf6d41. RED: about 40 tests failed before the implementation. Checks: vitest src/components/inbox 50 files / 808 tests pass; typecheck clean; eslint 0 errors (1 pre-existing warning).
 - [x] T4 Worded confirmations in the panel: delete, close manually, group close, force verify, remove beneficiary: a sentence saying what happens, "Volver" and a labelled action button. Commit 666e9ef0. RED: 18 tests failed before the implementation. New `worded-confirm.tsx` (ConfirmCancelButtons untouched). Checks: vitest src/components/inbox 51 files / 815 tests pass; typecheck clean; eslint 0 errors.
 - [x] T5 Forms and sizes: boxed inputs in panel forms, 36 px icon buttons, 12 px minimum text, deposit verification shown as a "next step" box. Commit 3fe55f5d. RED: the next-step box test failed first; three styling tests that asserted the old underline/32 px look were updated to the new look. Left at 11 px on purpose (out of scope): Cotizado line, history completed line, paid-by-third-party line, StatusChip, history MixedSendBlock title. Checks: full vitest 332 files / 4576 tests pass; typecheck clean; eslint 0 errors.
-- [ ] T6 Local check on staging data (`infra/deployment/panel-local-staging.sh`, port 3100) with the owner.
+- [ ] T6 Local check on staging data (`infra/deployment/panel-local-staging.sh`, port 3100) with the owner. First look (2026-12-01): the owner said it is "practically the same panel": T1-T5 restyled but kept the old order and hierarchy. Reopened as T7-T9.
+- [x] T7 Open-card hierarchy: header (mono amount, mono meta line, Pencil + Más acciones), status chip, then a "Siguiente paso" box right under the status that holds the single primary action for the effective status (relocated existing controls plus a one-line explanation; no new behaviour). Commit e844a59c. RED: 20 of 21 card tests failed before the implementation, plus 6 container/section tests for the host. New `next-step.ts` (pure step resolver, table-tested), `next-step-box.tsx`; the deposit block portals its verify box, and the chat-receipt attach action, into the box (`nextStepHost`/`hostMode`/`onData` props, same state and requests). Checks: vitest src/components/inbox 53 files / 869 tests pass; typecheck clean; eslint 0 errors.
+- [x] T8 Summary rows: everything else in the open card becomes short collapsible rows ("Depósito", "Entregar a", "Detalles" for plans and combo cost) with a one-line summary; rows auto-open when they hold what the next step needs. Commit fae910f3. RED: 10 row tests failed before the implementation. Closed rows stay mounted (`hidden`), so the deposit review and open forms keep their state. "Detalles" holds only the combo cost for an open card: the CUP and USD plans live inside the complete form (they share its source-card and blocked state), and the third-party line and `CupPlanBlock` render only for completed operations, which keep the old layout. Checks: vitest src/components/inbox 54 files / 879 tests pass; typecheck clean; eslint 0 errors.
+- [x] T9 Closed open-cards: collapsed card shows amount, chip and one mono "Siguiente: …" line; the expanded card is visibly lifted from the others. History cards keep today's rendering. Commit 566dc4c1. RED: 9 tests failed before the implementation. Checks: vitest src/components/inbox 55 files / 894 tests pass (operations folder 51 files / 854); typecheck clean; eslint 0 errors (1 pre-existing warning in remittance-operation-card.test.tsx).
 
 ## Acceptance criteria
 
@@ -69,7 +72,9 @@ The owner (2026-12-01) chose this direction on the mockup canvas https://claude.
 
 - 2026-12-01: document created; no code yet.
 - 2026-12-01: T1-T5 implemented, one commit each; T6 (local check with the owner) pending.
+- 2026-12-01: owner checked locally: changes too small to notice. Cause: the brief listed restyles, not the mockup's hierarchy. Owner approved rebuilding the card structure (T7-T9). Staging fixture for the check: PRUEBA panel calido, 59902530101, conversation da29ffb6-f5dc-4b38-8015-2880ae23d949 (clean up after T6).
+- 2026-12-01: T7-T9 implemented, one commit each (e844a59c, fae910f3, 566dc4c1). T6 pending.
 
 ## Next step
 
-T6: local check on staging data with the owner.
+T6: look at it again locally on staging data with the owner (not verified in a browser yet; jsdom tests only).

@@ -501,49 +501,41 @@ export function RemittanceOperationCard({
   const summaryAmount = computeSummaryAmount(operation, t as (key: string, params?: Record<string, unknown>) => string, serviceName);
   const shortfalls = shortfallByBeneficiary(operation, initialReceipts);
 
+  // One "..." menu per recipient. Edit is hidden while that recipient is being edited, Move needs another open operation,
+  // Remove is always there: the rules of the three icon buttons the menu replaced.
   const beneficiaryActions = (
     beneficiary: RemittanceOperationRead["beneficiaries"][number],
+    label: string,
     hideEdit = false,
-  ) =>
-    sharedEditable &&
-    (
-      <>
-        {!hideEdit && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t("editBeneficiary")}
-            title={t("editBeneficiary")}
-            onClick={() => toggleForm({ kind: "beneficiary", beneficiaryId: beneficiary.id })}
-          >
-            <Pencil aria-hidden="true" />
-          </Button>
-        )}
-        {editable && otherOpenOperations.length > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t("moveBeneficiary")}
-            title={t("moveBeneficiary")}
-            onClick={() => toggleForm({ kind: "reassign", beneficiaryId: beneficiary.id })}
-          >
-            <ArrowRightLeft aria-hidden="true" />
-          </Button>
-        )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t("removeBeneficiary")}
-          title={t("removeBeneficiary")}
-          onClick={() => toggleForm({ kind: "removeBeneficiary", beneficiaryId: beneficiary.id })}
-        >
-          <Trash2 aria-hidden="true" />
-        </Button>
-      </>
+  ) => {
+    if (!sharedEditable) return null;
+    const canMove = editable && otherOpenOperations.length > 0;
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger aria-label={label} title={label} className={cn(buttonVariants({ variant: "ghost", size: "icon-xs" }))}>
+          <MoreHorizontal aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-40">
+          {!hideEdit && (
+            <DropdownMenuItem onClick={() => toggleForm({ kind: "beneficiary", beneficiaryId: beneficiary.id })}>
+              <Pencil aria-hidden="true" />
+              {t("editBeneficiary")}
+            </DropdownMenuItem>
+          )}
+          {canMove && (
+            <DropdownMenuItem onClick={() => toggleForm({ kind: "reassign", beneficiaryId: beneficiary.id })}>
+              <ArrowRightLeft aria-hidden="true" />
+              {t("moveBeneficiary")}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onClick={() => toggleForm({ kind: "removeBeneficiary", beneficiaryId: beneficiary.id })}>
+            <Trash2 aria-hidden="true" />
+            {t("removeBeneficiary")}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     );
+  };
 
   return (
     <article
@@ -765,6 +757,7 @@ export function RemittanceOperationCard({
               {operation.beneficiaries.length === 1 &&
                 beneficiaryActions(
                   operation.beneficiaries[0],
+                  t("beneficiaryActions"),
                   openForm?.kind === "beneficiary" && openForm.beneficiaryId === operation.beneficiaries[0]!.id,
                 )}
               {sharedEditable && openForm?.kind !== "addBeneficiary" && !(isSaldo(operation) && operation.beneficiaries.length >= 1) &&
@@ -805,7 +798,7 @@ export function RemittanceOperationCard({
               <p className="mt-1 text-xs text-muted-foreground">{t("noBeneficiaries")}</p>
             ) : (
               <ul className="mt-1.5 space-y-4">
-                {operation.beneficiaries.map((beneficiary) => {
+                {operation.beneficiaries.map((beneficiary, index) => {
                   const isZelle = beneficiary.beneficiaryType === "zelle";
                   const isCash = beneficiary.beneficiaryType === "efectivo_usd";
                   const isRecarga = beneficiary.beneficiaryType === "recarga";
@@ -831,7 +824,7 @@ export function RemittanceOperationCard({
                     <li key={beneficiary.id} className="space-y-1.5 text-xs">
                       {operation.beneficiaries.length >= 2 && sharedEditable && (
                         <div className="flex justify-end gap-1">
-                          {beneficiaryActions(beneficiary, isEditingBeneficiary)}
+                          {beneficiaryActions(beneficiary, t("beneficiaryActionsNth", { number: index + 1 }), isEditingBeneficiary)}
                         </div>
                       )}
 

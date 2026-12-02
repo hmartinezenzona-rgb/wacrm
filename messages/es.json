@@ -440,6 +440,8 @@
       "editOperation": "Editar operación",
       "editBeneficiary": "Editar",
       "moveBeneficiary": "Mover",
+      "beneficiaryActions": "Acciones del beneficiario",
+      "beneficiaryActionsNth": "Acciones del beneficiario {number}",
       "addBeneficiary": "Agregar beneficiario",
       "beneficiaryTypeLabel": "Tipo",
       "add": "Agregar",

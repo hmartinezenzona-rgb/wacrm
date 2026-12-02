@@ -11,7 +11,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
-import { menuItem, menuTrigger, openMenu } from "./menu-test-helpers";
+import { beneficiaryItem, beneficiaryTriggers, chooseBeneficiaryAction, menuItem, menuTrigger, openMenu } from "./menu-test-helpers";
 import type { RemittanceBeneficiaryRead, RemittanceOperationRead, RemittanceOperationStatus } from "@/lib/remittance-operations/types";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -202,12 +202,18 @@ const closed = (status: "completed" | "cancelled", overrides: Partial<Remittance
     ...overrides,
   });
 
-const closedEditAffordances = (node: Element) => ({
-  operation: button(node, P.editOperation),
-  edit: node.querySelectorAll(`button[aria-label="${P.editBeneficiary}"]`),
-  add: button(node, P.addBeneficiary),
-  remove: node.querySelectorAll(`button[aria-label="${P.removeBeneficiary}"]`),
-});
+/** What the card offers for the shared edits; `edit`/`remove` list the recipients whose menu has that item. */
+const closedEditAffordances = async (node: Element) => {
+  const edit: HTMLElement[] = [];
+  const remove: HTMLElement[] = [];
+  for (let index = 0; index < beneficiaryTriggers(node).length; index++) {
+    const editItem = await beneficiaryItem(node, P.editBeneficiary, index);
+    const removeItem = await beneficiaryItem(node, P.removeBeneficiary, index);
+    if (editItem) edit.push(editItem);
+    if (removeItem) remove.push(removeItem);
+  }
+  return { operation: button(node, P.editOperation), edit, add: button(node, P.addBeneficiary), remove };
+};
 
 /** An item of the card's "More actions" menu (opened on demand); null when the card has no menu or no such item. */
 const actionItem = async (node: Element, label: string) => {
@@ -226,13 +232,13 @@ const openOnlyAffordances = async (node: Element) => ({
 describe.each(["completed", "cancelled"] as const)("a %s operation, owner", (status) => {
   it("offers only the shared edits: operation correction, recipient edit/add/remove, change service", async () => {
     const { node, root } = await render(closed(status), { role: "owner" });
-    const affordances = closedEditAffordances(node);
+    const affordances = await closedEditAffordances(node);
 
     expect(affordances.operation).not.toBeNull();
     expect(affordances.edit).toHaveLength(2);
     expect(affordances.add).not.toBeNull();
     expect(affordances.remove).toHaveLength(2);
-    expect(button(node, P.moveBeneficiary)).toBeNull();
+    expect(await beneficiaryItem(node, P.moveBeneficiary)).toBeUndefined();
     await act(async () => root.unmount());
   });
 
@@ -280,7 +286,7 @@ describe("closed operation shared edit flows", () => {
   it("the recipient pencil opens its inline fields", async () => {
     const { node, root } = await render(closed("completed"), { role: "owner" });
 
-    await click(node.querySelectorAll(`button[aria-label="${P.editBeneficiary}"]`)[0]!);
+    await chooseBeneficiaryAction(node, P.editBeneficiary);
 
     expect(node.querySelector("#inline-name-b-1")).not.toBeNull();
     await act(async () => root.unmount());
@@ -298,7 +304,7 @@ describe("closed operation shared edit flows", () => {
   it("the remove recipient button opens the remove control", async () => {
     const { node, root } = await render(closed("completed"), { role: "owner" });
 
-    await click(node.querySelectorAll(`button[aria-label="${P.removeBeneficiary}"]`)[0]!);
+    await chooseBeneficiaryAction(node, P.removeBeneficiary);
 
     expect(node.querySelector('[data-testid="remove-beneficiary-stub"]')?.getAttribute("data-beneficiary")).toBe("b-1");
     await act(async () => root.unmount());
@@ -308,7 +314,7 @@ describe("closed operation shared edit flows", () => {
 describe.each(["agent", "viewer", null] as const)("a closed operation, role %s", (role) => {
   it("stays fully read-only: no shared edits and no banner", async () => {
     const { node, root } = await render(closed("completed"), { role });
-    const affordances = closedEditAffordances(node);
+    const affordances = await closedEditAffordances(node);
 
     expect(affordances.operation).toBeNull();
     expect(affordances.edit).toHaveLength(0);
@@ -341,9 +347,9 @@ describe("an open operation keeps its current behavior", () => {
     expect(await actionItem(node, P.changeStatus)).not.toBeNull();
     expect(await actionItem(node, P.splitDeposit.button)).not.toBeNull();
     expect(button(node, P.editOperation)).not.toBeNull();
-    expect(button(node, P.editBeneficiary)).not.toBeNull();
-    expect(button(node, P.moveBeneficiary)).not.toBeNull();
-    expect(button(node, P.removeBeneficiary)).not.toBeNull();
+    expect(await beneficiaryItem(node, P.editBeneficiary)).toBeDefined();
+    expect(await beneficiaryItem(node, P.moveBeneficiary)).toBeDefined();
+    expect(await beneficiaryItem(node, P.removeBeneficiary)).toBeDefined();
     expect(button(node, P.addBeneficiary)).not.toBeNull();
     expect(node.textContent).not.toContain(P.closedEdit.title);
     await act(async () => root.unmount());
@@ -356,8 +362,8 @@ describe("an open operation keeps its current behavior", () => {
     );
 
     expect(button(node, P.editOperation)).not.toBeNull();
-    expect(button(node, P.editBeneficiary)).not.toBeNull();
-    expect(button(node, P.removeBeneficiary)).not.toBeNull();
+    expect(await beneficiaryItem(node, P.editBeneficiary)).toBeDefined();
+    expect(await beneficiaryItem(node, P.removeBeneficiary)).toBeDefined();
     expect(button(node, P.addBeneficiary)).not.toBeNull();
     expect(node.textContent).not.toContain(P.closedEdit.title);
     await act(async () => root.unmount());

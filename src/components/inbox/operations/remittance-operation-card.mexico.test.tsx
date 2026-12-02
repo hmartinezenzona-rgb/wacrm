@@ -6,6 +6,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
+import { chooseBeneficiaryAction } from "./menu-test-helpers";
 import type { RemittanceBeneficiaryRead, RemittanceOperationRead } from "@/lib/remittance-operations/types";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -25,6 +26,7 @@ const corregirBeneficiario = vi.fn();
 vi.mock("@/lib/remittance-operations/commands", () => ({
   corregirBeneficiario: (...args: unknown[]) => corregirBeneficiario(...args),
 }));
+vi.mock("@/components/ui/dropdown-menu", () => import("./test-menu-double"));
 vi.mock("./deposit-review-container", () => ({ DepositReviewContainer: () => null }));
 vi.mock("./operation-correction-form", () => ({ OperationCorrectionForm: () => null }));
 vi.mock("./split-deposit-form", () => ({ SplitDepositForm: () => null }));
@@ -148,7 +150,7 @@ describe("RemittanceOperationCard with an amount per México recipient (290)", (
     corregirBeneficiario.mockResolvedValue({ ok: true, id: "ben-1" });
     const { node, root } = await render(twoRecipients(null, null), true);
 
-    await act(async () => node.querySelectorAll<HTMLButtonElement>(`button[aria-label="${ops.editBeneficiary}"]`)[0]!.click());
+    await chooseBeneficiaryAction(node, ops.editBeneficiary);
     const amount = node.querySelector<HTMLInputElement>("#inline-amount-ben-1");
     expect(amount).not.toBeNull();
     await act(async () => setValue(amount!, "50"));
@@ -163,7 +165,7 @@ describe("RemittanceOperationCard with an amount per México recipient (290)", (
     corregirBeneficiario.mockResolvedValue({ ok: true, id: "ben-1" });
     const { node, root } = await render(twoRecipients(50, 50), true);
 
-    await act(async () => node.querySelectorAll<HTMLButtonElement>(`button[aria-label="${ops.editBeneficiary}"]`)[0]!.click());
+    await chooseBeneficiaryAction(node, ops.editBeneficiary);
     await act(async () => setValue(node.querySelector<HTMLInputElement>("#inline-amount-ben-1")!, ""));
     await act(async () => node.querySelector<HTMLButtonElement>(`button[aria-label="${ops.save}"]`)!.click());
 
@@ -187,7 +189,6 @@ describe("RemittanceOperationCard on a México cardless withdrawal", () => {
 });
 
 describe("RemittanceOperationCard editing a México recipient", () => {
-  const editButton = (node: Element) => node.querySelector<HTMLButtonElement>(`button[aria-label="${ops.editBeneficiary}"]`)!;
   const field = (node: Element, id: string) => node.querySelector<HTMLInputElement>(`#inline-${id}-ben-mx`);
   const setValue = (input: HTMLInputElement, value: string) => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
@@ -201,7 +202,7 @@ describe("RemittanceOperationCard editing a México recipient", () => {
       true,
     );
 
-    await act(async () => editButton(node).click());
+    await chooseBeneficiaryAction(node, ops.editBeneficiary);
 
     expect(field(node, "name")).not.toBeNull();
     expect(field(node, "clabe")).not.toBeNull();
@@ -218,7 +219,7 @@ describe("RemittanceOperationCard editing a México recipient", () => {
       true,
     );
 
-    await act(async () => editButton(node).click());
+    await chooseBeneficiaryAction(node, ops.editBeneficiary);
     await act(async () => setValue(field(node, "clabe")!, "000000000000000001"));
     await act(async () => node.querySelector<HTMLButtonElement>(`button[aria-label="${ops.save}"]`)!.click());
 
@@ -232,7 +233,7 @@ describe("RemittanceOperationCard editing a México recipient", () => {
       true,
     );
 
-    await act(async () => editButton(node).click());
+    await chooseBeneficiaryAction(node, ops.editBeneficiary);
 
     expect(field(node, "name")).not.toBeNull();
     expect(field(node, "bank")).not.toBeNull();

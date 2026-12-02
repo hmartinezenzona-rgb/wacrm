@@ -17,7 +17,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatNumber } from "@/lib/format-number";
 import en from "../../../../messages/en.json";
-import { chooseFromMenu, menuItem, menuItems, menuTrigger, openMenu } from "./menu-test-helpers";
+import { beneficiaryItem, beneficiaryMenuItems, beneficiaryTriggers, chooseBeneficiaryAction, chooseFromMenu, menuItem, menuItems, menuTrigger, openMenu } from "./menu-test-helpers";
 import type {
   ConversationQuoteRead,
   RemittanceBeneficiaryRead,
@@ -446,23 +446,25 @@ describe("RemittanceOperationCard combo", () => {
     const field = (node: Element, id: string) => node.querySelector<HTMLInputElement>(`#inline-${id}-c1`)!;
     async function openEdit(op = comboOp()) {
       const rendered = await render(op);
-      await click(rendered.node.querySelectorAll(`button[aria-label="${P.editBeneficiary}"]`)[0]!);
+      await chooseBeneficiaryAction(rendered.node, P.editBeneficiary);
       return rendered;
     }
 
     it("shows Edit on every combo recipient, and Move when another open combo exists", async () => {
       const { node, root } = await render(comboOp(), { otherOpenOperations: [{ id: "op-2", label: "x" }] });
 
-      expect(node.querySelectorAll(`button[aria-label="${P.editBeneficiary}"]`)).toHaveLength(2);
-      expect(node.querySelectorAll(`button[aria-label="${P.moveBeneficiary}"]`)).toHaveLength(2);
+      expect(beneficiaryTriggers(node)).toHaveLength(2);
+      for (const index of [0, 1]) {
+        expect((await beneficiaryMenuItems(node, index)).map((i) => i.textContent)).toEqual([P.editBeneficiary, P.moveBeneficiary, P.removeBeneficiary]);
+      }
       await act(async () => root.unmount());
     });
 
     it("shows no Move without another open combo", async () => {
       const { node, root } = await render(comboOp());
 
-      expect(button(node, P.editBeneficiary)).not.toBeNull();
-      expect(button(node, P.moveBeneficiary)).toBeNull();
+      expect(await beneficiaryItem(node, P.editBeneficiary)).toBeDefined();
+      expect(await beneficiaryItem(node, P.moveBeneficiary)).toBeUndefined();
       await act(async () => root.unmount());
     });
 
@@ -470,7 +472,7 @@ describe("RemittanceOperationCard combo", () => {
       const op = comboOp();
       op.beneficiaries = [op.beneficiaries[0]!];
       const { node, root } = await render(op);
-      await click(button(node, P.editBeneficiary)!);
+      await chooseBeneficiaryAction(node, P.editBeneficiary);
 
       expect(field(node, "amount").value).toBe("25000");
       await act(async () => root.unmount());
@@ -479,7 +481,7 @@ describe("RemittanceOperationCard combo", () => {
     it("a viewer (canEdit false) gets no Edit", async () => {
       const { node, root } = await render(comboOp(), { canEdit: false });
 
-      expect(button(node, P.editBeneficiary)).toBeNull();
+      expect(await beneficiaryItem(node, P.editBeneficiary)).toBeUndefined();
       await act(async () => root.unmount());
     });
 
@@ -600,7 +602,7 @@ describe("RemittanceOperationCard combo", () => {
       const { node, root } = await render(
         operation({ beneficiaries: [beneficiary({ cardNumber: "9205123412349412", phone: "52345678" })] }),
       );
-      await click(button(node, P.editBeneficiary)!);
+      await chooseBeneficiaryAction(node, P.editBeneficiary);
 
       expect(node.querySelector("#inline-address-ben-1")).toBeNull();
       expect(node.querySelector("#inline-reference-ben-1")).toBeNull();
@@ -722,7 +724,7 @@ describe("RemittanceOperationCard recharge", () => {
 
   it("editing a number shows only the phone field", async () => {
     const { node, root } = await render(rechargeOp());
-    await act(async () => (node.querySelectorAll('button[aria-label="Edit"]')[0] as HTMLButtonElement).click());
+    await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary);
 
     expect(node.querySelector('input[aria-label="Phone"]')).not.toBeNull();
     expect(node.querySelector('input[aria-label="Card"]')).toBeNull();
@@ -820,7 +822,7 @@ describe("RemittanceOperationCard mobile balance (saldo)", () => {
 
   it("editing its number shows only the phone field", async () => {
     const { node, root } = await render(saldoOp());
-    await act(async () => (node.querySelectorAll('button[aria-label="Edit"]')[0] as HTMLButtonElement).click());
+    await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary);
 
     expect(node.querySelector('input[aria-label="Phone"]')).not.toBeNull();
     expect(node.querySelector('input[aria-label="Card"]')).toBeNull();
@@ -1160,13 +1162,15 @@ describe("RemittanceOperationCard", () => {
       await act(async () => nameChip.dispatchEvent(new MouseEvent("click", { bubbles: true })));
       expect(writeText).toHaveBeenCalledWith("Yaima Perez");
 
-      const edit = button(node, en.Inbox.operationsPanel.editBeneficiary)!;
-      const move = button(node, en.Inbox.operationsPanel.moveBeneficiary)!;
+      const [trigger] = beneficiaryTriggers(node);
+      const edit = await beneficiaryItem(node, en.Inbox.operationsPanel.editBeneficiary);
+      const move = await beneficiaryItem(node, en.Inbox.operationsPanel.moveBeneficiary);
       const deliverToLine = node.querySelector("h4")!;
       expect(deliverToLine.textContent).toContain(en.Inbox.operationsPanel.deliverTo);
-      expect(deliverToLine.parentElement!.contains(edit)).toBe(true);
-      expect(deliverToLine.parentElement!.contains(move)).toBe(true);
-      expect(node.querySelector("li")!.contains(edit)).toBe(false);
+      expect(deliverToLine.parentElement!.contains(trigger!)).toBe(true);
+      expect(edit).toBeDefined();
+      expect(move).toBeDefined();
+      expect(node.querySelector("li")!.contains(trigger!)).toBe(false);
       expect(node.textContent).not.toContain("9205");
       await act(async () => root.unmount());
     });
@@ -1201,8 +1205,8 @@ describe("RemittanceOperationCard", () => {
         { canEdit: false, otherOpenOperations: [{ id: "op-2", label: "x" }] },
       );
 
-      expect(button(node, en.Inbox.operationsPanel.editBeneficiary)).toBeNull();
-      expect(button(node, en.Inbox.operationsPanel.moveBeneficiary)).toBeNull();
+      expect(await beneficiaryItem(node, en.Inbox.operationsPanel.editBeneficiary)).toBeUndefined();
+      expect(await beneficiaryItem(node, en.Inbox.operationsPanel.moveBeneficiary)).toBeUndefined();
       await act(async () => root.unmount());
     });
 
@@ -1212,8 +1216,8 @@ describe("RemittanceOperationCard", () => {
         { otherOpenOperations: [] },
       );
 
-      expect(button(node, en.Inbox.operationsPanel.editBeneficiary)).not.toBeNull();
-      expect(button(node, en.Inbox.operationsPanel.moveBeneficiary)).toBeNull();
+      expect(await beneficiaryItem(node, en.Inbox.operationsPanel.editBeneficiary)).toBeDefined();
+      expect(await beneficiaryItem(node, en.Inbox.operationsPanel.moveBeneficiary)).toBeUndefined();
       await act(async () => root.unmount());
     });
   });
@@ -1238,12 +1242,15 @@ describe("RemittanceOperationCard", () => {
         { otherOpenOperations: [{ id: "op-2", label: "x" }] },
       );
 
-      const edit = button(node, en.Inbox.operationsPanel.editBeneficiary)!;
-      const move = button(node, en.Inbox.operationsPanel.moveBeneficiary)!;
+      const [trigger] = beneficiaryTriggers(node);
       const deliverToLine = node.querySelector("h4")!.parentElement!;
-      expect(deliverToLine.contains(edit)).toBe(true);
-      expect(deliverToLine.contains(move)).toBe(true);
-      expect(edit.closest("li")).toBeNull();
+      expect(deliverToLine.contains(trigger!)).toBe(true);
+      expect(trigger!.closest("li")).toBeNull();
+      expect((await beneficiaryMenuItems(node)).map((i) => i.textContent)).toEqual([
+        en.Inbox.operationsPanel.editBeneficiary,
+        en.Inbox.operationsPanel.moveBeneficiary,
+        en.Inbox.operationsPanel.removeBeneficiary,
+      ]);
       await act(async () => root.unmount());
     });
 
@@ -1258,12 +1265,17 @@ describe("RemittanceOperationCard", () => {
         { otherOpenOperations: [{ id: "op-2", label: "x" }] },
       );
 
-      const edit = node.querySelectorAll(`button[aria-label="${en.Inbox.operationsPanel.editBeneficiary}"]`)[0] as HTMLButtonElement;
-      const move = node.querySelectorAll(`button[aria-label="${en.Inbox.operationsPanel.moveBeneficiary}"]`)[0] as HTMLButtonElement;
-      const item = edit.closest("li")!;
+      const triggers = beneficiaryTriggers(node);
+      expect(triggers).toHaveLength(2);
+      // One menu per recipient, each on its own slim line, numbered so assistive tech can tell them apart.
+      expect(triggers.map((t) => t.getAttribute("aria-label"))).toEqual([
+        en.Inbox.operationsPanel.beneficiaryActionsNth.replace("{number}", "1"),
+        en.Inbox.operationsPanel.beneficiaryActionsNth.replace("{number}", "2"),
+      ]);
+      const item = triggers[0]!.closest("li")!;
       const actionLine = item.firstElementChild!;
-      expect(actionLine.contains(edit)).toBe(true);
-      expect(actionLine.contains(move)).toBe(true);
+      expect(actionLine.contains(triggers[0]!)).toBe(true);
+      expect(actionLine.querySelectorAll("button")).toHaveLength(1);
       expect(actionLine.textContent?.trim()).toBe("");
       await act(async () => root.unmount());
     });
@@ -1274,8 +1286,8 @@ describe("RemittanceOperationCard", () => {
         { canEdit: false },
       );
 
-      expect(button(node, en.Inbox.operationsPanel.editBeneficiary)).toBeNull();
-      expect(button(node, en.Inbox.operationsPanel.moveBeneficiary)).toBeNull();
+      expect(await beneficiaryItem(node, en.Inbox.operationsPanel.editBeneficiary)).toBeUndefined();
+      expect(await beneficiaryItem(node, en.Inbox.operationsPanel.moveBeneficiary)).toBeUndefined();
       await act(async () => root.unmount());
     });
 
@@ -1804,11 +1816,7 @@ describe("RemittanceOperationCard", () => {
   describe("Beneficiary edit form follows the recipient type (T2e)", () => {
     async function openEdit(b: Partial<RemittanceBeneficiaryRead>, op: Partial<RemittanceOperationRead> = {}) {
       const rendered = await render(operation({ beneficiaries: [beneficiary({ id: "ben-1", ...b })], ...op }));
-      await act(async () =>
-        button(rendered.node, en.Inbox.operationsPanel.editBeneficiary)!.dispatchEvent(
-          new MouseEvent("click", { bubbles: true }),
-        ),
-      );
+      await chooseBeneficiaryAction(rendered.node, en.Inbox.operationsPanel.editBeneficiary);
       return rendered;
     }
     const ids = (node: HTMLElement) =>
@@ -1928,11 +1936,7 @@ describe("RemittanceOperationCard", () => {
         }),
       );
 
-      await act(async () =>
-        button(node, en.Inbox.operationsPanel.editBeneficiary)!.dispatchEvent(
-          new MouseEvent("click", { bubbles: true }),
-        ),
-      );
+      await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary);
 
       const nameInput = node.querySelector<HTMLInputElement>("#inline-name-ben-1")!;
       const accountInput = node.querySelector<HTMLInputElement>("#inline-zelle-account-ben-1")!;
@@ -1965,11 +1969,7 @@ describe("RemittanceOperationCard", () => {
         { onChanged },
       );
 
-      await act(async () =>
-        button(node, en.Inbox.operationsPanel.editBeneficiary)!.dispatchEvent(
-          new MouseEvent("click", { bubbles: true }),
-        ),
-      );
+      await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary);
       const nameInput = node.querySelector<HTMLInputElement>("#inline-name-ben-1")!;
       await act(async () => setValue(nameInput, "New Name"));
       await act(async () =>
@@ -1991,11 +1991,7 @@ describe("RemittanceOperationCard", () => {
         }),
       );
 
-      await act(async () =>
-        button(node, en.Inbox.operationsPanel.editBeneficiary)!.dispatchEvent(
-          new MouseEvent("click", { bubbles: true }),
-        ),
-      );
+      await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary);
       await act(async () =>
         buttonByLabel(node, en.Inbox.operationsPanel.save).dispatchEvent(new MouseEvent("click", { bubbles: true })),
       );
@@ -2014,11 +2010,7 @@ describe("RemittanceOperationCard", () => {
         }),
       );
 
-      await act(async () =>
-        button(node, en.Inbox.operationsPanel.editBeneficiary)!.dispatchEvent(
-          new MouseEvent("click", { bubbles: true }),
-        ),
-      );
+      await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary);
       const nameInput = node.querySelector<HTMLInputElement>("#inline-name-ben-1")!;
       await act(async () => setValue(nameInput, "Changed Name"));
       await act(async () =>
@@ -2040,11 +2032,7 @@ describe("RemittanceOperationCard", () => {
         }),
       );
 
-      await act(async () =>
-        button(node, en.Inbox.operationsPanel.editBeneficiary)!.dispatchEvent(
-          new MouseEvent("click", { bubbles: true }),
-        ),
-      );
+      await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary);
       const nameInput = node.querySelector<HTMLInputElement>("#inline-name-ben-1")!;
       await act(async () =>
         nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
@@ -2060,11 +2048,7 @@ describe("RemittanceOperationCard", () => {
         operation({ beneficiaries: [beneficiary({ cardNumber: "9205123412349412", phone: "5355551111" })] }),
       );
 
-      await act(async () =>
-        button(node, en.Inbox.operationsPanel.editBeneficiary)!.dispatchEvent(
-          new MouseEvent("click", { bubbles: true }),
-        ),
-      );
+      await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary);
       const cardInput = node.querySelector<HTMLInputElement>("#inline-card-ben-1")!;
       await act(async () => setValue(cardInput, "123456789012345"));
       await act(async () =>
@@ -2082,11 +2066,7 @@ describe("RemittanceOperationCard", () => {
         operation({ beneficiaries: [beneficiary({ cardNumber: "9205123412349412", phone: "5355551111" })] }),
       );
 
-      await act(async () =>
-        button(node, en.Inbox.operationsPanel.editBeneficiary)!.dispatchEvent(
-          new MouseEvent("click", { bubbles: true }),
-        ),
-      );
+      await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary);
       const cardInput = node.querySelector<HTMLInputElement>("#inline-card-ben-1")!;
       await act(async () => setValue(cardInput, "1111 2222 3333 4444"));
       await act(async () =>
@@ -2107,11 +2087,7 @@ describe("RemittanceOperationCard", () => {
         }),
       );
 
-      await act(async () =>
-        button(node, en.Inbox.operationsPanel.editBeneficiary)!.dispatchEvent(
-          new MouseEvent("click", { bubbles: true }),
-        ),
-      );
+      await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary);
       const nameInput = node.querySelector<HTMLInputElement>("#inline-name-ben-1")!;
       await act(async () => setValue(nameInput, "New Name"));
       await act(async () =>
@@ -2134,8 +2110,7 @@ describe("RemittanceOperationCard", () => {
         { otherOpenOperations: [{ id: "op-2", label: "x" }] },
       );
 
-      const edits = node.querySelectorAll(`button[aria-label="${en.Inbox.operationsPanel.editBeneficiary}"]`);
-      await act(async () => edits[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary, 0);
 
       expect(node.querySelector("#inline-card-b-1")).not.toBeNull();
       expect(button(node, "Copy Card")).not.toBeNull();
@@ -2154,8 +2129,7 @@ describe("RemittanceOperationCard", () => {
         }),
       );
 
-      const edits = node.querySelectorAll(`button[aria-label="${en.Inbox.operationsPanel.editBeneficiary}"]`);
-      await act(async () => edits[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary, 0);
 
       const amountInput = node.querySelector<HTMLInputElement>("#inline-amount-b-1")!;
       expect(amountInput.value).toBe("30000");
@@ -2174,7 +2148,7 @@ describe("RemittanceOperationCard", () => {
         { canEdit: false },
       );
 
-      expect(button(node, en.Inbox.operationsPanel.editBeneficiary)).toBeNull();
+      expect(await beneficiaryItem(node, en.Inbox.operationsPanel.editBeneficiary)).toBeUndefined();
       expect(node.querySelector("#inline-name-ben-1")).toBeNull();
       await act(async () => root.unmount());
     });
@@ -2245,8 +2219,8 @@ describe("RemittanceOperationCard", () => {
         otherOpenOperations: [{ id: "op-2", label: "x" }],
       });
 
-      expect(button(node, en.Inbox.operationsPanel.editBeneficiary)).toBeNull();
-      expect(button(node, en.Inbox.operationsPanel.moveBeneficiary)).toBeNull();
+      expect(await beneficiaryItem(node, en.Inbox.operationsPanel.editBeneficiary)).toBeUndefined();
+      expect(await beneficiaryItem(node, en.Inbox.operationsPanel.moveBeneficiary)).toBeUndefined();
       await act(async () => root.unmount());
     });
 
@@ -2642,17 +2616,18 @@ describe("RemittanceOperationCard: remove a recipient", () => {
 
   it("an editable card offers Remove on every recipient, and a single recipient too", async () => {
     const a = await render(two());
-    expect(a.node.querySelectorAll(`button[aria-label="${P.removeBeneficiary}"]`)).toHaveLength(2);
+    for (const index of [0, 1]) expect(await beneficiaryItem(a.node, P.removeBeneficiary, index)).toBeDefined();
+    expect(beneficiaryTriggers(a.node)).toHaveLength(2);
     await act(async () => a.root.unmount());
 
     const b = await render(operation({ beneficiaries: [beneficiary({ id: "b-1", beneficiaryType: "zelle", name: "Solo", zelleAccount: "solo@example.invalid" })] }));
-    expect(button(b.node, P.removeBeneficiary)).not.toBeNull();
+    expect(await beneficiaryItem(b.node, P.removeBeneficiary)).toBeDefined();
     await act(async () => b.root.unmount());
   });
 
   it("a card that cannot be edited offers no Remove", async () => {
     const { node, root } = await render(two(), { canEdit: false });
-    expect(button(node, P.removeBeneficiary)).toBeNull();
+    expect(await beneficiaryItem(node, P.removeBeneficiary)).toBeUndefined();
     await act(async () => root.unmount());
   });
 
@@ -2660,7 +2635,7 @@ describe("RemittanceOperationCard: remove a recipient", () => {
     quitarBeneficiario.mockResolvedValue({ ok: true, id: "b-2", complete: true });
     const { node, root, onChanged } = await render(two());
 
-    await click(node.querySelectorAll(`button[aria-label="${P.removeBeneficiary}"]`)[1]!);
+    await chooseBeneficiaryAction(node, P.removeBeneficiary, 1);
     expect(node.textContent).toContain(P.removeBeneficiaryWarning);
     expect(quitarBeneficiario).not.toHaveBeenCalled();
 
@@ -2753,5 +2728,63 @@ describe("RemittanceOperationCard: the actions menu", () => {
     expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     await act(async () => root.unmount());
+  });
+});
+
+describe("RemittanceOperationCard: the beneficiary menu", () => {
+  const P = en.Inbox.operationsPanel;
+  const two = () => [beneficiary({ id: "b-1", cardNumber: "9205123412349412" }), beneficiary({ id: "b-2", cardNumber: "9205999912349412", position: 2 })];
+
+  it("replaces the three icon buttons of a recipient with one labelled menu", async () => {
+    const { node, root } = await render(operation({ beneficiaries: two() }), { otherOpenOperations: [{ id: "op-2", label: "x" }] });
+
+    for (const label of [P.editBeneficiary, P.moveBeneficiary, P.removeBeneficiary]) {
+      expect(button(node, label)).toBeNull();
+    }
+    expect(beneficiaryTriggers(node)).toHaveLength(2);
+    await act(async () => root.unmount());
+  });
+
+  it("uses the plain label when there is a single recipient", async () => {
+    const { node, root } = await render(operation({ beneficiaries: [two()[0]!] }));
+
+    expect(beneficiaryTriggers(node).map((t) => t.getAttribute("aria-label"))).toEqual([P.beneficiaryActions]);
+    await act(async () => root.unmount());
+  });
+
+  it("offers Edit and Remove, without Move, when there is no other open operation", async () => {
+    const { node, root } = await render(operation({ beneficiaries: two() }));
+
+    expect((await beneficiaryMenuItems(node, 0)).map((i) => i.textContent)).toEqual([P.editBeneficiary, P.removeBeneficiary]);
+    await act(async () => root.unmount());
+  });
+
+  it("drops Edit while that recipient is being edited, keeping Move and Remove", async () => {
+    const { node, root } = await render(operation({ beneficiaries: two() }), { otherOpenOperations: [{ id: "op-2", label: "x" }] });
+
+    await chooseBeneficiaryAction(node, P.editBeneficiary, 0);
+
+    expect((await beneficiaryMenuItems(node, 0)).map((i) => i.textContent)).toEqual([P.moveBeneficiary, P.removeBeneficiary]);
+    await act(async () => root.unmount());
+  });
+
+  it("Move opens the reassign control for that recipient only", async () => {
+    const { node, root } = await render(operation({ beneficiaries: two() }), { otherOpenOperations: [{ id: "op-2", label: "x" }] });
+
+    await chooseBeneficiaryAction(node, P.moveBeneficiary, 1);
+
+    expect(node.querySelectorAll("li")[1]!.querySelector("#beneficiary-reassign-target")).not.toBeNull();
+    expect(node.querySelectorAll("li")[0]!.querySelector("#beneficiary-reassign-target")).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("gives a recipient no menu to a viewer or on a history card", async () => {
+    const a = await render(operation({ beneficiaries: two() }), { canEdit: false });
+    expect(beneficiaryTriggers(a.node)).toHaveLength(0);
+    await act(async () => a.root.unmount());
+
+    const b = await render(operation({ beneficiaries: two(), isHistory: true, status: "completed" }), { canEdit: true, role: "agent" });
+    expect(beneficiaryTriggers(b.node)).toHaveLength(0);
+    await act(async () => b.root.unmount());
   });
 });

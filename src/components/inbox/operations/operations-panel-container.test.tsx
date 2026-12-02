@@ -11,10 +11,12 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
+import { chooseBeneficiaryAction } from "./menu-test-helpers";
 import type { ConversationOperationsRead, RemittanceOperationRead } from "@/lib/remittance-operations/types";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+vi.mock("@/components/ui/dropdown-menu", () => import("./test-menu-double"));
 vi.mock("next-intl", () => ({
   useTranslations: (namespace: string) => {
     const node = namespace.split(".").reduce((acc: Record<string, unknown>, part) => acc[part] as Record<string, unknown>, en as unknown as Record<string, unknown>);
@@ -409,12 +411,7 @@ describe("OperationsPanelContainer", () => {
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    const editButton = Array.from(node.querySelectorAll("button")).find(
-      (btn) => btn.getAttribute("aria-label") === en.Inbox.operationsPanel.editBeneficiary,
-    ) as HTMLButtonElement;
-    await act(async () => {
-      editButton.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    });
+    await chooseBeneficiaryAction(node, en.Inbox.operationsPanel.editBeneficiary);
 
     const nameInput = node.querySelector<HTMLInputElement>("#inline-name-ben-1")!;
     await act(async () => setValue(nameInput, "Yaima Perez Updated"));

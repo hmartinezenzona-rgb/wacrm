@@ -4,23 +4,25 @@
 // The real menu is a base-ui popup that opens through pointer events and a portal, which jsdom does not drive reliably
 // (it hangs `act`). The double keeps what the panel tests care about: the items exist only after the trigger is
 // clicked, selecting an item runs its handler and closes the menu, and the role/aria attributes a user relies on.
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useId, useState } from "react";
 
-const MenuContext = createContext<{ open: boolean; setOpen: (open: boolean) => void }>({ open: false, setOpen: () => {} });
+const MenuContext = createContext<{ id: string; open: boolean; setOpen: (open: boolean) => void }>({ id: "", open: false, setOpen: () => {} });
 
 export function DropdownMenu({ children }: { children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  return <MenuContext.Provider value={{ open, setOpen }}>{children}</MenuContext.Provider>;
+  const id = useId();
+  return <MenuContext.Provider value={{ id, open, setOpen }}>{children}</MenuContext.Provider>;
 }
 
 export function DropdownMenuTrigger({ children, onClick, ...props }: React.ComponentProps<"button">) {
-  const { open, setOpen } = useContext(MenuContext);
+  const { id, open, setOpen } = useContext(MenuContext);
   return (
     <button
       {...props}
       type="button"
       aria-haspopup="menu"
       aria-expanded={open}
+      aria-controls={open ? id : undefined}
       onClick={(event) => {
         onClick?.(event);
         setOpen(!open);
@@ -32,8 +34,8 @@ export function DropdownMenuTrigger({ children, onClick, ...props }: React.Compo
 }
 
 export function DropdownMenuContent({ children }: { children?: React.ReactNode }) {
-  const { open } = useContext(MenuContext);
-  return open ? <div role="menu">{children}</div> : null;
+  const { id, open } = useContext(MenuContext);
+  return open ? <div role="menu" id={id}>{children}</div> : null;
 }
 
 export function DropdownMenuItem({

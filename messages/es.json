@@ -674,7 +674,25 @@
           "sentence": "Revisa el depósito antes de seguir."
         }
       },
-      "cardMetaVerified": "TransID …{last4} · verificado"
+      "cardMetaVerified": "TransID …{last4} · verificado",
+      "rows": {
+        "deposit": "Depósito",
+        "deliver": "Entregar a",
+        "details": "Detalles",
+        "depositNone": "Sin depósito",
+        "depositVerified": "{amount} · verificado",
+        "depositVerifiedNoAmount": "Verificado",
+        "depositPendingOne": "1 comprobante por verificar",
+        "depositPendingMany": "{count} comprobantes por verificar",
+        "deliverNone": "Sin beneficiarios",
+        "deliverCard": "1 tarjeta",
+        "deliverOne": "1 beneficiario",
+        "deliverMany": "{count} beneficiarios",
+        "deliverMissingData": "Faltan datos",
+        "deliverShortfall": "Faltan {amount} {currency}",
+        "detailsComboPending": "Costo del combo pendiente",
+        "detailsComboSet": "Costo del combo: {amount} GYD"
+      }
     }
   },
   "Contacts": {

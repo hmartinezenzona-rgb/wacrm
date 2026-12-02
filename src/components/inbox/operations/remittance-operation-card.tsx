@@ -3,7 +3,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { useServiceName } from "@/hooks/use-service-name";
-import { ArrowRightLeft, AtSign, Banknote, Building2, ChevronDown, CreditCard, Flag, Landmark, ListChecks, Lock, MapPin, MoreHorizontal, Pencil, Phone, Split, Trash2, UserPlus, UserRound, Users, XCircle } from "lucide-react";
+import { ArrowRightLeft, AtSign, Banknote, Building2, ChevronDown, CreditCard, Flag, Landmark, ListChecks, Lock, MapPin, MoreHorizontal, Pencil, Phone, SlidersHorizontal, Split, Trash2, UserPlus, UserRound, Users, Wallet, XCircle } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -34,9 +34,10 @@ import { CupPlanBlock } from "./cup-plan-block";
 import { CopyChip } from "./copy-chip";
 import { MexicoRecipientRows } from "./mexico-recipient-rows";
 import { DepositReviewContainer } from "./deposit-review-container";
-import { verifiedTransId, type SummaryAmount } from "./deposit-review-section";
+import { isDepositVerified, verifiedTransId, type SummaryAmount } from "./deposit-review-section";
 import { NextStepBox } from "./next-step-box";
-import { resolveNextStep, type NextStepKind } from "./next-step";
+import { OperationSummaryRow } from "./operation-summary-row";
+import { autoOpenRows, resolveNextStep, type NextStepKind } from "./next-step";
 import { ConfirmCancelButtons } from "./confirm-cancel-buttons";
 import { InlineEditField } from "./inline-edit-field";
 import { OperationClosingControl } from "./operation-closing-control";
@@ -127,6 +128,8 @@ const NOT_DELETABLE_STATUSES: ReadonlyArray<string> = ["completed", "cancelled",
 /** Statuses a verified remesa can be closed manually from
  *  (`crm_cerrar_operacion_manual`, migration 190). */
 const MANUALLY_CLOSABLE_STATUSES: ReadonlyArray<string> = ["ready_to_transfer", "transferring"];
+
+type SummaryRowName = "deposit" | "deliver" | "details";
 
 type OpenFormKind = "operation" | "status" | "beneficiary" | "reassign" | "removeBeneficiary" | "complete" | "addBeneficiary" | "close" | "delete" | "split" | "editSplit";
 
@@ -446,6 +449,8 @@ export function RemittanceOperationCard({
   // The deposit block reports what it loaded; until then (and while the card is collapsed) the panel's prefetch is the source.
   const [liveReceipts, setLiveReceipts] = useState<OperationReceiptsRead | undefined>(undefined);
   const [nextStepHost, setNextStepHost] = useState<HTMLDivElement | null>(null);
+  // The person's own open/close of a summary row; until they touch one, the step decides (autoOpenRows).
+  const [rowChoice, setRowChoice] = useState<Partial<Record<SummaryRowName, boolean>>>({});
 
   // Owner/admin only. The raw status (not the effective one) decides, since
   // that is what the RPCs check.
@@ -613,7 +618,16 @@ export function RemittanceOperationCard({
   if (nextStepKind === "complete") nextStepAction = completeAction;
   else if (nextStepKind === "completeData" && singleEditAction && !(openForm?.kind === "beneficiary")) {
     nextStepAction = (
-      <Button type="button" size="lg" className="w-full" onClick={() => toggleForm({ kind: "beneficiary", beneficiaryId: operation.beneficiaries[0]!.id })}>
+      <Button
+        type="button"
+        size="lg"
+        className="w-full"
+        onClick={() => {
+          // The edit form lives in the Deliver to row: show it.
+          setRowChoice((current) => ({ ...current, deliver: true }));
+          toggleForm({ kind: "beneficiary", beneficiaryId: operation.beneficiaries[0]!.id });
+        }}
+      >
         {t("nextStep.completeDataAction")}
       </Button>
     );
@@ -638,6 +652,355 @@ export function RemittanceOperationCard({
       {nextStepAction}
     </NextStepBox>
   ) : null;
+
+  const depositBlock = (
+    <DepositReviewContainer
+      operationId={operation.id}
+      canEdit={editable}
+      role={operation.isHistory ? null : role}
+      onChanged={onChanged}
+      summaryAmount={summaryAmount}
+      onAddAmount={sharedEditable ? () => toggleForm({ kind: "operation" }) : undefined}
+      refreshToken={refreshToken}
+      initialData={initialReceipts}
+      moveTargets={otherOpenOperations}
+      conversationId={conversationId}
+      {...(isOpenCard
+        ? {
+            onData: setLiveReceipts,
+            nextStepHost: hostMode ? nextStepHost : null,
+            hostMode,
+          }
+        : {})}
+    />
+  );
+
+  const deliverActions = (
+    <>
+      {operation.beneficiaries.length === 1 &&
+        beneficiaryActions(
+          operation.beneficiaries[0],
+          t("beneficiaryActions"),
+          openForm?.kind === "beneficiary" && openForm.beneficiaryId === operation.beneficiaries[0]!.id,
+        )}
+      {canAddBeneficiaryButton && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-lg"
+          aria-label={t("addBeneficiary")}
+          title={t("addBeneficiary")}
+          onClick={() => toggleForm({ kind: "addBeneficiary" })}
+        >
+          <UserPlus aria-hidden="true" />
+        </Button>
+      )}
+    </>
+  );
+
+  const deliverContent = (
+    <>
+      {openForm?.kind === "addBeneficiary" && !boxHostsAddForm && (
+        <div className="mt-1.5">
+          {addBeneficiaryForm}
+        </div>
+      )}
+      {operation.beneficiaries.length === 0 ? (
+        <p className="mt-1 text-xs text-muted-foreground">{t("noBeneficiaries")}</p>
+      ) : (
+        <ul className="mt-1.5 space-y-4">
+          {operation.beneficiaries.map((beneficiary, index) => {
+            const isZelle = beneficiary.beneficiaryType === "zelle";
+            const isCash = beneficiary.beneficiaryType === "efectivo_usd";
+            const isRecarga = beneficiary.beneficiaryType === "recarga";
+            const isComboRecipient = beneficiary.beneficiaryType === "combo";
+            const isMexico = isMexicoBeneficiaryType(beneficiary.beneficiaryType);
+            const amount = resolveBeneficiaryAmount(beneficiary, operation);
+            const shortfall = shortfalls.get(beneficiary.id);
+            const currencyLabel = unitLabel(
+              beneficiary.beneficiaryType,
+              beneficiary.currency ?? (isComboRecipient ? "GYD" : operation.destinationCurrency),
+              serviceName,
+            );
+            const amountDisplay = amount === null ? null : money(amount, currencyLabel);
+
+            const isEditingBeneficiary =
+              openForm?.kind === "beneficiary" && openForm.beneficiaryId === beneficiary.id;
+            const isMovingBeneficiary =
+              openForm?.kind === "reassign" && openForm.beneficiaryId === beneficiary.id;
+            const isRemovingBeneficiary =
+              openForm?.kind === "removeBeneficiary" && openForm.beneficiaryId === beneficiary.id;
+
+            return (
+              <li key={beneficiary.id} className="space-y-1.5 text-xs">
+                {operation.beneficiaries.length >= 2 && sharedEditable && (
+                  <div className="flex justify-end gap-1">
+                    {beneficiaryActions(beneficiary, t("beneficiaryActionsNth", { number: index + 1 }), isEditingBeneficiary)}
+                  </div>
+                )}
+
+                {isEditingBeneficiary && isComboRecipient ? (
+                  <ComboBeneficiaryEditFields
+                    beneficiary={beneficiary}
+                    onCancel={() => setOpenForm(null)}
+                    onSaved={handleChanged}
+                  />
+                ) : isEditingBeneficiary ? (
+                  <BeneficiaryEditFields
+                    beneficiary={beneficiary}
+                    conversationId={conversationId}
+                    amount={amount}
+                    showAmountField={isMexico || (operation.beneficiaries.length >= 2 && amount !== null && !isPhoneOnly(operation))}
+                    t={t as (key: string) => string}
+                    onCancel={() => setOpenForm(null)}
+                    onSaved={handleChanged}
+                  />
+                ) : (
+                  <div className="space-y-1.5">
+                    {amount !== null && !isPhoneOnly(operation) && (
+                      <div className="flex items-center gap-2 text-sm leading-5">
+                        <span className="flex w-4 shrink-0 items-center justify-center">
+                          <Banknote className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                        </span>
+                        <span className="font-medium tabular-nums">{amountDisplay}</span>
+                      </div>
+                    )}
+
+                    {shortfall && (
+                      <p className="flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-400">
+                        <span className="flex w-4 shrink-0 items-center justify-center" aria-hidden="true">
+                          <span className="size-1.5 rounded-full bg-current" />
+                        </span>
+                        {t("shortfallRecipient", {
+                          amount: new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(
+                            shortfall.amount,
+                          ),
+                          currency: shortfall.currency,
+                        })}
+                      </p>
+                    )}
+
+                    {isZelle && (
+                      beneficiary.name ? (
+                        <CopyChip
+                          value={beneficiary.name}
+                          display={<span className="font-sans text-sm font-medium">{beneficiary.name}</span>}
+                          icon={<UserRound className="size-3.5" aria-hidden="true" />}
+                          ariaLabel={t("copyValue", { label: t("name") })}
+                        />
+                      ) : (
+                        <p className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
+                          <UserRound className="size-3.5" aria-hidden="true" />
+                          {t("beneficiaryNameUnavailable")}
+                        </p>
+                      )
+                    )}
+                    {isZelle && beneficiary.zelleAccount && (
+                      <CopyChip
+                        value={beneficiary.zelleAccount}
+                        icon={<AtSign className="size-3.5" aria-hidden="true" />}
+                        ariaLabel={t("copyValue", { label: t("zelleAccount") })}
+                      />
+                    )}
+                    {isComboRecipient && beneficiary.name && (
+                      <CopyChip
+                        value={beneficiary.name}
+                        display={<span className="font-sans text-sm font-medium">{beneficiary.name}</span>}
+                        icon={<UserRound className="size-3.5" aria-hidden="true" />}
+                        ariaLabel={t("copyValue", { label: t("name") })}
+                      />
+                    )}
+                    {isCash && beneficiary.name && (
+                      <CopyChip
+                        value={beneficiary.name}
+                        display={<span className="font-sans text-sm font-medium">{beneficiary.name}</span>}
+                        icon={<UserRound className="size-3.5" aria-hidden="true" />}
+                        ariaLabel={t("copyValue", { label: t("name") })}
+                      />
+                    )}
+                    {isCash && (
+                      <p className="flex items-center gap-2 px-2 text-xs font-medium text-muted-foreground">
+                        <Banknote className="size-3.5" aria-hidden="true" />
+                        {serviceName("efectivo_usd")}
+                      </p>
+                    )}
+                    {isMexico && <MexicoRecipientRows beneficiary={beneficiary} />}
+                    {!isZelle && !isCash && !isRecarga && !isComboRecipient && !isMexico && beneficiary.cardNumber && (
+                      <CopyChip
+                        value={beneficiary.cardNumber}
+                        display={formatCardNumber(beneficiary.cardNumber)}
+                        icon={<CreditCard className="size-3.5" aria-hidden="true" />}
+                        ariaLabel={t("copyValue", { label: t("card") })}
+                      />
+                    )}
+                    {!isZelle && beneficiary.phone && (
+                      <CopyChip
+                        value={beneficiary.phone}
+                        icon={<Phone className="size-3.5" aria-hidden="true" />}
+                        ariaLabel={t("copyValue", { label: t("phone") })}
+                      />
+                    )}
+                    {isComboRecipient && beneficiary.contactPhone && (
+                      <CopyChip
+                        value={beneficiary.contactPhone}
+                        icon={<Phone className="size-3.5" aria-hidden="true" />}
+                        ariaLabel={t("copyValue", { label: t("contactPhone") })}
+                      />
+                    )}
+                    {isComboRecipient && beneficiary.reference && (
+                      <CopyChip
+                        value={beneficiary.reference}
+                        display={<span className="font-sans text-sm">{beneficiary.reference}</span>}
+                        icon={<AtSign className="size-3.5" aria-hidden="true" />}
+                        ariaLabel={t("copyValue", { label: t("reference") })}
+                      />
+                    )}
+                    {(isCash || isComboRecipient) && beneficiary.address && (
+                      <CopyChip
+                        value={beneficiary.address}
+                        icon={<MapPin className="size-3.5" aria-hidden="true" />}
+                        ariaLabel={t("copyValue", { label: t("address") })}
+                      />
+                    )}
+                    {isCash && (
+                      <BeneficiaryIdPhoto
+                        beneficiaryId={beneficiary.id}
+                        conversationId={conversationId}
+                        idPhotoWamid={beneficiary.idPhotoWamid}
+                        idPhotoUrl={beneficiary.idPhotoUrl}
+                        editable={editable}
+                        onChanged={handleChanged}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {isMovingBeneficiary && (
+                  <div className="mt-1.5">
+                    <BeneficiaryReassignControl
+                      beneficiaryId={beneficiary.id}
+                      targets={otherOpenOperations}
+                      onDone={handleChanged}
+                      onCancel={() => setOpenForm(null)}
+                    />
+                  </div>
+                )}
+
+                {isRemovingBeneficiary && (
+                  <div className="mt-1.5">
+                    <BeneficiaryRemoveControl
+                      beneficiaryId={beneficiary.id}
+                      onDone={handleChanged}
+                      onCancel={() => setOpenForm(null)}
+                    />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+
+  const comboCostField = canSetComboCost && (
+    <ComboCostField
+      // Re-keyed on the saved value so a refetch resets the input to what was saved.
+      key={`${operation.id}:${operation.comboCostoGyd ?? "none"}`}
+      operationId={operation.id}
+      costGyd={operation.comboCostoGyd ?? null}
+      completed={operation.status === "completed"}
+      onSaved={onChanged}
+    />
+  );
+
+  const autoOpen = autoOpenRows({ kind: nextStepKind, singleEdit: singleEditAction, verificationInteractive, editable });
+  const rowOpen = (name: SummaryRowName): boolean => rowChoice[name] ?? (name === "details" ? false : autoOpen[name]);
+  const toggleRow = (name: SummaryRowName) => setRowChoice((current) => ({ ...current, [name]: !rowOpen(name) }));
+
+  const depositRowEmpty =
+    receipts !== undefined && receipts.receipts.length === 0 && receipts.consumedDeposits.length === 0 && !editable;
+  const unmatchedReceipts = receipts ? receipts.receipts.filter((r) => r.matchedDeposit === null).length : 0;
+  let depositSummary: string | null = null;
+  if (receipts) {
+    if (isDepositVerified(receipts)) {
+      depositSummary =
+        receipts.depositado !== null && receipts.depositado > 0
+          ? t("rows.depositVerified", { amount: money(receipts.depositado, receipts.moneda ?? "GYD")! })
+          : t("rows.depositVerifiedNoAmount");
+    } else if (unmatchedReceipts > 0) {
+      depositSummary = unmatchedReceipts === 1 ? t("rows.depositPendingOne") : t("rows.depositPendingMany", { count: unmatchedReceipts });
+    } else {
+      depositSummary = t("rows.depositNone");
+    }
+  }
+
+  const beneficiaryCount = operation.beneficiaries.length;
+  const deliverSummary =
+    beneficiaryCount === 0
+      ? t("rows.deliverNone")
+      : beneficiaryCount === 1
+        ? t(operation.beneficiaries[0]!.beneficiaryType === "cuban_card" ? "rows.deliverCard" : "rows.deliverOne")
+        : t("rows.deliverMany", { count: beneficiaryCount });
+  const shortfallTotal = Array.from(shortfalls.values()).reduce((sum, item) => sum + item.amount, 0);
+  const deliverNote =
+    [
+      shortfallTotal > 0 ? t("rows.deliverShortfall", { amount: formatNumber(shortfallTotal), currency: Array.from(shortfalls.values())[0]!.currency }) : null,
+      status === "awaiting_beneficiary" ? t("rows.deliverMissingData") : null,
+    ]
+      .filter((note): note is string => note !== null)
+      .join(" · ") || null;
+
+  const openRows = (
+    <div data-slot="summary-rows">
+      {depositRowEmpty ? (
+        // Nothing to show, but the block keeps loading: a receipt that arrives later brings the row back.
+        <div hidden>{depositBlock}</div>
+      ) : (
+        <OperationSummaryRow
+          name="deposit"
+          icon={<Wallet />}
+          label={t("rows.deposit")}
+          summary={depositSummary}
+          open={rowOpen("deposit")}
+          onToggle={() => toggleRow("deposit")}
+        >
+          {depositBlock}
+        </OperationSummaryRow>
+      )}
+      {!isVisa(operation) && (
+        <OperationSummaryRow
+          name="deliver"
+          icon={<Users />}
+          label={
+            <span className="inline-flex items-center gap-1">
+              {t("rows.deliver")}
+              {isLocked("beneficiaries") && <Lock size={12} aria-label={t("lockedByOperator")} />}
+            </span>
+          }
+          summary={deliverSummary}
+          note={deliverNote}
+          open={rowOpen("deliver")}
+          onToggle={() => toggleRow("deliver")}
+        >
+          <div className="flex min-h-9 items-center justify-end gap-1 empty:hidden">{deliverActions}</div>
+          {deliverContent}
+        </OperationSummaryRow>
+      )}
+      {canSetComboCost && (
+        <OperationSummaryRow
+          name="details"
+          icon={<SlidersHorizontal />}
+          label={t("rows.details")}
+          summary={operation.comboCostoGyd == null ? t("rows.detailsComboPending") : t("rows.detailsComboSet", { amount: formatNumber(operation.comboCostoGyd) })}
+          open={rowOpen("details")}
+          onToggle={() => toggleRow("details")}
+        >
+          {comboCostField}
+        </OperationSummaryRow>
+      )}
+    </div>
+  );
 
   const showHeaderActions = expanded && (canDelete || canCloseManually || editable || closedEditable);
   const headerActions = showHeaderActions ? (
@@ -887,265 +1250,22 @@ export function RemittanceOperationCard({
 
           {nextStepBox}
 
-          <DepositReviewContainer
-            operationId={operation.id}
-            canEdit={editable}
-            role={operation.isHistory ? null : role}
-            onChanged={onChanged}
-            summaryAmount={summaryAmount}
-            onAddAmount={sharedEditable ? () => toggleForm({ kind: "operation" }) : undefined}
-            refreshToken={refreshToken}
-            initialData={initialReceipts}
-            moveTargets={otherOpenOperations}
-            conversationId={conversationId}
-            {...(isOpenCard
-              ? {
-                  onData: setLiveReceipts,
-                  nextStepHost: hostMode ? nextStepHost : null,
-                  hostMode,
-                }
-              : {})}
-          />
+          {isOpenCard ? openRows : depositBlock}
 
-          {!isVisa(operation) && (
+          {!isVisa(operation) && !isOpenCard && (
           <div className="border-t border-border pt-2.5">
             <div className="flex min-h-6 items-center gap-1">
               <h4 className="flex flex-1 items-center gap-1 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                 {t("deliverTo")}
                 {isLocked("beneficiaries") && <Lock size={12} aria-label={t("lockedByOperator")} />}
               </h4>
-              {operation.beneficiaries.length === 1 &&
-                beneficiaryActions(
-                  operation.beneficiaries[0],
-                  t("beneficiaryActions"),
-                  openForm?.kind === "beneficiary" && openForm.beneficiaryId === operation.beneficiaries[0]!.id,
-                )}
-              {canAddBeneficiaryButton && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-lg"
-                  aria-label={t("addBeneficiary")}
-                  title={t("addBeneficiary")}
-                  onClick={() => toggleForm({ kind: "addBeneficiary" })}
-                >
-                  <UserPlus aria-hidden="true" />
-                </Button>
-              )}
+              {deliverActions}
             </div>
-            {openForm?.kind === "addBeneficiary" && !boxHostsAddForm && (
-              <div className="mt-1.5">
-                {addBeneficiaryForm}
-              </div>
-            )}
-            {operation.beneficiaries.length === 0 ? (
-              <p className="mt-1 text-xs text-muted-foreground">{t("noBeneficiaries")}</p>
-            ) : (
-              <ul className="mt-1.5 space-y-4">
-                {operation.beneficiaries.map((beneficiary, index) => {
-                  const isZelle = beneficiary.beneficiaryType === "zelle";
-                  const isCash = beneficiary.beneficiaryType === "efectivo_usd";
-                  const isRecarga = beneficiary.beneficiaryType === "recarga";
-                  const isComboRecipient = beneficiary.beneficiaryType === "combo";
-                  const isMexico = isMexicoBeneficiaryType(beneficiary.beneficiaryType);
-                  const amount = resolveBeneficiaryAmount(beneficiary, operation);
-                  const shortfall = shortfalls.get(beneficiary.id);
-                  const currencyLabel = unitLabel(
-                    beneficiary.beneficiaryType,
-                    beneficiary.currency ?? (isComboRecipient ? "GYD" : operation.destinationCurrency),
-                    serviceName,
-                  );
-                  const amountDisplay = amount === null ? null : money(amount, currencyLabel);
-
-                  const isEditingBeneficiary =
-                    openForm?.kind === "beneficiary" && openForm.beneficiaryId === beneficiary.id;
-                  const isMovingBeneficiary =
-                    openForm?.kind === "reassign" && openForm.beneficiaryId === beneficiary.id;
-                  const isRemovingBeneficiary =
-                    openForm?.kind === "removeBeneficiary" && openForm.beneficiaryId === beneficiary.id;
-
-                  return (
-                    <li key={beneficiary.id} className="space-y-1.5 text-xs">
-                      {operation.beneficiaries.length >= 2 && sharedEditable && (
-                        <div className="flex justify-end gap-1">
-                          {beneficiaryActions(beneficiary, t("beneficiaryActionsNth", { number: index + 1 }), isEditingBeneficiary)}
-                        </div>
-                      )}
-
-                      {isEditingBeneficiary && isComboRecipient ? (
-                        <ComboBeneficiaryEditFields
-                          beneficiary={beneficiary}
-                          onCancel={() => setOpenForm(null)}
-                          onSaved={handleChanged}
-                        />
-                      ) : isEditingBeneficiary ? (
-                        <BeneficiaryEditFields
-                          beneficiary={beneficiary}
-                          conversationId={conversationId}
-                          amount={amount}
-                          showAmountField={isMexico || (operation.beneficiaries.length >= 2 && amount !== null && !isPhoneOnly(operation))}
-                          t={t as (key: string) => string}
-                          onCancel={() => setOpenForm(null)}
-                          onSaved={handleChanged}
-                        />
-                      ) : (
-                        <div className="space-y-1.5">
-                          {amount !== null && !isPhoneOnly(operation) && (
-                            <div className="flex items-center gap-2 text-sm leading-5">
-                              <span className="flex w-4 shrink-0 items-center justify-center">
-                                <Banknote className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                              </span>
-                              <span className="font-medium tabular-nums">{amountDisplay}</span>
-                            </div>
-                          )}
-
-                          {shortfall && (
-                            <p className="flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-400">
-                              <span className="flex w-4 shrink-0 items-center justify-center" aria-hidden="true">
-                                <span className="size-1.5 rounded-full bg-current" />
-                              </span>
-                              {t("shortfallRecipient", {
-                                amount: new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(
-                                  shortfall.amount,
-                                ),
-                                currency: shortfall.currency,
-                              })}
-                            </p>
-                          )}
-
-                          {isZelle && (
-                            beneficiary.name ? (
-                              <CopyChip
-                                value={beneficiary.name}
-                                display={<span className="font-sans text-sm font-medium">{beneficiary.name}</span>}
-                                icon={<UserRound className="size-3.5" aria-hidden="true" />}
-                                ariaLabel={t("copyValue", { label: t("name") })}
-                              />
-                            ) : (
-                              <p className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
-                                <UserRound className="size-3.5" aria-hidden="true" />
-                                {t("beneficiaryNameUnavailable")}
-                              </p>
-                            )
-                          )}
-                          {isZelle && beneficiary.zelleAccount && (
-                            <CopyChip
-                              value={beneficiary.zelleAccount}
-                              icon={<AtSign className="size-3.5" aria-hidden="true" />}
-                              ariaLabel={t("copyValue", { label: t("zelleAccount") })}
-                            />
-                          )}
-                          {isComboRecipient && beneficiary.name && (
-                            <CopyChip
-                              value={beneficiary.name}
-                              display={<span className="font-sans text-sm font-medium">{beneficiary.name}</span>}
-                              icon={<UserRound className="size-3.5" aria-hidden="true" />}
-                              ariaLabel={t("copyValue", { label: t("name") })}
-                            />
-                          )}
-                          {isCash && beneficiary.name && (
-                            <CopyChip
-                              value={beneficiary.name}
-                              display={<span className="font-sans text-sm font-medium">{beneficiary.name}</span>}
-                              icon={<UserRound className="size-3.5" aria-hidden="true" />}
-                              ariaLabel={t("copyValue", { label: t("name") })}
-                            />
-                          )}
-                          {isCash && (
-                            <p className="flex items-center gap-2 px-2 text-xs font-medium text-muted-foreground">
-                              <Banknote className="size-3.5" aria-hidden="true" />
-                              {serviceName("efectivo_usd")}
-                            </p>
-                          )}
-                          {isMexico && <MexicoRecipientRows beneficiary={beneficiary} />}
-                          {!isZelle && !isCash && !isRecarga && !isComboRecipient && !isMexico && beneficiary.cardNumber && (
-                            <CopyChip
-                              value={beneficiary.cardNumber}
-                              display={formatCardNumber(beneficiary.cardNumber)}
-                              icon={<CreditCard className="size-3.5" aria-hidden="true" />}
-                              ariaLabel={t("copyValue", { label: t("card") })}
-                            />
-                          )}
-                          {!isZelle && beneficiary.phone && (
-                            <CopyChip
-                              value={beneficiary.phone}
-                              icon={<Phone className="size-3.5" aria-hidden="true" />}
-                              ariaLabel={t("copyValue", { label: t("phone") })}
-                            />
-                          )}
-                          {isComboRecipient && beneficiary.contactPhone && (
-                            <CopyChip
-                              value={beneficiary.contactPhone}
-                              icon={<Phone className="size-3.5" aria-hidden="true" />}
-                              ariaLabel={t("copyValue", { label: t("contactPhone") })}
-                            />
-                          )}
-                          {isComboRecipient && beneficiary.reference && (
-                            <CopyChip
-                              value={beneficiary.reference}
-                              display={<span className="font-sans text-sm">{beneficiary.reference}</span>}
-                              icon={<AtSign className="size-3.5" aria-hidden="true" />}
-                              ariaLabel={t("copyValue", { label: t("reference") })}
-                            />
-                          )}
-                          {(isCash || isComboRecipient) && beneficiary.address && (
-                            <CopyChip
-                              value={beneficiary.address}
-                              icon={<MapPin className="size-3.5" aria-hidden="true" />}
-                              ariaLabel={t("copyValue", { label: t("address") })}
-                            />
-                          )}
-                          {isCash && (
-                            <BeneficiaryIdPhoto
-                              beneficiaryId={beneficiary.id}
-                              conversationId={conversationId}
-                              idPhotoWamid={beneficiary.idPhotoWamid}
-                              idPhotoUrl={beneficiary.idPhotoUrl}
-                              editable={editable}
-                              onChanged={handleChanged}
-                            />
-                          )}
-                        </div>
-                      )}
-
-                      {isMovingBeneficiary && (
-                        <div className="mt-1.5">
-                          <BeneficiaryReassignControl
-                            beneficiaryId={beneficiary.id}
-                            targets={otherOpenOperations}
-                            onDone={handleChanged}
-                            onCancel={() => setOpenForm(null)}
-                          />
-                        </div>
-                      )}
-
-                      {isRemovingBeneficiary && (
-                        <div className="mt-1.5">
-                          <BeneficiaryRemoveControl
-                            beneficiaryId={beneficiary.id}
-                            onDone={handleChanged}
-                            onCancel={() => setOpenForm(null)}
-                          />
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            {deliverContent}
           </div>
           )}
 
-          {canSetComboCost && (
-            <ComboCostField
-              // Re-keyed on the saved value so a refetch resets the input to what was saved.
-              key={`${operation.id}:${operation.comboCostoGyd ?? "none"}`}
-              operationId={operation.id}
-              costGyd={operation.comboCostoGyd ?? null}
-              completed={operation.status === "completed"}
-              onSaved={onChanged}
-            />
-          )}
+          {!isOpenCard && comboCostField}
 
           {operation.status === "completed" && <CupPlanBlock operationId={operation.id} />}
 

@@ -284,9 +284,12 @@ function buttonByText(node: Element, text: string): HTMLButtonElement {
   return Array.from(node.querySelectorAll("button")).find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
 }
 
-/** The "Deliver to" heading: the next-step box has its own h4, so the first h4 of the card is no longer this one. */
+/** The "Deliver to" row button (T8: the old heading is now the label of a collapsible row) and the panel it controls. */
 function deliverHeading(node: Element): HTMLElement {
-  return Array.from(node.querySelectorAll<HTMLElement>("h4")).find((h) => h.textContent?.includes(en.Inbox.operationsPanel.deliverTo))!;
+  return node.querySelector<HTMLElement>('button[data-row="deliver"]')!;
+}
+function deliverPanel(node: Element): HTMLElement {
+  return document.getElementById(deliverHeading(node).getAttribute("aria-controls")!)!;
 }
 
 describe("RemittanceOperationCard visa", () => {
@@ -1172,7 +1175,7 @@ describe("RemittanceOperationCard", () => {
       const move = await beneficiaryItem(node, en.Inbox.operationsPanel.moveBeneficiary);
       const deliverToLine = deliverHeading(node);
       expect(deliverToLine.textContent).toContain(en.Inbox.operationsPanel.deliverTo);
-      expect(deliverToLine.parentElement!.contains(trigger!)).toBe(true);
+      expect(deliverPanel(node).contains(trigger!)).toBe(true);
       expect(edit).toBeDefined();
       expect(move).toBeDefined();
       expect(node.querySelector("li")!.contains(trigger!)).toBe(false);
@@ -1248,8 +1251,7 @@ describe("RemittanceOperationCard", () => {
       );
 
       const [trigger] = beneficiaryTriggers(node);
-      const deliverToLine = deliverHeading(node).parentElement!;
-      expect(deliverToLine.contains(trigger!)).toBe(true);
+      expect(deliverPanel(node).contains(trigger!)).toBe(true);
       expect(trigger!.closest("li")).toBeNull();
       expect((await beneficiaryMenuItems(node)).map((i) => i.textContent)).toEqual([
         en.Inbox.operationsPanel.editBeneficiary,

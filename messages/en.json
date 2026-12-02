@@ -674,7 +674,25 @@
           "sentence": "Review the deposit before going on."
         }
       },
-      "cardMetaVerified": "TransID …{last4} · verified"
+      "cardMetaVerified": "TransID …{last4} · verified",
+      "rows": {
+        "deposit": "Deposit",
+        "deliver": "Deliver to",
+        "details": "Details",
+        "depositNone": "No deposit",
+        "depositVerified": "{amount} · verified",
+        "depositVerifiedNoAmount": "Verified",
+        "depositPendingOne": "1 receipt to verify",
+        "depositPendingMany": "{count} receipts to verify",
+        "deliverNone": "No recipients",
+        "deliverCard": "1 card",
+        "deliverOne": "1 recipient",
+        "deliverMany": "{count} recipients",
+        "deliverMissingData": "Missing data",
+        "deliverShortfall": "Missing {amount} {currency}",
+        "detailsComboPending": "Combo cost pending",
+        "detailsComboSet": "Combo cost: {amount} GYD"
+      }
     }
   },
   "Contacts": {

@@ -231,8 +231,9 @@ function setValue(input: HTMLInputElement, value: string) {
 
 /** Each operation card's own expand/collapse button (inside its `<article>`) —
  *  scoped so the History section's toggle is never counted as a card. */
+/** The header button of each card; the summary rows of an expanded open card are buttons too (`data-row`), but not toggles of a card. */
 function toggleButtons(node: Element) {
-  return Array.from(node.querySelectorAll<HTMLButtonElement>("article button[aria-expanded]:not([aria-haspopup])"));
+  return Array.from(node.querySelectorAll<HTMLButtonElement>("article button[aria-expanded]:not([aria-haspopup]):not([data-row])"));
 }
 
 function historyToggle(node: Element) {

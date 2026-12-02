@@ -83,9 +83,14 @@ function verifiedRef(receipts: DepositReceipt[]): string | null {
   return null;
 }
 
+/** The deposit is verified: nothing left to review, whether or not a receipt is on file (a forced verification has none). */
+export function isDepositVerified(data: OperationReceiptsRead | undefined): boolean {
+  return Boolean(data) && !data!.canVerify && VERIFIED_STATUSES.includes(data!.status);
+}
+
 /** The TransID of a verified deposit, for the card's meta line; `null` before verification or without a reference. */
 export function verifiedTransId(data: OperationReceiptsRead | undefined): string | null {
-  if (!data || data.canVerify || !VERIFIED_STATUSES.includes(data.status)) return null;
+  if (!data || !isDepositVerified(data)) return null;
   return verifiedRef(data.receipts);
 }
 

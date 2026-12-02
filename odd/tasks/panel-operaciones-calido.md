@@ -41,7 +41,7 @@ The owner (2026-12-01) chose this direction on the mockup canvas https://claude.
 
 - [x] T1 Warm panel scope: panel-scoped tokens (dark only), Geist/Geist Mono for the panel, column 280 → 320 px on desktop. Commit 331adae5. Checks: vitest operations+contact-sidebar 47 files / 764 tests pass; typecheck clean; eslint 0 errors (2 pre-existing warnings in contact-sidebar.tsx).
 - [x] T2 Card header: mono amounts; replace the Trash/ListChecks/Split/Flag icon toolbar with a labelled "Más acciones" menu (same visibility rules); keep the Pencil icon. Commit 4e83a9e3. RED: 25 tests failed before the implementation. Checks: vitest operations+contact-sidebar 47 files / 771 tests pass; typecheck clean; eslint 0 errors.
-- [ ] T3 Beneficiary rows: one labelled ⋯ menu per beneficiary (Editar, Mover, Quitar) with the same rules; copy buttons stay icon-only.
+- [x] T3 Beneficiary rows: one labelled ⋯ menu per beneficiary (Editar, Mover, Quitar) with the same rules; copy buttons stay icon-only. Commit 28bf6d41. RED: about 40 tests failed before the implementation. Checks: vitest src/components/inbox 50 files / 808 tests pass; typecheck clean; eslint 0 errors (1 pre-existing warning).
 - [ ] T4 Worded confirmations in the panel: delete, close manually, group close, force verify, remove beneficiary: a sentence saying what happens, "Volver" and a labelled action button.
 - [ ] T5 Forms and sizes: boxed inputs in panel forms, 36 px icon buttons, 12 px minimum text, deposit verification shown as a "next step" box.
 - [ ] T6 Local check on staging data (`infra/deployment/panel-local-staging.sh`, port 3100) with the owner.

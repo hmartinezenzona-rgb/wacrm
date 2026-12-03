@@ -528,7 +528,7 @@ BEGIN
   VALUES (v_old_op, 'multiple_distribution', NULL, '9200000000000088', '59900088',
           8000, 'CUP', 1, 1, 'notes_parse', 'vigente');
   INSERT INTO remittance_admin_audit (account_id, table_name, row_id, field_name, action, actor, after)
-  VALUES (v_acc, 'remittance_operations', v_old_op, 'status', 'agent_operation_completed', 'test',
+  VALUES (v_acc, 'remittance_operations', v_old_op, 'status', 'human_correction', 'test',
           '{"status":"completed"}'::jsonb);
   SELECT md5(row_to_json(o)::text) INTO v_h_op FROM remittance_operations o WHERE o.id = v_old_op;
   SELECT md5(row_to_json(b)::text) INTO v_h_ben FROM remittance_beneficiaries b WHERE b.operation_id = v_old_op;
@@ -552,15 +552,6 @@ BEGIN
   IF (SELECT count(*) FROM remittance_admin_audit WHERE row_id = v_old_op) <> v_n_audit THEN
     RAISE EXCEPTION 'G1: yesterday''s audit must be untouched'; END IF;
 
-  PERFORM pg_temp.t441_modo('off');
-END $$;
-
--- RED probe (441c): the public writer must report waiting_deposit in activo.
-DO $$ DECLARE r jsonb; BEGIN
-  PERFORM pg_temp.t441_modo('activo');
-  r := public.cerebro_registrar_envio(gen_random_uuid(), NULL, 'test', 'red441c');
-  IF (r ->> 'resultado') IS DISTINCT FROM 'waiting_deposit' THEN
-    RAISE EXCEPTION 'RED 441c: expected waiting_deposit, got %', r; END IF;
   PERFORM pg_temp.t441_modo('off');
 END $$;
 

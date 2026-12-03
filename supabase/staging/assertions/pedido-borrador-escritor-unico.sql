@@ -308,7 +308,7 @@ BEGIN
     (id, account_id, conversation_id, contact_id, status, service_type, delivery_method,
      source_currency, quoted_source_amount, admin_locked_fields, created_at)
   VALUES (gen_random_uuid(), p_acc, p_conv, p_contact, 'collecting_information', 'remesa', 'zelle',
-          'GYD', 0, p_lock, clock_timestamp())
+          'GYD', 0, coalesce(p_lock, '{}'::jsonb), clock_timestamp())
   RETURNING id INTO v_op;
   RETURN v_op;
 END $f$;
@@ -320,6 +320,18 @@ DECLARE
   v_txt    text;
   v_before text;
 BEGIN
+  -- The file is shared by Q16 (443a) and Q17 (443b): skip section C until the
+  -- second slice is applied, exactly like the WU3/WU5 progressive assertions.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc
+     WHERE proname = 'cerebro_guardar_beneficiario'
+       AND pronamespace = 'public'::regnamespace
+       AND prokind = 'f'
+       AND pg_get_functiondef(oid) LIKE '%legacy_skipped_order_draft%'
+  ) THEN
+    RAISE NOTICE 'SKIP C: 443b not applied'; RETURN;
+  END IF;
+
   -- 7: activo returns the no-op and writes nothing (443b writers)
   SELECT * INTO c FROM pg_temp.e_conv(13);
   PERFORM pg_temp.e_modo('sombra', c.conv::text);
@@ -435,6 +447,7 @@ BEGIN
     (SELECT count(*)::text FROM remittance_beneficiaries WHERE operation_id = v_op), '1');
   PERFORM pg_temp.e_eq('9 admin lock kept the recipient',
     (SELECT name FROM remittance_beneficiaries WHERE operation_id = v_op AND status = 'vigente'), 'PRUEBA Uno');
-  RAISE EXCEPTION 'ALL PASS (rolled back on purpose)';
 END $$;
+
+DO $$ BEGIN RAISE EXCEPTION 'ALL PASS (rolled back on purpose)'; END $$;
 ROLLBACK;

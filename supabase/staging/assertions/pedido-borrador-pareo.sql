@@ -327,6 +327,179 @@ BEGIN
   RAISE NOTICE 'PASS B: number roles (a)-(e), conflicts, config vocabulary';
 END $$;
 
+-- ── fixtures for the pairing case (§C) ──────────────────────────────────────
+CREATE FUNCTION pg_temp.t439_op(p_conv uuid, p_amount numeric DEFAULT 0, p_locked jsonb DEFAULT '{}'::jsonb)
+RETURNS uuid LANGUAGE plpgsql AS $f$
+DECLARE v_acc uuid; v_contact uuid; v_op uuid;
+BEGIN
+  SELECT account_id, contact_id INTO v_acc, v_contact FROM conversations WHERE id = p_conv;
+  INSERT INTO remittance_operations (account_id, conversation_id, contact_id, status, service_type,
+                                     delivery_method, source_currency, quoted_source_amount, admin_locked_fields)
+  VALUES (v_acc, p_conv, v_contact, 'collecting_information', 'remesa', 'cuban_card', 'GYD', p_amount, p_locked)
+  RETURNING id INTO v_op;
+  RETURN v_op;
+END $f$;
+
+-- ── §C WU3.3 (439c): D1 pairing and burst invariance ────────────────────────
+DO $$
+DECLARE
+  v_user uuid; v_acc uuid; v_conv uuid; v_d uuid;
+  v_a uuid; v_b uuid; v_op uuid; v_phone bigint; v_res jsonb;
+  v_t timestamptz := now() - interval '1 hour';
+  v_end_x text; v_end_y text;
+BEGIN
+  IF to_regprocedure('public._cerebro_borrador_pareo_d1(uuid,bigint)') IS NULL THEN
+    RAISE NOTICE 'SKIP C: 439c not applied'; RETURN;
+  END IF;
+  SELECT p.user_id, p.account_id INTO v_user, v_acc
+    FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id
+   ORDER BY (p.account_role = 'owner') DESC LIMIT 1;
+
+  -- C1: phone before the second card attaches to the OLDER card.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390031');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_a := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'tarjeta', '9200000000000001', 'given', 'text', v_t - interval '10 minutes', 6101);
+  v_b := pg_temp.t439_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_b, 'tarjeta', '9200000000000002', 'given', 'text', v_t + interval '10 minutes', 6102);
+  v_phone := pg_temp.t439_dato(v_d, NULL, 'celular', '59900001', 'given', 'text', v_t, 6103);
+  v_res := _cerebro_borrador_pareo_d1(v_d, v_phone);
+  IF (SELECT parte_id FROM cerebro_borrador_dato WHERE id = v_phone) <> v_a
+     OR (SELECT pareo FROM cerebro_borrador_dato WHERE id = v_phone) <> 'earlier_oldest' THEN
+    RAISE EXCEPTION 'C1: the older card must win, got %', v_res; END IF;
+
+  -- C2: a card in the phone's message still loses to an older card lacking a phone.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390032');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_a := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'tarjeta', '9200000000000001', 'given', 'text', v_t - interval '10 minutes', 6201);
+  v_b := pg_temp.t439_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_b, 'tarjeta', '9200000000000002', 'given', 'vision', v_t, 6202, 1);
+  v_phone := pg_temp.t439_dato(v_d, NULL, 'celular', '59900002', 'given', 'text', v_t, 6202, 2);
+  v_res := _cerebro_borrador_pareo_d1(v_d, v_phone);
+  IF (SELECT parte_id FROM cerebro_borrador_dato WHERE id = v_phone) <> v_a THEN
+    RAISE EXCEPTION 'C2: the older card must win over the same-message card, got %', v_res; END IF;
+
+  -- C3: a phone and its only card in one message attach same_message.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390033');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_a := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'tarjeta', '9200000000000001', 'given', 'vision', v_t, 6301);
+  v_phone := pg_temp.t439_dato(v_d, NULL, 'celular', '59900001', 'given', 'text', v_t, 6301);
+  v_res := _cerebro_borrador_pareo_d1(v_d, v_phone);
+  IF (SELECT pareo FROM cerebro_borrador_dato WHERE id = v_phone) <> 'same_message' THEN
+    RAISE EXCEPTION 'C3: one card in the same message must be same_message, got %', v_res; END IF;
+
+  -- C4: two cards from one vision reading -> doubtful (tie).
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390034');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_a := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'tarjeta', '9200000000000001', 'given', 'vision', v_t, 6401);
+  v_b := pg_temp.t439_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_b, 'tarjeta', '9200000000000002', 'given', 'vision', v_t, 6401, 1);
+  v_phone := pg_temp.t439_dato(v_d, NULL, 'celular', '59900001', 'given', 'text', v_t + interval '1 minute', 6402);
+  v_res := _cerebro_borrador_pareo_d1(v_d, v_phone);
+  IF NOT coalesce((v_res ->> 'doubtful')::boolean, false) OR (v_res ->> 'motivo') <> 'tie'
+     OR (SELECT estado FROM cerebro_borrador_dato WHERE id = v_phone) <> 'doubtful' THEN
+    RAISE EXCEPTION 'C4: two cards from one vision reading must be doubtful (tie), got %', v_res; END IF;
+
+  -- C5: a phone before exactly one later card attaches later_single.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390035');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_phone := pg_temp.t439_dato(v_d, NULL, 'celular', '59900001', 'given', 'text', v_t, 6501);
+  v_a := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'tarjeta', '9200000000000001', 'given', 'text', v_t + interval '1 minute', 6502);
+  v_res := _cerebro_borrador_pareo_d1(v_d, v_phone);
+  IF (SELECT parte_id FROM cerebro_borrador_dato WHERE id = v_phone) <> v_a
+     OR (SELECT pareo FROM cerebro_borrador_dato WHERE id = v_phone) <> 'later_single' THEN
+    RAISE EXCEPTION 'C5: one later card must attach later_single, got %', v_res; END IF;
+
+  -- C6: phone before two later cards -> doubtful; burst invariance with a split.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390036');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_phone := pg_temp.t439_dato(v_d, NULL, 'celular', '59900001', 'given', 'text', v_t, 6601);
+  v_a := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'tarjeta', '9200000000000001', 'given', 'text', v_t + interval '1 minute', 6602);
+  v_b := pg_temp.t439_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_b, 'tarjeta', '9200000000000002', 'given', 'text', v_t + interval '2 minutes', 6603);
+  v_res := _cerebro_borrador_pareo_d1(v_d, v_phone);
+  IF NOT coalesce((v_res ->> 'doubtful')::boolean, false) OR (v_res ->> 'motivo') <> 'later_cards' THEN
+    RAISE EXCEPTION 'C6: two later cards must be doubtful, got %', v_res; END IF;
+  SELECT estado || '/' || coalesce(parte_id::text, 'null') INTO v_end_x FROM cerebro_borrador_dato WHERE id = v_phone;
+
+  -- split: attach to the first later card, then the second card arrives.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390037');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_phone := pg_temp.t439_dato(v_d, NULL, 'celular', '59900001', 'given', 'text', v_t, 6701);
+  v_a := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'tarjeta', '9200000000000001', 'given', 'text', v_t + interval '1 minute', 6702);
+  PERFORM _cerebro_borrador_pareo_d1(v_d, v_phone);
+  v_b := pg_temp.t439_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_b, 'tarjeta', '9200000000000002', 'given', 'text', v_t + interval '2 minutes', 6703);
+  PERFORM _cerebro_borrador_reevaluar_pendientes(v_d);
+  SELECT estado || '/' || coalesce(parte_id::text, 'null') INTO v_end_y FROM cerebro_borrador_dato WHERE id = v_phone;
+  IF v_end_x IS DISTINCT FROM v_end_y OR v_end_y NOT LIKE 'doubtful/%' THEN
+    RAISE EXCEPTION 'C6: one burst and split bursts must reach the same doubtful state, got % vs %', v_end_x, v_end_y; END IF;
+
+  -- C7: a provisional attachment survives materialization and logs the event.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390038');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_phone := pg_temp.t439_dato(v_d, NULL, 'celular', '59900001', 'given', 'text', v_t, 6801);
+  v_op := pg_temp.t439_op(v_conv, 5000);
+  v_a := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000, v_op);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'tarjeta', '9200000000000001', 'given', 'text', v_t + interval '1 minute', 6802);
+  PERFORM _cerebro_borrador_pareo_d1(v_d, v_phone);
+  v_b := pg_temp.t439_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_b, 'tarjeta', '9200000000000002', 'given', 'text', v_t + interval '2 minutes', 6803);
+  PERFORM _cerebro_borrador_reevaluar_pendientes(v_d);
+  IF (SELECT parte_id FROM cerebro_borrador_dato WHERE id = v_phone) <> v_a
+     OR NOT EXISTS (SELECT 1 FROM cerebro_borrador_evento
+                     WHERE borrador_id = v_d AND clave LIKE 'later_card_after_materialization:%') THEN
+    RAISE EXCEPTION 'C7: a materialized provisional attachment must stand and log the event'; END IF;
+
+  -- C8: the same phone on a second card without confirmation is refused.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390039');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_a := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'tarjeta', '9200000000000001', 'given', 'text', v_t - interval '5 minutes', 6901);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'celular', '59900001', 'given', 'text', v_t - interval '4 minutes', 6902);
+  v_b := pg_temp.t439_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_b, 'tarjeta', '9200000000000002', 'given', 'text', v_t - interval '3 minutes', 6903);
+  v_phone := pg_temp.t439_dato(v_d, NULL, 'celular', '59900001', 'given', 'text', v_t, 6904);
+  v_res := _cerebro_borrador_pareo_d1(v_d, v_phone);
+  IF (v_res ->> 'reason') <> 'duplicate_phone_unconfirmed'
+     OR (SELECT estado FROM cerebro_borrador_dato WHERE id = v_phone) <> 'doubtful' THEN
+    RAISE EXCEPTION 'C8: an unconfirmed duplicate phone must be refused, got %', v_res; END IF;
+
+  -- C9: a confirmed phone is never overwritten.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390040');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_a := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'tarjeta', '9200000000000001', 'given', 'text', v_t - interval '5 minutes', 7001);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'celular', '59900009', 'confirmed', 'text', v_t - interval '4 minutes', 7002);
+  v_phone := pg_temp.t439_dato(v_d, NULL, 'celular', '59900001', 'given', 'text', v_t, 7003);
+  v_res := _cerebro_borrador_pareo_d1(v_d, v_phone);
+  IF (SELECT valor FROM cerebro_borrador_dato WHERE parte_id = v_a AND campo = 'celular') <> '59900009' THEN
+    RAISE EXCEPTION 'C9: a confirmed phone must not be overwritten, got %', v_res; END IF;
+
+  -- C10: an admin-locked part is never overwritten (protected_recipient).
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390041');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_op := pg_temp.t439_op(v_conv, 5000, '{"beneficiaries": true}'::jsonb);
+  v_a := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000, v_op);
+  PERFORM pg_temp.t439_dato(v_d, v_a, 'tarjeta', '9200000000000001', 'given', 'text', v_t - interval '5 minutes', 7101);
+  v_phone := pg_temp.t439_dato(v_d, NULL, 'celular', '59900001', 'given', 'text', v_t, 7102);
+  v_res := _cerebro_borrador_pareo_d1(v_d, v_phone);
+  IF (v_res ->> 'reason') <> 'protected_recipient' THEN
+    RAISE EXCEPTION 'C10: an admin-locked part must be protected_recipient, got %', v_res; END IF;
+
+  IF has_function_privilege('anon', 'public._cerebro_borrador_pareo_d1(uuid,bigint)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public._cerebro_borrador_pareo_d1(uuid,bigint)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'C11: the pairing helper is service_role only'; END IF;
+
+  RAISE NOTICE 'PASS C: D1 pairing, later cards, burst invariance, protections';
+END $$;
+
 -- ===== END OF SECTIONS =====
 DO $$ BEGIN RAISE EXCEPTION 'ALL PASS (rolled back on purpose)'; END $$;
 ROLLBACK;

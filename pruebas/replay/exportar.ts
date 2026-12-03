@@ -17,6 +17,9 @@
 // burst's text masked. A value learned from a later burst is therefore never left raw in earlier
 // text, and one deterministic map keeps the same value under the same pseudonym everywhere.
 //
+// The CLI accepts both `--clave valor` and `--clave=valor` for `datos`, `salida` and `llave`;
+// bare flags (`--autorizado-por-dueno`, `--imprimir-consulta`) stay bare.
+//
 // IMPORTANT: this module never opens a production connection. The owner has not authorized
 // production reads yet. The CLI consumes a read-only JSON dump produced by an operator who has that
 // authorization (the `CONSULTA_*` constants below print the exact queries). Wiring a live client is
@@ -572,13 +575,27 @@ function esEjecutadoDirectamente(): boolean {
   }
 }
 
-function argumento(nombre: string): string | null {
+/** Reads one CLI argument; accepts both `--clave valor` and `--clave=valor`. */
+export function leerArgumento(
+  args: string[],
+  nombre: string
+): string | null {
   const prefijo = `--${nombre}=`;
-  for (const arg of process.argv.slice(2)) {
-    if (arg === `--${nombre}`) return '';
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === `--${nombre}`) {
+      const siguiente = args[i + 1];
+      // A bare flag (or a missing value) yields '', never the next flag.
+      if (siguiente === undefined || siguiente.startsWith('--')) return '';
+      return siguiente;
+    }
     if (arg.startsWith(prefijo)) return arg.slice(prefijo.length);
   }
   return null;
+}
+
+function argumento(nombre: string): string | null {
+  return leerArgumento(process.argv.slice(2), nombre);
 }
 
 export function main(): void {
@@ -603,7 +620,8 @@ export function main(): void {
   const llavePath = argumento('llave');
   if (!datosPath || !salidaDir || !llavePath) {
     throw new Error(
-      'uso: exportar.ts --datos <volcado.json> --salida <dir> --llave <archivo.json> --autorizado-por-dueno'
+      'uso: exportar.ts --datos <volcado.json> --salida <dir> --llave <archivo.json> --autorizado-por-dueno ' +
+        '(también se acepta --datos=<...>, --salida=<...> y --llave=<...>)'
     );
   }
   if (argumento('autorizado-por-dueno') === null) {

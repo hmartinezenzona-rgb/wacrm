@@ -69,6 +69,7 @@ Chain strategy: stacked-to-main
 - WU0.4: 11 writer worktrees created at `/home/onlinefreedom/wacrm-worktrees/pedido-borrador-wu{1..9,14,15}` on branches `feat/pedido-borrador-wuN`, all clean at 7fea266f.
 - WU0.5: staging baseline captured under `flock ~/.cache/wacrm-staging.lock`: 228 related assertions, 185 PASS, 43 FAIL. List: `/tmp/baseline-related.txt` (copy in `~/.cache/wacrm-pedido-borrador/baseline-related.txt`). The 43 are pre-existing and are the reference for later DIFFs; `live-baseline-parity.sql` prints a CAPTURE-mode notice instead of an ALL PASS marker and is informational.
 - WU0.6: contract frozen as design.md states (DDL, signatures, item/edit/render contracts, reason codes); changes go back to the design owner.
+- WU8.1 done 2026-12-03: commit `07d47278` on `feat/pedido-borrador-wu8` (2 files, 308 insertions). RED: 7 new tests failed on the missing subcommand; GREEN: `python3 -I -m unittest discover -s infra/n8n/tests` Ran 81 tests OK (parent re-run). P01 local only; no push/PR.
 
 
 ## WU1 - 437a-d model, lifecycle, render, reports (critical path)
@@ -147,7 +148,7 @@ Owns: `pruebas/snapshot/items-borrador.jscode`, `pruebas/snapshot/items-borrador
 
 Owns: `infra/n8n/cerebro_n8n.py`, `infra/n8n/tests/test_cerebro_n8n.py`. Depends: none. PR: P01. Model on the existing `publicar-decisor`.
 
-- [ ] WU8.1 RED tests: replaces only text between `// <pedido-borrador:items>` markers; refuses when a marker is missing or duplicated; refuses when `--esperado` does not match a fresh live md5; idempotent when unchanged; never executes a workflow; requires an existing `respaldo` path argument. GREEN: subcommand `publicar-bloque <env> --nodo --marcador --archivo --esperado`. Verify `python3 -m unittest discover -s infra/n8n/tests`. ~200
+- [x] WU8.1 RED tests: replaces only text between `// <pedido-borrador:items>` markers; refuses when a marker is missing or duplicated; refuses when `--esperado` does not match a fresh live md5; idempotent when unchanged; never executes a workflow; requires an existing `respaldo` path argument. GREEN: subcommand `publicar-bloque <env> --nodo --marcador --archivo --esperado`. Verify `python3 -m unittest discover -s infra/n8n/tests`. ~200
 
 ## WU9 - Decisor block (single writer at a time)
 

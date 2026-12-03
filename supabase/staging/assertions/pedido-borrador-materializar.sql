@@ -555,5 +555,8 @@ BEGIN
   PERFORM pg_temp.t441_modo('off');
 END $$;
 
+-- RED probe (441b): the extracted writer must exist.
+DO $$ BEGIN PERFORM public._cerebro_escribir_envio(gen_random_uuid(), '[]'::jsonb, 'test', 'red441b'); END $$;
+
 DO $$ BEGIN RAISE EXCEPTION 'ALL PASS (rolled back on purpose)'; END $$;
 ROLLBACK;

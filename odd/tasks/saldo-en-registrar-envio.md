@@ -58,10 +58,19 @@ Out of scope: combo and visa, which already have their own connected tools
   open saldo operation and audits it.
 - [x] T3 Decisor: `saldoEnCurso` note and the `datos a medias` branch order
   `registrar_envio` with the saldo part; vitest 284/284 green; md5 `5df386e3`.
-- [ ] T4 Prompt line 111 + tool description; staging deploy; battery for the
-  prompt candidate. Tool description and Decisor `5df386e3` are on staging
-  (`6ed2f53f`); the prompt candidate is edited and its battery is running.
-- [ ] T5 Production, after the owner's go-ahead.
+- [x] T4 Prompt line 111 + tool description; staging deploy; battery for the
+  prompt candidate. Tool description and Decisor `5df386e3` on staging
+  (`6ed2f53f`); battery: 112 cases, 102 green, 10 red vs the 11 of the baseline
+  `informe-20261201-021439`; 9 shared, 2 flipped green, and the only new one
+  (`reg-474079-derivar-humano`) also fails against the production prompt, so no
+  regression.
+- [x] T5 Production (owner go-ahead 2026-12-03): migration 435 applied
+  (`20261203155610`) and `VERIFICADO: 2/2`; workflow `218e1253` with Decisor
+  `5df386e3` and the 1,107-char description; prompt deployed (live == candidate,
+  28,025 chars); final `9d45adec` active, 128 nodes, repo md5 match,
+  `verificar-prompt produccion` OK. Backups
+  `produccion-...-0297bcab-...-20261203-095621.json` and
+  `ROLLBACK-v2-antes-saldo-movil.json`.
 
 ## Checks
 

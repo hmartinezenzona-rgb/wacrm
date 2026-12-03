@@ -1,0 +1,8 @@
+-- 443a_pedido_borrador_escritor_unico.sql
+-- F1 single-writer guard (WU14, part a). RED stub: the three legacy bodies and
+-- ROLLBACK-443a were written from pg_get_functiondef on staging first.
+-- This slice adds:
+--   * _cerebro_borrador_legacy_omitir(p_conv)
+--   * _cerebro_borrador_parcial_guard() + trg_parcial_borrador_guard
+--   * the first statement guard in cerebro_guardar_beneficiario_auto,
+--     cerebro_guardar_reparto and cerebro_guardar_beneficiario_mexico.

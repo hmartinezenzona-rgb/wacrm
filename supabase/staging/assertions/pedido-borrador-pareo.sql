@@ -38,8 +38,8 @@ END $f$;
 DO $$
 DECLARE
   v_user uuid; v_acc uuid; v_conv uuid; v_conv2 uuid;
-  v_ev text; v_ev_old bigint; v_ev_audio bigint; v_ev_img bigint;
-  v_res jsonb; v_draft uuid; v_reg jsonb; v_n int;
+  v_ev text; v_ev_old bigint; v_ev_audio bigint; v_ev_img bigint; v_ev_card bigint;
+  v_res jsonb; v_draft uuid; v_reg jsonb; v_n int; v_parte uuid;
 BEGIN
   IF to_regprocedure('public._cerebro_borrador_dato_del_cliente(uuid,text,text,bigint)') IS NULL THEN
     RAISE EXCEPTION 'A0: 439a provenance helper is missing';
@@ -128,12 +128,42 @@ BEGIN
                                 AND estado = 'confirmed' AND origen = 'audio') THEN
     RAISE EXCEPTION 'A4: the upgraded datum must be one confirmed audio row, got % rows', v_n; END IF;
 
+  -- A second set of the same (part, field) supersedes the previous value: the
+  -- old row must stop being current BEFORE the insert, or the partial unique
+  -- index cerebro_borrador_dato_actual rejects it.
+  INSERT INTO cerebro_borrador_parte (borrador_id, posicion, servicio, monto_gyd)
+  VALUES (v_draft, 1, 'cuban_card', 5000) RETURNING id INTO v_parte;
+  v_ev_card := pg_temp.t439_event(v_conv2, 'text',
+                 '9200 0000 0000 0001 y tambien 9200 0000 0000 0002', 'wamid.439a.cards');
+  v_reg := _cerebro_borrador_registrar_dato(v_draft, v_parte, 'tarjeta', '9200000000000001', 'given',
+             'text', NULL, NULL, NULL, v_ev_card, now(), 0, NULL);
+  IF NOT coalesce((v_reg ->> 'ok')::boolean, false) THEN
+    RAISE EXCEPTION 'A5: the first card set must be stored, got %', v_reg; END IF;
+  v_reg := _cerebro_borrador_registrar_dato(v_draft, v_parte, 'tarjeta', '9200000000000002', 'given',
+             'text', NULL, NULL, NULL, v_ev_card, now(), 1, NULL);
+  IF NOT coalesce((v_reg ->> 'ok')::boolean, false) THEN
+    RAISE EXCEPTION 'A5: a second set of the same (part, field) must supersede, got %', v_reg; END IF;
+  SELECT count(*) INTO v_n FROM cerebro_borrador_dato
+   WHERE parte_id = v_parte AND campo = 'tarjeta' AND reemplazado_en IS NULL;
+  IF v_n <> 1
+     OR (SELECT valor FROM cerebro_borrador_dato
+          WHERE parte_id = v_parte AND campo = 'tarjeta' AND reemplazado_en IS NULL) <> '9200000000000002' THEN
+    RAISE EXCEPTION 'A5: exactly one current card (...0002) must remain, got % rows', v_n; END IF;
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_dato
+                  WHERE parte_id = v_parte AND campo = 'tarjeta' AND valor = '9200000000000001'
+                    AND reemplazado_en IS NOT NULL AND reemplazado_por = (v_reg ->> 'id')::bigint) THEN
+    RAISE EXCEPTION 'A5: the previous card must be superseded and point to the new datum'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_dato
+                  WHERE parte_id = v_parte AND campo = 'tarjeta' AND valor = '9200000000000002'
+                    AND evento_id = v_ev_card) THEN
+    RAISE EXCEPTION 'A5: the new card must keep its provenance (evento_id)'; END IF;
+
   IF has_function_privilege('anon', 'public._cerebro_borrador_dato_del_cliente(uuid,text,text,bigint)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._cerebro_borrador_registrar_dato(uuid,uuid,text,text,text,text,text,jsonb,text,bigint,timestamptz,integer,text)', 'EXECUTE')
      OR NOT has_function_privilege('service_role', 'public._cerebro_borrador_dato_del_cliente(uuid,text,text,bigint)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'A5: the provenance helpers are service_role only'; END IF;
+    RAISE EXCEPTION 'A6: the provenance helpers are service_role only'; END IF;
 
-  RAISE NOTICE 'PASS A: provenance, formats, audio upgrade';
+  RAISE NOTICE 'PASS A: provenance, formats, audio upgrade, supersede on set';
 END $$;
 
 -- ── fixtures for the role case (§B) ─────────────────────────────────────────

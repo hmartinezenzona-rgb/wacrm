@@ -324,6 +324,12 @@ BEGIN
       FROM public.cerebro_borrador_dato d
      WHERE d.parte_id = p_parte AND d.campo = p_campo AND d.reemplazado_en IS NULL
      ORDER BY d.id DESC LIMIT 1;
+    -- Mark it superseded BEFORE the insert: the partial unique index
+    -- cerebro_borrador_dato_actual only covers rows with reemplazado_en IS NULL,
+    -- so leaving the old row current while inserting the new one violates it.
+    IF v_prev IS NOT NULL THEN
+      UPDATE public.cerebro_borrador_dato SET reemplazado_en = now() WHERE id = v_prev;
+    END IF;
   END IF;
 
   INSERT INTO public.cerebro_borrador_dato
@@ -335,9 +341,7 @@ BEGIN
   RETURNING id INTO v_id;
 
   IF v_prev IS NOT NULL THEN
-    UPDATE public.cerebro_borrador_dato
-       SET reemplazado_en = now(), reemplazado_por = v_id
-     WHERE id = v_prev;
+    UPDATE public.cerebro_borrador_dato SET reemplazado_por = v_id WHERE id = v_prev;
   END IF;
 
   RETURN jsonb_build_object('ok', true, 'id', v_id, 'valor', v_val, 'origen', v_origen);

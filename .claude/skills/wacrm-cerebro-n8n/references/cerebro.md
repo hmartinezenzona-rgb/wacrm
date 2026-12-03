@@ -18,11 +18,13 @@ Env overrides (tests): `CEREBRO_N8N_BASE`, `CEREBRO_N8N_BACKUPS`, `CEREBRO_DECIS
 - `estado <env>`: versionId, activeVersionId, active, node count, Decisor md5 (8 chars), repo match.
 - `comparar`: nodes only in one env, and nodes whose parameters differ (Code: jsCode md5, Postgres: query md5, others: parameters md5). Many nodes differ by design (ids, paths); the interesting ones are Decisor and Contexto conversacion.
 - `publicar-decisor <env> --esperado <md5 prefix>`: refuses if the live Decisor md5 does not start with the prefix (min 4 chars); backup, PUT only name/nodes/connections/settings, then verifies versionId == activeVersionId, Decisor md5 == repo file, node count unchanged.
+- `publicar-bloque <env> --nodo --marcador --archivo --esperado --respaldo`: replaces only the text between `// <marcador>` and `// </marcador>` inside one Code node. Refuses a missing or duplicated marker, a live node md5 that does not start with `--esperado`, or a `--respaldo` path that does not exist (run `respaldo` first). Idempotent when unchanged; never executes the workflow.
+- `verificar-prompt <env>` (read-only): fails when the prompt or any Code node names a tool that is not connected to the agent.
 - `restaurar <env> <backup.json> --esperado <versionId prefix>`: refuses a backup of another workflow id or a live versionId mismatch; backs up the live state first; verifies after.
 
 ## Node names
 
-`Decisor` (Code, source `pruebas/decisor/decisor.jscode`), `Contexto conversacion` (Postgres; staging has extra fields), `Agente Remesas` (the agent; tools attach to it), `DeepSeek sin pensamiento (comunidad)` (model), tool nodes such as `cambiar_servicio`, `consultar_servicio`, `repartir_envio`.
+`Decisor` (Code, source `pruebas/decisor/decisor.jscode`), `Contexto conversacion` (Postgres; staging has extra fields), `Agente Remesas` (the agent; tools attach to it), `DeepSeek sin pensamiento (comunidad)` (model), tool nodes such as `cambiar_servicio`, `consultar_servicio`, `repartir_envio`. Order-draft nodes: `Pedido borrador`, `Fallo pedido borrador`, `Registrar fallo borrador`, `Modo pedido borrador activo?`, and the tool `editar_pedido`.
 
 ## Tool node pattern
 
@@ -43,6 +45,29 @@ A Postgres tool node wired `ai_tool` -> `Agente Remesas`:
 6. PUT only name/nodes/connections/settings; GET and verify versionId == activeVersionId and the node set.
 
 Reference scripts from 2026-10-19/20 (S4b, S6, production S4b+S6) followed this recipe.
+
+## Order draft (pedido en borrador), F1 staging
+
+- `Snapshot final` carries a marked block `// <pedido-borrador:items> ... // </pedido-borrador:items>` that computes `borrador_items` (ordered card, Cuban mobile, Zelle, amount, role-word and correction-hint items) and the snapshot output adds that field. Publish it with
+  `publicar-bloque staging --nodo "Snapshot final" --marcador pedido-borrador:items --archivo infra/n8n/bloques/pedido-borrador-items.jscode --esperado <live node md5> --respaldo <backup>`.
+  The body mirrors `pruebas/snapshot/items-borrador.jscode`; keep both in sync.
+- `Pedido borrador` (Postgres, cloned from `Merge beneficiario` for its STAGING credential) runs before `Merge beneficiario`.
+  Query `SELECT cerebro_borrador_ingerir($1::uuid, $2::jsonb, $3) AS borrador;`, `alwaysOutputData: true`,
+  `onError: continueErrorOutput`. It is fed by `Comprobante nuevo?` (false output) and `Cruzar deposito con MMG`;
+  its main output goes to `Merge beneficiario`.
+- Error branch: `Pedido borrador` (error) -> `Fallo pedido borrador` (Code) -> `Registrar fallo borrador`
+  (Postgres, `cerebro_borrador_registrar_fallo(..., _cerebro_borrador_modo($1) = 'activo')`) ->
+  `Modo pedido borrador activo?` (IF on `$json.fallo.derivado`). True (`activo`: a human was notified)
+  stops the route; false (`sombra`/`off`) continues to `Merge beneficiario`.
+- `Merge beneficiario` SQL is unchanged but must have `alwaysOutputData: true`: on `activo` the 443 table guard
+  skips its upsert, so the node returns no row and `Beneficiario completo?` must take its false branch.
+- `editar_pedido` (postgresTool, cloned from `registrar_envio` for its credential) calls
+  `SELECT cerebro_borrador_editar_texto($1::uuid, $2::text, $3) AS resultado;` with `$fromAI('ediciones', ...)`.
+  `registrar_envio` keeps its query; only its `toolDescription` gained the draft sentence. The WU9 Decisor
+  names `editar_pedido`, so connect the tool BEFORE publishing the Decisor or `verificar-prompt` reports a dead name.
+- The ingestion prompt section `PEDIDO EN BORRADOR` is a CANDIDATE
+  (`~/cerebro-fase1/pruebas/evals/candidato-pedido-borrador-<date>.txt`); deploy it only with the eval battery
+  green and the owner's go-ahead.
 
 ## Decisor harness
 

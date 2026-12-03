@@ -219,12 +219,6 @@ DECLARE
   v_res jsonb; v_rej jsonb; v_status text; v_estado text; v_sum numeric;
   v_monto numeric; v_opmonto numeric; v_recip numeric; v_n int;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_proc
-                  WHERE pronamespace = 'public'::regnamespace
-                    AND proname = 'cerebro_borrador_editar'
-                    AND prosrc LIKE '%(445b)%') THEN
-    RAISE NOTICE 'SKIP B: 445b not applied'; RETURN;
-  END IF;
   PERFORM pg_temp.t445_modo('off');
   SELECT p.user_id, p.account_id INTO v_user, v_acc
     FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id

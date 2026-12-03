@@ -1,0 +1,1 @@
+-- 445b -- stub for the RED commit: the F3 part-removal and edit-propagation implementation follows in the GREEN commit.

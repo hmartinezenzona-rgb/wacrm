@@ -201,3 +201,59 @@ describe('pedido borrador activo: solo se salta la cadena, el resto de notas sig
     }
   });
 });
+
+// WU13.3: the stale-quote check reads the draft total. When the customer said "voy a mandar 15"
+// the draft reflects 15000, so a 15000 deposit is NOT "mando de mas" nor "distinto a lo cotizado".
+describe('pedido borrador activo: el total del borrador manda en la comparacion de monto', () => {
+  const CRUCE_DE_MAS = {
+    resultado: 'verificado_de_mas',
+    saldo: -7000,
+    objetivo: 8000,
+    depositado: 15000,
+  };
+  const CRUCE_VERIFICADO = {
+    resultado: 'verificado',
+    saldo: null,
+    objetivo: 8000,
+    depositado: 15000,
+  };
+  const COMPROBANTE = {
+    texto_completo: 'voy a mandar 15',
+    comprobante: { moneda: 'GYD', monto: 15000, estado: 'OK' },
+  };
+  const COTIZACION_VIEJA = { ultima_cotizacion: 'Te llegan *8,000 GYD*' };
+  const CON_TOTAL_15 = {
+    ...BORRADOR_ACTIVO,
+    total: { total_gyd: 15000, suma_partes_gyd: 15000 },
+  };
+
+  it('un deposito que iguala el total del borrador no dispara "mando de mas"', () => {
+    const s = conBorrador(CON_TOTAL_15, {
+      mmg: CRUCE_DE_MAS,
+      snapshot: COMPROBANTE,
+      cotizacion: COTIZACION_VIEJA,
+    });
+    expect(
+      nota(s, 'EL CLIENTE DEPOSITO MAS DE LO QUE DIJO QUE IBA A ENVIAR')
+    ).toBeUndefined();
+  });
+
+  it('un deposito que iguala el total del borrador no dice "distinto al cotizado"', () => {
+    const s = conBorrador(CON_TOTAL_15, {
+      mmg: CRUCE_VERIFICADO,
+      snapshot: COMPROBANTE,
+      cotizacion: COTIZACION_VIEJA,
+    });
+    expect(nota(s, 'MONTO DISTINTO AL COTIZADO')).toBeUndefined();
+  });
+
+  it('sin cambio de total, un deposito mayor sigue alarmando', () => {
+    const s = conBorrador(
+      { ...BORRADOR_ACTIVO, total: { total_gyd: 8000, suma_partes_gyd: 8000 } },
+      { mmg: CRUCE_DE_MAS, snapshot: COMPROBANTE, cotizacion: COTIZACION_VIEJA }
+    );
+    expect(
+      nota(s, 'EL CLIENTE DEPOSITO MAS DE LO QUE DIJO QUE IBA A ENVIAR')
+    ).toBeDefined();
+  });
+});

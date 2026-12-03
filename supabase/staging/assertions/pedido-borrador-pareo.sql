@@ -500,6 +500,160 @@ BEGIN
   RAISE NOTICE 'PASS C: D1 pairing, later cards, burst invariance, protections';
 END $$;
 
+-- ── §D WU3.4 (439d): ingestion ──────────────────────────────────────────────
+DO $$
+DECLARE
+  v_user uuid; v_acc uuid; v_conv uuid; v_d uuid;
+  v_p1 uuid; v_p2 uuid; v_p3 uuid;
+  v_m1 bigint; v_m2 bigint; v_ev bigint; v_ev2 bigint;
+  v_items jsonb; v_res jsonb;
+  v_h_p text; v_h_d text; v_h_p2 text; v_h_d2 text; v_ver bigint;
+  v_modo_orig text; v_price numeric;
+BEGIN
+  IF to_regprocedure('public.cerebro_borrador_ingerir(uuid,jsonb,text)') IS NULL THEN
+    RAISE NOTICE 'SKIP D: 439d not applied'; RETURN;
+  END IF;
+  SELECT p.user_id, p.account_id INTO v_user, v_acc
+    FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id
+   ORDER BY (p.account_role = 'owner') DESC LIMIT 1;
+
+  -- D1: c4606f95 replay -- phone before photo B attaches to card A.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390051');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_p1 := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_p1, 'tarjeta', '9200000000000001', 'given', 'text', now() - interval '20 minutes', 8101);
+  v_m1 := pg_temp.t439_event(v_conv, 'text', 'el telefono es 59900001', 'wamid.d1.m1', now() - interval '10 minutes');
+  v_m2 := pg_temp.t439_event(v_conv, 'image', NULL, 'wamid.d1.img', now());
+  INSERT INTO cerebro_lecturas_vision (conversation_id, wamid, numero_tarjeta, creado, datos)
+  VALUES (v_conv, 'wamid.d1.img', '9200000000000002', now(), '{}'::jsonb);
+  v_items := jsonb_build_array(
+    jsonb_build_object('evento_id', v_m1, 'ts', now() - interval '10 minutes', 'orden', 0,
+                       'origen', 'text', 'tipo', 'celular', 'valor', '59900001'),
+    jsonb_build_object('evento_id', v_m2, 'ts', now(), 'orden', 0,
+                       'origen', 'vision', 'tipo', 'tarjeta', 'valor', '9200000000000002'));
+  v_res := cerebro_borrador_ingerir(v_conv, v_items, 'exec-d1');
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_dato
+                  WHERE borrador_id = v_d AND campo = 'celular' AND valor = '59900001' AND parte_id = v_p1) THEN
+    RAISE EXCEPTION 'D1: the phone must attach to card A, got %', v_res -> 'aplicados'; END IF;
+  SELECT p.id INTO v_p2 FROM cerebro_borrador_parte p
+   JOIN cerebro_borrador_dato d ON d.parte_id = p.id AND d.campo = 'tarjeta' AND right(d.valor, 4) = '0002'
+   WHERE p.borrador_id = v_d AND p.posicion = 2;
+  IF v_p2 IS NULL OR EXISTS (SELECT 1 FROM cerebro_borrador_dato
+                              WHERE borrador_id = v_d AND parte_id = v_p2 AND campo = 'celular') THEN
+    RAISE EXCEPTION 'D1: card B must exist without a phone'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_res -> 'faltantes') f WHERE f LIKE 'parte 2: celular%') THEN
+    RAISE EXCEPTION 'D1: the render must list card B phone missing, got %', v_res -> 'faltantes'; END IF;
+
+  -- D2: 4afda26a replay -- the pending phone attaches to card #2, not #3.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390052');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_p1 := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_p1, 'tarjeta', '9200000000000001', 'given', 'text', now() - interval '30 minutes', 8201);
+  PERFORM pg_temp.t439_dato(v_d, v_p1, 'celular', '59900001', 'given', 'text', now() - interval '30 minutes', 8201, 1);
+  v_p2 := pg_temp.t439_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_p2, 'tarjeta', '9200000000000002', 'given', 'text', now() - interval '20 minutes', 8202);
+  v_p3 := pg_temp.t439_parte(v_d, 3, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_p3, 'tarjeta', '9200000000000003', 'given', 'text', now() - interval '10 minutes', 8203);
+  v_ev := pg_temp.t439_event(v_conv, 'text', 'el 59900002', 'wamid.d2', now());
+  v_items := jsonb_build_array(jsonb_build_object('evento_id', v_ev, 'ts', now(), 'orden', 0,
+                       'origen', 'text', 'tipo', 'celular', 'valor', '59900002'));
+  v_res := cerebro_borrador_ingerir(v_conv, v_items, 'exec-d2');
+  IF (SELECT parte_id FROM cerebro_borrador_dato
+       WHERE borrador_id = v_d AND campo = 'celular' AND valor = '59900002' AND reemplazado_en IS NULL) <> v_p2 THEN
+    RAISE EXCEPTION 'D2: the pending phone must attach to card #2, got %', v_res -> 'aplicados'; END IF;
+
+  -- D3: a correction hint keeps the datum pending and surfaces the hint.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390053');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_p1 := pg_temp.t439_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t439_dato(v_d, v_p1, 'tarjeta', '9200000000000002', 'given', 'text', now() - interval '10 minutes', 8301);
+  v_ev := pg_temp.t439_event(v_conv, 'text', 'el 59900003 es para la 0002', 'wamid.d3', now());
+  v_items := jsonb_build_array(
+    jsonb_build_object('evento_id', v_ev, 'ts', now(), 'orden', 0, 'origen', 'text', 'tipo', 'celular', 'valor', '59900003'),
+    jsonb_build_object('evento_id', v_ev, 'ts', now(), 'orden', 1, 'origen', 'text', 'tipo', 'correccion',
+                       'valor', '59900003', 'ref_ultimos4', '0002'));
+  v_res := cerebro_borrador_ingerir(v_conv, v_items, 'exec-d3');
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_dato
+                  WHERE borrador_id = v_d AND campo = 'celular' AND valor = '59900003'
+                    AND parte_id IS NULL AND duda_motivo = 'correction_hint') THEN
+    RAISE EXCEPTION 'D3: the correction-hint datum must stay pending'; END IF;
+  IF EXISTS (SELECT 1 FROM cerebro_borrador_dato WHERE borrador_id = v_d AND parte_id = v_p1 AND campo = 'celular') THEN
+    RAISE EXCEPTION 'D3: the named card must not be paired by a correction hint'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res -> 'pistas_correccion') x WHERE x ->> 'ultimos4' = '0002') THEN
+    RAISE EXCEPTION 'D3: pistas_correccion must list the hint, got %', v_res -> 'pistas_correccion'; END IF;
+
+  -- D4: an unknown item kind is ignored and reported.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390054');
+  v_items := jsonb_build_array(jsonb_build_object('evento_id', 8401, 'ts', now(), 'orden', 0,
+                       'origen', 'text', 'tipo', 'desconocido', 'valor', 'x'));
+  v_res := cerebro_borrador_ingerir(v_conv, v_items, 'exec-d4');
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res -> 'rechazados') r WHERE r ->> 'reason' = 'unknown_item') THEN
+    RAISE EXCEPTION 'D4: an unknown item must be reported unknown_item, got %', v_res -> 'rechazados'; END IF;
+
+  -- D5: replaying the same items changes nothing and reports duplicate_edit.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390055');
+  v_ev := pg_temp.t439_event(v_conv, 'text', 'tarjeta 9200000000000001 telefono 59900001', 'wamid.d5', now());
+  v_items := jsonb_build_array(
+    jsonb_build_object('evento_id', v_ev, 'ts', now(), 'orden', 0, 'origen', 'text', 'tipo', 'tarjeta', 'valor', '9200000000000001'),
+    jsonb_build_object('evento_id', v_ev, 'ts', now(), 'orden', 1, 'origen', 'text', 'tipo', 'celular', 'valor', '59900001'));
+  PERFORM cerebro_borrador_ingerir(v_conv, v_items, 'exec-d5');
+  SELECT id, version INTO v_d, v_ver FROM cerebro_borrador WHERE conversation_id = v_conv AND estado = 'open';
+  SELECT md5(coalesce(string_agg(row_to_json(b)::text, '|' ORDER BY b.id), '')) INTO v_h_p
+    FROM cerebro_borrador_parte b WHERE b.borrador_id = v_d;
+  SELECT md5(coalesce(string_agg(row_to_json(b)::text, '|' ORDER BY b.id), '')) INTO v_h_d
+    FROM cerebro_borrador_dato b WHERE b.borrador_id = v_d;
+  v_res := cerebro_borrador_ingerir(v_conv, v_items, 'exec-d5');
+  SELECT md5(coalesce(string_agg(row_to_json(b)::text, '|' ORDER BY b.id), '')) INTO v_h_p2
+    FROM cerebro_borrador_parte b WHERE b.borrador_id = v_d;
+  SELECT md5(coalesce(string_agg(row_to_json(b)::text, '|' ORDER BY b.id), '')) INTO v_h_d2
+    FROM cerebro_borrador_dato b WHERE b.borrador_id = v_d;
+  IF v_h_p IS DISTINCT FROM v_h_p2 OR v_h_d IS DISTINCT FROM v_h_d2 THEN
+    RAISE EXCEPTION 'D5: a replay must not change parts or datums'; END IF;
+  IF (SELECT version FROM cerebro_borrador WHERE id = v_d) <> v_ver THEN
+    RAISE EXCEPTION 'D5: a replay must not bump the version'; END IF;
+  IF coalesce((v_res ->> 'duplicados')::int, 0) < 2 THEN
+    RAISE EXCEPTION 'D5: a replay must report duplicate_edit, got %', v_res -> 'duplicados'; END IF;
+
+  -- D6: sombra writes draft rows only, never operations or recipients.
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390056');
+  SELECT valor INTO v_modo_orig FROM cerebro_config WHERE clave = 'pedido_borrador_modo';
+  UPDATE cerebro_config SET valor = 'sombra' WHERE clave = 'pedido_borrador_modo';
+  v_ev := pg_temp.t439_event(v_conv, 'text', 'tarjeta 9200000000000001 telefono 59900001', 'wamid.d6', now());
+  v_items := jsonb_build_array(
+    jsonb_build_object('evento_id', v_ev, 'ts', now(), 'orden', 0, 'origen', 'text', 'tipo', 'tarjeta', 'valor', '9200000000000001'),
+    jsonb_build_object('evento_id', v_ev, 'ts', now(), 'orden', 1, 'origen', 'text', 'tipo', 'celular', 'valor', '59900001'));
+  v_res := cerebro_borrador_ingerir(v_conv, v_items, 'exec-d6');
+  IF (v_res ->> 'modo') <> 'sombra' THEN
+    RAISE EXCEPTION 'D6: sombra must be reported, got %', v_res ->> 'modo'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador WHERE conversation_id = v_conv AND estado = 'open')
+     OR NOT EXISTS (SELECT 1 FROM cerebro_borrador_parte p JOIN cerebro_borrador b ON b.id = p.borrador_id
+                     WHERE b.conversation_id = v_conv) THEN
+    RAISE EXCEPTION 'D6: sombra must still write the draft'; END IF;
+  IF EXISTS (SELECT 1 FROM remittance_operations WHERE conversation_id = v_conv)
+     OR EXISTS (SELECT 1 FROM remittance_beneficiaries ben JOIN remittance_operations o ON o.id = ben.operation_id
+                 WHERE o.conversation_id = v_conv) THEN
+    RAISE EXCEPTION 'D6: sombra must not write operations or recipients'; END IF;
+  UPDATE cerebro_config SET valor = v_modo_orig WHERE clave = 'pedido_borrador_modo';
+
+  -- D7: an amount applies to the waiting part's service (amounts are interpreted).
+  v_conv := pg_temp.t439_conv(v_user, v_acc, '59904390057');
+  v_d := pg_temp.t439_draft(v_conv);
+  v_price := _cerebro_minimo_servicio('recarga');
+  v_p1 := pg_temp.t439_parte(v_d, 1, 'recarga', NULL);
+  v_ev := pg_temp.t439_event(v_conv, 'text', 'la recarga de ' || v_price::text, 'wamid.d7', now());
+  v_items := jsonb_build_array(jsonb_build_object('evento_id', v_ev, 'ts', now(), 'orden', 0,
+                       'origen', 'text', 'tipo', 'monto', 'valor', v_price::text));
+  v_res := cerebro_borrador_ingerir(v_conv, v_items, 'exec-d7');
+  IF (SELECT monto_gyd FROM cerebro_borrador_parte WHERE id = v_p1) IS DISTINCT FROM v_price THEN
+    RAISE EXCEPTION 'D7: the promo amount must be applied to the recarga part, got %', v_res -> 'aplicados'; END IF;
+
+  IF has_function_privilege('anon', 'public.cerebro_borrador_ingerir(uuid,jsonb,text)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.cerebro_borrador_ingerir(uuid,jsonb,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'D8: ingestion is service_role only'; END IF;
+
+  RAISE NOTICE 'PASS D: ingestion, replays, correction, sombra, amounts';
+END $$;
+
 -- ===== END OF SECTIONS =====
 DO $$ BEGIN RAISE EXCEPTION 'ALL PASS (rolled back on purpose)'; END $$;
 ROLLBACK;

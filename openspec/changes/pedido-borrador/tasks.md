@@ -70,6 +70,7 @@ Chain strategy: stacked-to-main
 - WU0.5: staging baseline captured under `flock ~/.cache/wacrm-staging.lock`: 228 related assertions, 185 PASS, 43 FAIL. List: `/tmp/baseline-related.txt` (copy in `~/.cache/wacrm-pedido-borrador/baseline-related.txt`). The 43 are pre-existing and are the reference for later DIFFs; `live-baseline-parity.sql` prints a CAPTURE-mode notice instead of an ALL PASS marker and is informational.
 - WU0.6: contract frozen as design.md states (DDL, signatures, item/edit/render contracts, reason codes); changes go back to the design owner.
 - WU8.1 done 2026-12-03: commit `07d47278` on `feat/pedido-borrador-wu8` (2 files, 308 insertions). RED: 7 new tests failed on the missing subcommand; GREEN: `python3 -I -m unittest discover -s infra/n8n/tests` Ran 81 tests OK (parent re-run). P01 local only; no push/PR.
+- WU7.1-WU7.4 done 2026-12-03: commit `9943f0c6` on `feat/pedido-borrador-wu7` (3 files, 1,006 insertions). RED: 19 parity/ordering tests failed without the extractor; GREEN: `npx vitest run pruebas/snapshot` 21/21 (parent re-run) and `npx tsc --noEmit` exit 0. Slice is 1,006 authored lines: one cohesive unit, so P02 needs an owner-approved `size:exception` or a P02a/P02b stacked split. Gap reported: text-origin Zelle holder names are not extracted (only vision `cuenta_zelle.nombre`); WU15 replay may surface it.
 
 
 ## WU1 - 437a-d model, lifecycle, render, reports (critical path)
@@ -139,10 +140,10 @@ Owns: `supabase/migrations/442_pedido_borrador_panel.sql`, `ROLLBACK-442-pedido-
 
 Owns: `pruebas/snapshot/items-borrador.jscode`, `pruebas/snapshot/items-borrador.test.ts`, `pruebas/snapshot/correr.ts`. Depends: item contract only. Serialization: none. PR: P02.
 
-- [ ] WU7.1 Read today's `Snapshot final` normalization from the newest `respaldo` of staging (read-only; never print workflow JSON to logs) into a parity table. RED: parity tests fail (extractor absent): 16-digit card; 8 digits starting 5 or 63 after stripping 53/0053; US phone / e-mail for Zelle. GREEN: pure `itemsBorrador(eventos, lecturas, transcripciones)`. Verify `npx vitest run pruebas/snapshot`. Spec: AS Snapshot emits all extracted items. ~110
-- [ ] WU7.2 Ordering and per-message extraction. RED: text phone, photo of card ...0001, photo of card ...0002 -> three items in message order with ids and kinds; two phones in one message -> two items in text order. GREEN. ~80
-- [ ] WU7.3 Vision and audio. RED: vision items carry the image event id; audio transcript items carry `origen='audio'`; missing wamid tolerated. GREEN. ~50
-- [ ] WU7.4 Signals. RED: `monto` with thousands separators and optional currency word (`cup`, `pesos`, `usd`, `dolares`, `gyd`); `palabra` only from the configured vocabulary; `correccion` hint ("la que termina en 0002" + datum) with `ref_ultimos4`; Cuban mobiles never classified as recarga numbers. GREEN. Verify `npx vitest run pruebas/snapshot`. ~100
+- [x] WU7.1 Read today's `Snapshot final` normalization from the newest `respaldo` of staging (read-only; never print workflow JSON to logs) into a parity table. RED: parity tests fail (extractor absent): 16-digit card; 8 digits starting 5 or 63 after stripping 53/0053; US phone / e-mail for Zelle. GREEN: pure `itemsBorrador(eventos, lecturas, transcripciones)`. Verify `npx vitest run pruebas/snapshot`. Spec: AS Snapshot emits all extracted items. ~110
+- [x] WU7.2 Ordering and per-message extraction. RED: text phone, photo of card ...0001, photo of card ...0002 -> three items in message order with ids and kinds; two phones in one message -> two items in text order. GREEN. ~80
+- [x] WU7.3 Vision and audio. RED: vision items carry the image event id; audio transcript items carry `origen='audio'`; missing wamid tolerated. GREEN. ~50
+- [x] WU7.4 Signals. RED: `monto` with thousands separators and optional currency word (`cup`, `pesos`, `usd`, `dolares`, `gyd`); `palabra` only from the configured vocabulary; `correccion` hint ("la que termina en 0002" + datum) with `ref_ultimos4`; Cuban mobiles never classified as recarga numbers. GREEN. Verify `npx vitest run pruebas/snapshot`. ~100
 
 ## WU8 - `publicar-bloque`
 

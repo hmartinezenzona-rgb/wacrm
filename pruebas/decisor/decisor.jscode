@@ -278,6 +278,19 @@ try {
     if (mb.zelle_cuenta_final) zelleCtaCtx = mb.zelle_cuenta_final;
   }
 } catch (e) {}
+// PEDIDO BORRADOR (F1). Cuando el nodo de ingesta dice ok y el modo de ESTA conversacion es
+// `activo`, el borrador es la unica verdad: el contexto lleva su tabla y UNA nota de instrucciones,
+// y NO se emite ninguna prosa de beneficiario, reparto ni registrar_envio (spec agent-surface:
+// "Draft rendered as a table" y "no legacy prose notes"). Nodo ausente (antes de WU11) o cualquier
+// otro modo (`off`, `sombra`, `ok:false`): comportamiento byte a byte identico a hoy; por eso la
+// lectura va dentro de un try/catch.
+let borrador = null;
+try {
+  const pb = $('Pedido borrador').first().json;
+  const b = pb && pb.borrador;
+  if (b && b.ok === true && b.modo === 'activo') { borrador = b; }
+} catch (e) {}
+const NOTA_BORRADOR = 'PEDIDO EN BORRADOR: es la verdad. Pide SOLO lo que esta en FALTANTES y DUDAS, nombrando los ultimos 4 de la tarjeta; pregunta a donde va el sobrante y para que es cada numero sin dueno; numeros de audio: pide confirmacion. Cambios del cliente -> editar_pedido. Para confirmar un celular repetido cita el id del mensaje del cliente (mensajes_cliente). PISTAS_CORRECCION -> aplica mover_dato con esos ultimos 4. Si cambio=true muestra resumen_cliente tal cual.';
 // (2026-10-27) VARIAS CUENTAS ZELLE: no elegir una pareja nombre-cuenta a ciegas.
 // El caso del 26-oct: el Snapshot traia el nombre de una cuenta y dos numeros; el
 // primer numero era el de la otra cuenta y el Decisor forzo la tool con el nombre
@@ -765,14 +778,18 @@ if (aus && aus.motivo && aus.hasta_texto && abierto) {
 // nota va ANTES de la cadena de beneficiario: con una tarjeta de 16 digitos la cadena toma su
 // rama (y con varias tarjetas la rama de varios beneficiarios) y la nota se perdia.
 const mezclaZelle = !!(s.datos_zelle && !zelleVarios && (tarjetaCtx || celularCtx));
-if (mezclaZelle) {
+if (mezclaZelle && !borrador) {
   const cuentaMezcla = [s.zelle_nombre ? 'nombre ' + s.zelle_nombre : null,
                         s.zelle_celular ? 'celular de EEUU ' + s.zelle_celular : null,
                         s.zelle_correo ? 'correo ' + s.zelle_correo : null].filter(Boolean).join(' y ');
   notas.push('MEZCLA DE VIAS EN EL MISMO ENVIO: llegaron datos de Zelle (' + cuentaMezcla + ') y TAMBIEN datos cubanos (tarjeta o celular). ESTO LO REGISTRAS TU, no lo pases a una persona, y en UNA sola llamada: llama registrar_envio con las DOS partes y los datos de cada destinatario: de Zelle, nombre y cuenta; de la parte cubana, SOLO tarjeta y celular (NUNCA nombre; el celular se pide siempre pero si el cliente no lo da se registra igual). NO pongas tu los montos: cada parte toma el monto de la cotizacion que ya diste; si mandas numeros, igual manda la cotizacion. La misma tool deja el plan y, si el deposito ya esta, lo reparte. Al confirmar, la parte cubana va con tarjeta y celular, sin nombre. Si responde ok=false, lee faltantes y pide exactamente eso. No uses modificar_operacion para esto. PROHIBIDO decir que quedo cubierto antes de que la tool devuelva ok. PROHIBIDO llamar derivar_humano por esta mezcla.');
   toolsPendientes.push('registrar_envio con las dos partes y los datos de cada destinatario');
 }
-if (s.multi_beneficiario && !mezclaZelle) {
+if (borrador) {
+  // Conversacion manejada por el borrador: su tabla y su nota sustituyen TODA la prosa legacy.
+  if (borrador.tabla) { notas.push(String(borrador.tabla)); }
+  notas.push(NOTA_BORRADOR);
+} else if (s.multi_beneficiario && !mezclaZelle) {
   const nt = (s.tarjetas || []).length;
   notas.push('ENVIO A VARIOS BENEFICIARIOS: el cliente dio ' + nt + ' tarjetas (' + (s.tarjetas || []).join(', ') + ')' + ((s.celulares || []).length ? ' y estos celulares (' + s.celulares.join(', ') + ')' : ' y ningun celular todavia') + '. NO se registro nada automaticamente. ESTO LO ATIENDES TU: NO llames derivar_humano. Faltan dos cosas y las pides con naturalidad, UNA pregunta por mensaje: el celular que corresponde a cada tarjeta, y CUANTOS CUP recibe cada persona. Llama registrar_envio YA con una parte por tarjeta y lo que tengas (sin monto_gyd si todavia no lo sabes) y otra vez con cada dato nuevo; pide lo que la herramienta diga que FALTA. Si el cliente quiere repartir entre MAS DE 3 personas, ahi si llama derivar_humano.');
   if (g82RepartoVigente) notas.push(g82NotaReparto());

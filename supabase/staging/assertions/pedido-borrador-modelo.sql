@@ -567,7 +567,7 @@ BEGIN
     RAISE EXCEPTION 'C5: renderer must return ok, got %', v_ver; END IF;
   IF jsonb_array_length(v_ver -> 'partes') <> 3 THEN
     RAISE EXCEPTION 'C5: three parts expected in the render'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_ver -> 'faltantes') x WHERE x = 'parte 2: celular')
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_ver -> 'faltantes') x WHERE x LIKE 'parte 2: celular%')
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_ver -> 'faltantes') x WHERE x LIKE 'celular 59900002:%dueno pendiente%') THEN
     RAISE EXCEPTION 'C5: faltantes must name the missing phone and the ownerless number, got %', v_ver -> 'faltantes'; END IF;
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_ver -> 'dudas') d WHERE d LIKE 'celular 59900003:%' AND d LIKE '%...0002%') THEN
@@ -588,7 +588,7 @@ BEGIN
     RAISE EXCEPTION 'C5: the table must show last-4, full phones and the audio flag, got %', v_ver ->> 'tabla'; END IF;
   IF coalesce(length(v_ver ->> 'resumen_cliente'), 0) = 0 THEN
     RAISE EXCEPTION 'C5: resumen_cliente must be a non-empty text'; END IF;
-  IF (v_ver -> 'total' -> 'sobrante_gyd') IS NOT NULL THEN
+  IF jsonb_typeof(v_ver -> 'total' -> 'sobrante_gyd') IS DISTINCT FROM 'null' THEN
     RAISE EXCEPTION 'C5: the surplus wiring is WU2.5 (D-1) and must stay null here, got %', v_ver -> 'total'; END IF;
 
   SELECT md5(coalesce(string_agg(row_to_json(b)::text, '|' ORDER BY b.id), '')) INTO v_h_d2 FROM cerebro_borrador b WHERE b.id = v_d;

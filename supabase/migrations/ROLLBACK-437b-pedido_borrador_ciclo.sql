@@ -1,0 +1,2 @@
+-- ROLLBACK 437b -- order draft lifecycle.
+-- Stub: implementation lands in the GREEN commit of this slice.

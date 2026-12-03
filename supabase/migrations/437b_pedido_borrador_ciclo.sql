@@ -1,0 +1,2 @@
+-- 437b -- order draft lifecycle: deposit helper, lazy open/expire, closing trigger.
+-- Stub: implementation lands in the GREEN commit of this slice.

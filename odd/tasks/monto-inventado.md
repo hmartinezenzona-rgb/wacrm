@@ -62,7 +62,11 @@ without forbidding an amount.
   description rewritten (1001 chars), Decisor published; versionId ==
   activeVersionId `ba3925ee`; `verificar-prompt staging` OK. Backup
   `staging-...-02dd778e-...-20261202-235823.json`.
-- [ ] T4 Production: Decisor `3b8fd2b7` + description, after go-ahead.
+- [x] T4 Production (owner go-ahead 2026-12-03 00:08 UTC): `registrar_envio`
+  description rewritten (1001 chars) and Decisor `3b8fd2b7` published;
+  versionId == activeVersionId `0297bcab`, active, 128 nodes, repo md5 match;
+  `verificar-prompt produccion` OK. Backup
+  `produccion-...-f4ba2ed8-...-20261203-000801.json`.
 - [ ] T5 Decide whether to add the explicit "no inventes el monto" bullet to
   the agent prompt (needs a battery run).
 
@@ -75,5 +79,5 @@ without forbidding an amount.
 ## Progress
 
 Started 2026-12-02 after the owner reported that the client's 100 USD deposit
-was not credited in full. Correction applied and verified; staging fix in
-place; production pending the go-ahead.
+was not credited in full. Correction applied and verified; production fix
+deployed 2026-12-03 00:08 UTC.

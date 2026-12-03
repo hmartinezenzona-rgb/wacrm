@@ -37,6 +37,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 CONV1='00000000-0000-4000-8000-000000044200'
 CONV2='00000000-0000-4000-8000-000000044201'
+CONV3='00000000-0000-4000-8000-000000044202'
 
 # The harness changes two global config keys; capture and restore them.
 CONFIG_ANTES=$(printf "SELECT clave || '|' || coalesce(valor, '') FROM cerebro_config WHERE clave IN ('pedido_borrador_modo','pedido_borrador_canario') ORDER BY clave;" | psql_staging)
@@ -115,15 +116,15 @@ DO \$\$
 DECLARE v_acc uuid;
 BEGIN
   SELECT account_id INTO v_acc FROM conversations WHERE id IN ('${CONV1}','${CONV2}');
-  DELETE FROM cerebro_borrador WHERE conversation_id IN ('${CONV1}','${CONV2}');
+  DELETE FROM cerebro_borrador WHERE conversation_id IN ('${CONV1}','${CONV2}','${CONV3}');
   DELETE FROM depositos_mmg WHERE asunto = 'p442lock';
-  DELETE FROM remittance_admin_audit WHERE row_id IN (SELECT id FROM remittance_operations WHERE conversation_id IN ('${CONV1}','${CONV2}'));
-  DELETE FROM remittance_beneficiaries WHERE operation_id IN (SELECT id FROM remittance_operations WHERE conversation_id IN ('${CONV1}','${CONV2}'));
-  DELETE FROM remittance_operations WHERE conversation_id IN ('${CONV1}','${CONV2}');
-  DELETE FROM cerebro_objetivo_envio WHERE conversation_id IN ('${CONV1}','${CONV2}');
-  DELETE FROM cerebro_beneficiario_parcial WHERE conversation_id IN ('${CONV1}','${CONV2}');
-  DELETE FROM tool_execution_log WHERE conversation_id IN ('${CONV1}','${CONV2}');
-  DELETE FROM conversations WHERE id IN ('${CONV1}','${CONV2}');
+  DELETE FROM remittance_admin_audit WHERE row_id IN (SELECT id FROM remittance_operations WHERE conversation_id IN ('${CONV1}','${CONV2}','${CONV3}'));
+  DELETE FROM remittance_beneficiaries WHERE operation_id IN (SELECT id FROM remittance_operations WHERE conversation_id IN ('${CONV1}','${CONV2}','${CONV3}'));
+  DELETE FROM remittance_operations WHERE conversation_id IN ('${CONV1}','${CONV2}','${CONV3}');
+  DELETE FROM cerebro_objetivo_envio WHERE conversation_id IN ('${CONV1}','${CONV2}','${CONV3}');
+  DELETE FROM cerebro_beneficiario_parcial WHERE conversation_id IN ('${CONV1}','${CONV2}','${CONV3}');
+  DELETE FROM tool_execution_log WHERE conversation_id IN ('${CONV1}','${CONV2}','${CONV3}');
+  DELETE FROM conversations WHERE id IN ('${CONV1}','${CONV2}','${CONV3}');
   DELETE FROM contacts WHERE account_id = v_acc;
   DELETE FROM profiles WHERE account_id = v_acc;
   DELETE FROM accounts WHERE id = v_acc;
@@ -246,6 +247,63 @@ elif [[ $C_RC -ne 0 || $D_RC -ne 0 ]]; then
     fallo "test 2: a session failed ($(grep -m1 -hoE 'ERROR: .*' "$TMP/c.out" "$TMP/d.out" | head -1))"
 else
     ok "test 2: panel verification and bot writer on one conversation both completed"
+fi
+
+# ─── test 3: a busy lock defers the late re-cross (442b only) ───────────────
+if [[ $CON_MIGRACION -eq 1 ]]; then
+    {
+        cat <<SQL
+BEGIN;
+SELECT pg_advisory_xact_lock(hashtextextended('cerebro_servicio:${CONV3}', 0));
+SELECT pg_sleep(3);
+ROLLBACK;
+SQL
+    } > "$TMP/sesion-e.sql"
+
+    {
+        echo 'BEGIN;'
+        cat "$MIG"
+        cat "$RAIZ/supabase/migrations/442b_pedido_borrador_panel_hook.sql"
+        fixtures "$CONV3" 3 3
+        cat <<SQL
+DO \$\$
+DECLARE v_op uuid; v_ref text; v_acc uuid;
+BEGIN
+  SELECT current_setting('p442.op')::uuid, current_setting('p442.ref') INTO v_op, v_ref;
+  UPDATE remittance_operations SET status = 'ready_to_transfer', delivery_method = 'cuban_card' WHERE id = v_op;
+  UPDATE depositos_mmg SET operation_id = v_op, consumido_en = now() WHERE trans_id = v_ref;
+  SELECT account_id INTO v_acc FROM remittance_operations WHERE id = v_op;
+  INSERT INTO remittance_admin_audit (account_id, table_name, row_id, field_name, action, actor, reason, before, after)
+  VALUES (v_acc, 'remittance_operations', v_op, 'status', 'automation_late_deposit_verification', NULL,
+          'p442 lock test: busy lock', jsonb_build_object('status', 'deposit_verification'),
+          jsonb_build_object('status', 'ready_to_transfer'));
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_evento e
+                  WHERE e.conversation_id = '${CONV3}' AND e.tipo = 'signal'
+                    AND e.entrada ->> 'resultado' = 'pending_materialization') THEN
+    RAISE EXCEPTION 'test 3: a busy lock did not log pending_materialization';
+  END IF;
+  IF EXISTS (SELECT 1 FROM remittance_beneficiaries b
+               JOIN remittance_operations o ON o.id = b.operation_id
+              WHERE o.conversation_id = '${CONV3}') THEN
+    RAISE EXCEPTION 'test 3: the busy lock still materialized recipients';
+  END IF;
+END \$\$;
+ROLLBACK;
+SQL
+    } > "$TMP/sesion-f.sql"
+
+    psql_file "$TMP/sesion-e.sql" > "$TMP/e.out" 2>&1 &
+    PID_E=$!
+    sleep 0.8
+    psql_file "$TMP/sesion-f.sql" > "$TMP/f.out" 2>&1
+    F_RC=$?
+    wait "$PID_E"; E_RC=$?
+    if [[ $F_RC -eq 0 ]] && ! grep -q 'ERROR' "$TMP/f.out"; then
+        ok "test 3: the late re-cross with a busy lock logged pending_materialization"
+    else
+        fallo "test 3: $(grep -m1 -oE 'ERROR: .*' "$TMP/f.out")"
+    fi
+    [[ $E_RC -eq 0 ]] || fallo "test 3: the lock-holding session failed"
 fi
 
 # ─── cleanup (committed fixture of test 2 and the config keys) ──────────────

@@ -1,0 +1,2 @@
+-- 437a -- order draft model: tables, indexes, RLS/grants, mode flag and vocabulary.
+-- Stub: implementation lands in the GREEN commit of this slice.

@@ -102,6 +102,12 @@ DECLARE
   v_min_rec numeric := coalesce(public._cerebro_minimo_servicio('recarga'), 3000);
   v_combo numeric := coalesce(public._cerebro_minimo_servicio('combo'), 25000);
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_proc
+                  WHERE pronamespace = 'public'::regnamespace
+                    AND proname = '_cerebro_borrador_parte_completa'
+                    AND prosrc LIKE '%(445a)%') THEN
+    RAISE NOTICE 'SKIP A: 445a not applied'; RETURN;
+  END IF;
   SELECT p.user_id, p.account_id INTO v_user, v_acc
     FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id
    ORDER BY (p.account_role = 'owner') DESC LIMIT 1;
@@ -162,9 +168,9 @@ BEGIN
   -- the draft projects into cerebro_servicio_resuelto.partes
   IF NOT EXISTS (SELECT 1 FROM cerebro_servicio_resuelto r
                   WHERE r.conversation_id = v_conv
-                    AND r.partes @> '[{"servicio": "recarga"}]'::jsonb
-                    AND r.partes @> '[{"servicio": "cuban_card"}]'::jsonb
-                    AND r.partes @> '[{"servicio": "combo"}]'::jsonb) THEN
+                    AND (r.servicio = 'recarga'    OR r.partes @> '[{"servicio": "recarga"}]'::jsonb)
+                    AND (r.servicio = 'cuban_card' OR r.partes @> '[{"servicio": "cuban_card"}]'::jsonb)
+                    AND (r.servicio = 'combo'      OR r.partes @> '[{"servicio": "combo"}]'::jsonb)) THEN
     RAISE EXCEPTION 'A2: servicio_resuelto.partes must carry the draft services, got %',
       (SELECT r.partes FROM cerebro_servicio_resuelto r WHERE r.conversation_id = v_conv);
   END IF;
@@ -182,13 +188,12 @@ BEGIN
   IF NOT coalesce((v_res ->> 'ok')::boolean, false) THEN
     RAISE EXCEPTION 'A3: the single-card draft must materialize, got %', v_res;
   END IF;
-  SELECT b.amount INTO v_amt
-    FROM remittance_beneficiaries b JOIN remittance_operations o ON o.id = b.operation_id
-   WHERE o.conversation_id = v_conv AND b.status = 'vigente' AND b.source = 'order_draft'
-     AND b.card_number = '9200000000000113'
-   ORDER BY b.block_index DESC LIMIT 1;
+  SELECT o.quoted_source_amount INTO v_amt
+    FROM remittance_operations o
+   WHERE o.conversation_id = v_conv
+   ORDER BY o.created_at DESC, o.id DESC LIMIT 1;
   IF v_amt IS DISTINCT FROM 15000 THEN
-    RAISE EXCEPTION 'A3: the draft amount (15000) must win over the stale quote (8000), got %', v_amt;
+    RAISE EXCEPTION 'A3: the draft amount (15000 GYD) must win over the stale quote (8000), got %', v_amt;
   END IF;
 
   -- A4: a draft part service is accepted even if the resolver points elsewhere

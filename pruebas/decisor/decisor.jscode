@@ -483,6 +483,8 @@ const notaReconPartes = (rc, depositado, moneda, quien) => {
     + 'Nada se ha transferido ni repartido todavia con este deposito.';
 };
 const recargaEnCurso = R ? rielR === 'recarga' : (!!ctx.recarga_en_curso && !tarjetaCtx && !s.datos_zelle && !s.multi_beneficiario);
+// (435) SALDO MOVIL en curso: one Cuban number receives every package.
+const saldoEnCurso = R ? rielR === 'saldo' : false;
 // (207/104, 4-oct-2026) RECARGA ANOTADA: taken ahead of a confirmed promo ('DD/MM' of its start), done that day.
 const anotadaPara = ctx.recarga_anotada_para || null;
 // (209/106, 4-oct-2026) COMBO DE COMIDA en curso: open combo or asked for one. A recharge in progress wins, as in the DB.
@@ -793,6 +795,8 @@ if (s.multi_beneficiario && !mezclaZelle) {
   notas.push('OPERACION EN CURSO: COMBO DE COMIDA, no remesa. Por CADA combo hacen falta, del destinatario: nombre completo, telefono, direccion lo mas completa posible CON LA PROVINCIA (si la provincia llega aparte, guardala junto a la direccion), una referencia de como llegar o como es el lugar, y el monto de ESE combo en GYD (minimo 25,000 por combo; con varios combos, pregunta cuanto es para cada uno). Cada dato que de el cliente, escrito o por AUDIO, guardalo con registrar_destinatario_combo (una llamada por destinatario, con el numero de ese combo: 1, 2, 3... en el orden en que el cliente los dijo) y pide lo que te diga que falta. Pide en UN SOLO mensaje con TODO lo que falta de TODOS los combos (una linea corta por destinatario), nunca dato por dato. Si el cliente dice que un dato vale para varios combos (misma direccion, "sirve para ambos"), guardalo en CADA uno de esos combos: una llamada por numero de combo. PROHIBIDO pedir un telefono de contacto extra: solo el del destinatario. PROHIBIDO volver a pedir un dato que el cliente ya dio: si la herramienta no lo lista como falta, ya esta. PROHIBIDO pedir tarjeta. PROHIBIDO elegir o prometer productos: los elige una persona del equipo en una llamada DESPUES del pago.' + (comboCompleto ? ' Los datos del combo YA ESTAN COMPLETOS: no pidas mas datos de destino; si no ha pagado, pide el pago por MMG, todo por adelantado.' : ''));
 } else if (recargaEnCurso) {
   notas.push('OPERACION EN CURSO: RECARGA DE SALDO, no remesa. El unico dato de destino que hace falta es el NUMERO de telefono cubano a recargar. PROHIBIDO pedir tarjeta. PROHIBIDO pedir los datos de quien recibe. ' + (celularCtx ? ('El numero a recargar YA LO DIO: *' + celularCtx + '*. NO pidas mas datos de destino.') : 'Falta el NUMERO a recargar: pideselo.'));
+} else if (saldoEnCurso) {
+  notas.push('OPERACION EN CURSO: SALDO MOVIL, no remesa. Un solo numero cubano recibe todos los paquetes y NO lleva tarjeta. PROHIBIDO pedir tarjeta. ' + (celularCtx ? ('El numero YA LO DIO: *' + celularCtx + '*. Registralo con registrar_envio EN ESTE MISMO TURNO con una parte de servicio saldo y numeros_recarga con ese numero.') : 'Falta el NUMERO cubano: pideselo.'));
 } else {
   // ESPERA A UN TERCERO, TAMBIEN CON DATOS A MEDIAS (17-ago-2026).
   // `esperaTercero` se calcula arriba pero solo se consultaba en DOS de los tres
@@ -1061,7 +1065,7 @@ if (zellePorAsignar > 0.009) {
 // after a deposit although the Mexico operation of the same send had two. They are counted here over ALL open operations of the
 // send (`beneficiarios_registrados` is not limited to one operation); complete = has a name (the tool stores CLABE/bank with it).
 const mxDestinatarios = regBen.filter((b) => b && /^mexico_/.test(String(b.t || '')) && String(b.nombre ?? '').trim() !== '');
-const sabeDestino = !!((tarjetaCtx && celularCtx) || zelleCompleto || ctx.tiene_beneficiario || (recargaEnCurso && celularCtx) || (comboEnCurso && comboCompleto) || visaEnCurso || mxDestinatarios.length > 0);
+const sabeDestino = !!((tarjetaCtx && celularCtx) || zelleCompleto || ctx.tiene_beneficiario || (recargaEnCurso && celularCtx) || (saldoEnCurso && celularCtx) || (comboEnCurso && comboCompleto) || visaEnCurso || mxDestinatarios.length > 0);
 // EL "ANOTADO" QUE NO ANOTA (14-ago-2026). Tres casos en cuatro dias en los
 // que el sistema no registro NINGUN beneficiario y el modelo le dijo al
 // cliente que si. Gardy dio "674 2713" — siete digitos, no es un celular
@@ -1116,6 +1120,8 @@ if (!sabeDestino && !s.multi_beneficiario && datosAMedias) {
       + (celularCtx ? ' y el celular ' + celularCtx : ' (celular vacio)') + g83Pide
     : (zelleNomCtx || zelleCtaCtx)
       ? 'Las herramientas aceptan datos a medias: llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio zelle: el nombre y/o la zelle_cuenta que haya' + g83Pide
+      : (R && (rielR || declaradoR) === 'saldo')
+        ? 'Es SALDO MOVIL: llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio saldo y numeros_recarga con el numero (sin tarjeta). Un solo numero recibe todos los paquetes. PROHIBIDO pedir tarjeta o datos de tarjeta. '
       : (R && (rielR || declaradoR) === 'recarga')
         ? 'Es una RECARGA: llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio recarga y numeros_recarga con el numero (sin tarjeta, una recarga no la lleva). PROHIBIDO pedir tarjeta o datos de tarjeta para una recarga: el unico dato es el NUMERO cubano. '
         : (R && (rielR || declaradoR) === 'mexico')

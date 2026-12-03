@@ -1650,3 +1650,25 @@ describe('2026-11-30: tarjeta y celular sin registrar no ordena ninguna herramie
     expect(tools).not.toMatch(/gestionar_beneficiario|registrar_reparto_multiple|registrar_beneficiario_zelle/);
   });
 });
+
+describe('saldo movil: el bot registra el numero (2026-12-02)', () => {
+  const base = {
+    ctx: { servicio_resuelto: { en_curso: 'saldo' }, beneficiarios_registrados: [] },
+    snapshot: { celular: '51731343', texto_completo: '51731343' },
+  };
+
+  it('ordena registrar_envio con una parte saldo y el numero', () => {
+    const s = correrDecisor(base);
+    const n = nota(s, 'OPERACION EN CURSO: SALDO MOVIL') as string;
+    expect(n).toBeDefined();
+    expect(n).toContain('registrar_envio');
+    expect(n).toContain('servicio saldo');
+    expect(n).toContain('51731343');
+    expect(n).toMatch(/PROHIBIDO pedir tarjeta/);
+  });
+
+  it('con el numero dado no pide mas datos de destino', () => {
+    const s = correrDecisor(base);
+    expect(nota(s, 'TODAVIA NO HAY BENEFICIARIO REGISTRADO')).toBeUndefined();
+  });
+});

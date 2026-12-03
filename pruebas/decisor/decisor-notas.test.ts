@@ -1312,6 +1312,26 @@ describe('varias cuentas Zelle: no forzar una pareja nombre-cuenta', () => {
     expect(tools).toContain('9544253182');
     expect(tools).not.toContain('8132940493');
   });
+
+  it('sin monto del cliente no empuja una cifra inventada', () => {
+    // Production 2026-12-02: the customer sent only the Zelle account; the model
+    // filled monto_gyd 13000 from the history and turned one recipient into a
+    // phantom 50+50 split. The note must forbid inventing and point at the client.
+    const s = correrDecisor({
+      snapshot: {
+        ...base,
+        zelle_celulares: ['9544253182'],
+        zelle_nombre_cuenta: '9544253182',
+      },
+    });
+    const tools = nota(s, 'TOOL OBLIGATORIA') as string;
+    expect(tools).toContain('NO inventes ninguna cifra');
+    expect(tools).toContain('pide el monto al cliente');
+    expect(tools).not.toMatch(/monto_gyd.*13000/);
+    const n = nota(s, 'DATOS DE ZELLE DETECTADOS') as string;
+    expect(n).toContain('NO pongas monto_gyd');
+    expect(n).toMatch(/NUNCA el de un envio anterior/);
+  });
 });
 
 describe('Zelle + tarjeta: la mezcla la registra el bot (2026-11-30)', () => {

@@ -841,7 +841,7 @@ if (s.datos_zelle && !zelleVarios) {
     if (!zelleRegistrado && zelleNomCtx && zelleCtaCtx) {
       toolsPendientes.push('registrar_envio con una parte de servicio zelle: nombre "' + zelleNomCtx + '" y zelle_cuenta LITERAL "' + zelleCtaCtx + '"');
     }
-    notas.push('DATOS DE ZELLE DETECTADOS: ' + cuenta + '. ' + (zelleMixto ? "El cliente quiere ZELLE y ADEMAS el resto en CUP/tarjeta: NO le digas que no hay CUP ni le prohibas pedir la tarjeta; confirma la cuenta Zelle y pide la tarjeta y el celular de la parte CUP." : "Este cliente quiere ZELLE (no CUP ni tarjeta Clasica/Tropical). PROHIBIDO pedirle tarjeta ni celular cubano.") + ' Confirmaselos COPIADOS TAL CUAL, sin cambiar ni un caracter, en *negrita*. El NOMBRE de la cuenta es OBLIGATORIO: si no lo ha dado, pideselo.' + (zelleRegistrado ? ' YA ESTA REGISTRADO EN EL TABLERO: NO hay ninguna tool que llamar para esto, solo confirmaselo con palabras.' : ' NO ESTA REGISTRADO TODAVIA. Llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio zelle (el nombre y/o la zelle_cuenta, la cuenta LITERAL tal como esta aqui arriba) y pide lo que falte.'));
+    notas.push('DATOS DE ZELLE DETECTADOS: ' + cuenta + '. ' + (zelleMixto ? "El cliente quiere ZELLE y ADEMAS el resto en CUP/tarjeta: NO le digas que no hay CUP ni le prohibas pedir la tarjeta; confirma la cuenta Zelle y pide la tarjeta y el celular de la parte CUP." : "Este cliente quiere ZELLE (no CUP ni tarjeta Clasica/Tropical). PROHIBIDO pedirle tarjeta ni celular cubano.") + ' Confirmaselos COPIADOS TAL CUAL, sin cambiar ni un caracter, en *negrita*. El NOMBRE de la cuenta es OBLIGATORIO: si no lo ha dado, pideselo.' + (zelleRegistrado ? ' YA ESTA REGISTRADO EN EL TABLERO: NO hay ninguna tool que llamar para esto, solo confirmaselo con palabras.' : ' NO ESTA REGISTRADO TODAVIA. Llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio zelle (el nombre y/o la zelle_cuenta, la cuenta LITERAL tal como esta aqui arriba) y pide lo que falte. NO pongas monto_gyd si el cliente no ha dicho cuanto envia: el monto solo puede ser el que el cliente dijo o el de una cotizacion, NUNCA el de un envio anterior ni una cifra inventada.'));
   }
 }
 }
@@ -1414,7 +1414,7 @@ if (anotadaPara) {
   notas.push('RECARGA ANOTADA PARA EL ' + anotadaPara + ': la promocion de Etecsa empieza ese dia y la recarga se hace ese dia. PROHIBIDO decir que se hace hoy, enseguida, en breve, en minutos o en cuanto abramos. Si el cliente ya pago, confirmale el deposito como siempre y dile que su recarga se hace el ' + anotadaPara + '. Si no ha pagado, puede pagar ahora o ese dia, como prefiera: no se lo exijas.');
 }
 if (toolsPendientes.length) {
-  notas.push('TOOL OBLIGATORIA EN ESTE TURNO: ' + toolsPendientes.join('. TOOL OBLIGATORIA EN ESTE TURNO: ') + '. Llamala UNA sola vez en este mismo turno. Ademas, respondele al cliente.');
+  notas.push('TOOL OBLIGATORIA EN ESTE TURNO: ' + toolsPendientes.join('. TOOL OBLIGATORIA EN ESTE TURNO: ') + '. Llamala UNA sola vez en este mismo turno. Si la parte no lleva un monto que el cliente dijo o que venga de una cotizacion o de la base, NO inventes ninguna cifra ni copies la de un envio anterior: omite monto_gyd y pide el monto al cliente. Ademas, respondele al cliente.');
 }
 // MLC: NO SE COTIZA (084). El MLC no esta en `cerebro_servicios` ni tiene tasa
 // en `tasas`, asi que preguntado por el, el modelo caia en la del DOLAR: el

@@ -1,0 +1,3 @@
+-- ROLLBACK-438 -- drop the order draft amount helpers.
+--
+-- STUB (RED): the real drops are added in the GREEN commit of this slice.

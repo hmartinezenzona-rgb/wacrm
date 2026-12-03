@@ -607,6 +607,118 @@ BEGIN
   RAISE NOTICE 'PASS C: part completeness per service and the read-only renderer';
 END $$;
 
+-- ── §D 437d: failure logger, notifications type, compare and health reports ───
+DO $$
+DECLARE
+  v_user uuid; v_acc uuid; v_conv uuid; v_d uuid; v_op uuid; v_r jsonb;
+  v_p1 uuid; v_p2 uuid; v_p3 uuid; v_n int; v_n0 int; v_n1 int;
+  v_txt text; v_cel text; v_disc text;
+  v_since timestamptz; v_future timestamptz;
+  v_sal jsonb;
+BEGIN
+  SELECT p.user_id, p.account_id INTO v_user, v_acc
+    FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id
+   ORDER BY (p.account_role = 'owner') DESC LIMIT 1;
+
+  -- D1: a data-path failure logs one event and does not alert
+  v_conv := pg_temp.t437b_conv(v_user, v_acc, '59904373001');
+  SELECT count(*) INTO v_n0 FROM cerebro_borrador_evento WHERE conversation_id = v_conv AND tipo = 'failure';
+  v_r := cerebro_borrador_registrar_fallo(v_conv, 'exec-d1', 'ingesta', 'un fallo tecnico', false);
+  SELECT count(*) INTO v_n1 FROM cerebro_borrador_evento WHERE conversation_id = v_conv AND tipo = 'failure';
+  IF v_n1 <> v_n0 + 1 OR NOT coalesce((v_r ->> 'fallo')::boolean, false) THEN
+    RAISE EXCEPTION 'D1: one failure event expected, got % events and %', v_n1 - v_n0, v_r; END IF;
+  IF EXISTS (SELECT 1 FROM notifications WHERE conversation_id = v_conv AND type = 'pedido_borrador_fallo') THEN
+    RAISE EXCEPTION 'D1: a non-derivado failure must not notify'; END IF;
+
+  -- D2: derivar also hands the conversation off and notifies owners/admins
+  v_conv := pg_temp.t437b_conv(v_user, v_acc, '59904373002');
+  v_r := cerebro_borrador_registrar_fallo(v_conv, 'exec-d2', 'ingesta', 'fallo critico', true);
+  IF NOT EXISTS (SELECT 1 FROM notifications WHERE conversation_id = v_conv AND type = 'pedido_borrador_fallo') THEN
+    RAISE EXCEPTION 'D2: a derivado failure must insert a pedido_borrador_fallo notification'; END IF;
+  IF (SELECT assigned_agent_id FROM conversations WHERE id = v_conv) IS NULL THEN
+    RAISE EXCEPTION 'D2: a derivado failure must call cerebro_registrar_derivacion'; END IF;
+
+  -- D3: the notifications type CHECK accepts the new value and still rejects others
+  INSERT INTO notifications (account_id, user_id, type, title) VALUES (v_acc, v_user, 'pedido_borrador_fallo', 'x');
+  BEGIN
+    INSERT INTO notifications (account_id, user_id, type, title) VALUES (v_acc, v_user, 'tipo_invalido', 'x');
+    RAISE EXCEPTION 'D3: an unknown notification type must be rejected';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+
+  -- D4: comparar shows draft card->phone against the vigente recipients
+  v_conv := pg_temp.t437b_conv(v_user, v_acc, '59904373003');
+  INSERT INTO cerebro_borrador (conversation_id) VALUES (v_conv) RETURNING id INTO v_d;
+  v_op := pg_temp.t437b_op(v_conv, 10000);
+  v_p1 := pg_temp.t437c_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t437c_dato(v_d, v_p1, 'tarjeta', '9200000000000011');
+  PERFORM pg_temp.t437c_dato(v_d, v_p1, 'celular', '59900001');
+  v_p2 := pg_temp.t437c_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t437c_dato(v_d, v_p2, 'tarjeta', '9200000000000012');
+  PERFORM pg_temp.t437c_dato(v_d, v_p2, 'celular', '59900002');
+  v_p3 := pg_temp.t437c_parte(v_d, 3, 'cuban_card', 5000);
+  PERFORM pg_temp.t437c_dato(v_d, v_p3, 'tarjeta', '9200000000000013');
+  PERFORM pg_temp.t437c_dato(v_d, v_p3, 'celular', '59900003');
+  INSERT INTO remittance_beneficiaries (operation_id, beneficiary_type, card_number, phone, status)
+  VALUES (v_op, 'cuban_card', '9200000000000011', '59900009', 'vigente');
+  INSERT INTO remittance_beneficiaries (operation_id, beneficiary_type, card_number, phone, status)
+  VALUES (v_op, 'cuban_card', '9200000000000013', '59900003', 'vigente');
+  SELECT count(*) INTO v_n FROM cerebro_borrador_comparar(now() - interval '1 hour') c
+   WHERE c.conversation_id = v_conv;
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION 'D4: two disagreements expected (one different phone, one missing), got %', v_n; END IF;
+  SELECT c.discrepancia INTO v_disc FROM cerebro_borrador_comparar(now() - interval '1 hour') c
+   WHERE c.parte_id = v_p1;
+  IF v_disc <> 'celular_distinto' THEN
+    RAISE EXCEPTION 'D4: a different phone must be celular_distinto, got %', v_disc; END IF;
+  SELECT c.discrepancia INTO v_disc FROM cerebro_borrador_comparar(now() - interval '1 hour') c
+   WHERE c.parte_id = v_p2;
+  IF v_disc <> 'sin_destinatario' THEN
+    RAISE EXCEPTION 'D4: a card without a recipient must be sin_destinatario, got %', v_disc; END IF;
+
+  -- D5: health counts, isolated by a future timestamp
+  v_conv := pg_temp.t437b_conv(v_user, v_acc, '59904373004');
+  INSERT INTO cerebro_borrador (conversation_id) VALUES (v_conv) RETURNING id INTO v_d;
+  v_since := now() + interval '50 seconds';
+  v_future := now() + interval '100 seconds';
+  INSERT INTO cerebro_borrador_evento (conversation_id, borrador_id, clave, tipo, actor, entrada, resultado, creado_at)
+  VALUES (v_conv, v_d, 'fail:health', 'failure', 'test', '{}'::jsonb, NULL, v_future);
+  INSERT INTO cerebro_borrador_evento (conversation_id, borrador_id, clave, tipo, actor, entrada, creado_at)
+  VALUES (v_conv, v_d, 'signal_conflict:1', 'signal', 'test', '{}'::jsonb, v_future);
+  INSERT INTO cerebro_borrador_evento (conversation_id, borrador_id, clave, tipo, actor, entrada, creado_at)
+  VALUES (v_conv, v_d, 'leg:func:1', 'signal', 'test', '{}'::jsonb, v_future);
+  INSERT INTO cerebro_borrador_evento (conversation_id, borrador_id, clave, tipo, actor, entrada, creado_at)
+  VALUES (v_conv, v_d, 'later_card_after_materialization:1', 'signal', 'test', '{}'::jsonb, v_future);
+  INSERT INTO cerebro_borrador_evento (conversation_id, borrador_id, clave, tipo, actor, entrada, resultado, creado_at)
+  VALUES (v_conv, v_d, 'ing:reject', 'ingest', 'test', '{}'::jsonb,
+          '{"rechazados":[{"reason":"bad_card_format"},{"reason":"bad_card_format"},{"reason":"below_service_minimum"}]}'::jsonb,
+          v_future);
+  PERFORM pg_temp.t437c_dato(v_d, NULL, 'celular', '59900031', 'doubtful', 'text', NULL, 'later_cards');
+  PERFORM pg_temp.t437c_dato(v_d, NULL, 'celular', '59900032', 'doubtful', 'text', NULL, 'later_cards');
+  PERFORM pg_temp.t437c_dato(v_d, NULL, 'celular', '59900033', 'doubtful', 'text', NULL, 'role_conflict');
+  UPDATE cerebro_borrador_dato SET creado_at = v_future WHERE borrador_id = v_d;
+  v_sal := cerebro_borrador_salud(v_since);
+  IF (v_sal ->> 'fallos_tecnicos')::int <> 1 THEN
+    RAISE EXCEPTION 'D5: one technical failure expected, got %', v_sal -> 'fallos_tecnicos'; END IF;
+  IF (v_sal -> 'rechazos_por_motivo' ->> 'bad_card_format')::int <> 2
+     OR (v_sal -> 'rechazos_por_motivo' ->> 'below_service_minimum')::int <> 1 THEN
+    RAISE EXCEPTION 'D5: rejections by reason expected, got %', v_sal -> 'rechazos_por_motivo'; END IF;
+  IF (v_sal -> 'dudas_por_motivo' ->> 'later_cards')::int <> 2
+     OR (v_sal -> 'dudas_por_motivo' ->> 'role_conflict')::int <> 1 THEN
+    RAISE EXCEPTION 'D5: doubtful items by motivo expected, got %', v_sal -> 'dudas_por_motivo'; END IF;
+  IF (v_sal ->> 'signal_conflict')::int <> 1
+     OR (v_sal ->> 'legacy_write_skipped')::int <> 1
+     OR (v_sal ->> 'later_card_after_materialization')::int <> 1 THEN
+    RAISE EXCEPTION 'D5: signal counters expected, got %', v_sal; END IF;
+
+  IF has_function_privilege('anon', 'public.cerebro_borrador_registrar_fallo(uuid, text, text, text, boolean)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.cerebro_borrador_comparar(timestamptz)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.cerebro_borrador_salud(timestamptz)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.cerebro_borrador_registrar_fallo(uuid, text, text, text, boolean)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'D6: the failure logger and the reports are service_role only'; END IF;
+
+  RAISE NOTICE 'PASS D: failure logger, notification type, compare and health reports';
+END $$;
+
 -- ===== END OF SECTIONS =====
 DO $$ BEGIN RAISE EXCEPTION 'ALL PASS (rolled back on purpose)'; END $$;
 ROLLBACK;

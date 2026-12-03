@@ -1,0 +1,2 @@
+-- 437d -- order draft failure logger and health/compare reports.
+-- Stub: implementation lands in the GREEN commit of this slice.

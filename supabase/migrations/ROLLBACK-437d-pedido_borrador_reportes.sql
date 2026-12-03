@@ -1,0 +1,2 @@
+-- ROLLBACK 437d -- order draft failure logger and reports.
+-- Stub: implementation lands in the GREEN commit of this slice.

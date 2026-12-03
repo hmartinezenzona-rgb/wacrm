@@ -216,13 +216,13 @@ DECLARE
 BEGIN
   -- Force the CUP rate so the documented scenario is deterministic: 1.5 CUP per
   -- GYD makes 5,000 CUP = 3,334 GYD, below the 5,000 CUP-card minimum. The rate
-  -- table is append-only, so the trigger is bypassed for this transaction-local
+  -- table is append-only, so its trigger is disabled for this transaction-local
   -- write (the whole assertion rolls back).
-  PERFORM set_config('session_replication_role', 'replica', true);
+  ALTER TABLE public.calculator_rate_versions DISABLE TRIGGER calculator_rate_versions_append_only;
   UPDATE calculator_rate_versions
      SET cup_global_rate = 1.5
    WHERE id = (SELECT id FROM calculator_rate_versions ORDER BY effective_at DESC, id DESC LIMIT 1);
-  PERFORM set_config('session_replication_role', 'origin', true);
+  ALTER TABLE public.calculator_rate_versions ENABLE TRIGGER calculator_rate_versions_append_only;
 
   -- C1: "5000" with a card target -> the CUP reading is discarded, GYD stays.
   v_res := _cerebro_borrador_lecturas_monto(5000, NULL, ARRAY['cuban_card']);
@@ -277,11 +277,11 @@ BEGIN
   SELECT v.precio_gyd INTO v_pv FROM cerebro_promo_vigente(v_hoy) v;
   SELECT p.precio_gyd INTO v_pp FROM cerebro_promo_proxima(v_hoy) p;
   v_price := COALESCE(v_pv, v_pp, NULLIF(cerebro_config_get('minimo_gyd_recarga'), '')::numeric, 5200);
-  PERFORM set_config('session_replication_role', 'replica', true);
+  ALTER TABLE public.calculator_rate_versions DISABLE TRIGGER calculator_rate_versions_append_only;
   UPDATE calculator_rate_versions
      SET cup_global_rate = 1.0
    WHERE id = (SELECT id FROM calculator_rate_versions ORDER BY effective_at DESC, id DESC LIMIT 1);
-  PERFORM set_config('session_replication_role', 'origin', true);
+  ALTER TABLE public.calculator_rate_versions ENABLE TRIGGER calculator_rate_versions_append_only;
 
   v_res := _cerebro_borrador_lecturas_monto(v_price, NULL, ARRAY['recarga']);
   IF jsonb_array_length(v_res -> 'validas') <> 1
@@ -408,9 +408,9 @@ END $$;
 DO $$
 DECLARE v_res jsonb;
 BEGIN
-  PERFORM set_config('session_replication_role', 'replica', true);
+  ALTER TABLE public.calculator_rate_versions DISABLE TRIGGER calculator_rate_versions_append_only;
   UPDATE calculator_rate_versions SET usdt_sell_gyd = NULL, cup_global_rate = NULL;
-  PERFORM set_config('session_replication_role', 'origin', true);
+  ALTER TABLE public.calculator_rate_versions ENABLE TRIGGER calculator_rate_versions_append_only;
   IF crm_tasa_vigente('usd') IS NOT NULL OR crm_tasa_vigente('gyd') IS NOT NULL THEN
     RAISE EXCEPTION 'F1: rates must be absent for this check'; END IF;
 

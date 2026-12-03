@@ -38,7 +38,11 @@ export const DECISOR_MD5_AL_FIJARLO = 'c2ed1d13c177dc368fbfd63150e706e7';
 // repartir_envio antes del deposito (patron del mixto que ya funciona, 277/369). La nota va
 // antes de la cadena de beneficiario y anula la de varios beneficiarios para esta mezcla.
 // md5 de la copia del repo: 27f1720d96d114f24d5cbc5acd6b309f.
-export const DECISOR_MD5_ESPERADO = '5df386e39a879305a99d23025540e1b4';
+// 2026-12-03 (WU9, pedido borrador F1): bloque aislado que lee `$('Pedido borrador')`; con
+// `ok && modo === 'activo'` empuja `borrador.tabla` + una nota de instrucciones y salta la
+// cadena de prosa de beneficiario/reparto/registrar_envio. Sin nodo, `off` o `sombra` la salida
+// es byte a byte la de hoy. md5 anterior: 5df386e39a879305a99d23025540e1b4.
+export const DECISOR_MD5_ESPERADO = '6fbb93d8f61ee38db0a9a7e3336521bc';
 
 export const ORIGEN = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -60,6 +64,8 @@ export interface Entradas {
   beneficiario?: Fila;
   /** `$('Ultima cotizacion').first().json` */
   cotizacion?: Fila;
+  /** `$('Pedido borrador').first().json` (absent -> `{}`, the node only exists from WU11) */
+  borrador?: Fila;
   /** parsed object behind `$('Datos del negocio').params.jsonOutput` */
   negocio?: Fila;
 }
@@ -103,6 +109,7 @@ function stub(e: Entradas) {
     'Cruzar deposito con MMG': e.mmg ?? {},
     'Merge beneficiario': e.beneficiario ?? {},
     'Ultima cotizacion': e.cotizacion ?? {},
+    'Pedido borrador': e.borrador ?? {},
   };
   const negocio = { ...NEGOCIO_POR_DEFECTO, ...(e.negocio ?? {}) };
 

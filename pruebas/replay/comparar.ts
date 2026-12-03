@@ -1,0 +1,634 @@
+// Pure core of the historical replay harness (WU15).
+//
+// Three concerns live here, all deterministic and side-effect free:
+//   - pseudonymisation: per-conversation maps that never depend on a clock or a network
+//   - leak detection: no raw card, phone, e-mail or holder name may survive in an output file
+//   - classification: RIGHT (exact), WRONG (any mismatch) or ASKS (a doubtful item that names the
+//     expected answer while nothing was written for it)
+//
+// The design (`design.md`, "Activation gate: stratified historical replay") freezes the synthetic
+// shapes: cards `920000000000NNNN`, Cuban phones `599000NN`, Zelle accounts `clienteN@example.com`,
+// holder names `Nombre N`. Amounts, currencies and role words are kept because they are not personal
+// data.
+import type { ItemBorrador, TipoItem } from '../snapshot/correr';
+
+export type Clasificacion = 'RIGHT' | 'WRONG' | 'ASKS';
+export type CampoPseudonimo =
+  'tarjeta' | 'celular' | 'zelle_cuenta' | 'zelle_nombre';
+
+/** One replay item: the ingestion contract with pseudonymised values and an offset instead of a timestamp. */
+export interface ItemReplay {
+  evento_id: string | null;
+  wamid: string | null;
+  offset_s: number;
+  orden: number;
+  origen: ItemBorrador['origen'];
+  tipo: TipoItem;
+  valor: string;
+  moneda: ItemBorrador['moneda'];
+  ref_ultimos4: string | null;
+}
+
+export interface ParSensible {
+  campo: CampoPseudonimo;
+  valor: string;
+}
+
+export interface Sensibles {
+  tarjetas: string[];
+  celulares: string[];
+  correos: string[];
+  nombres: string[];
+}
+
+export interface ContenidoArchivo {
+  archivo: string;
+  contenido: string;
+}
+
+/** Local key-file entry: synthetic id -> 8-char prefix of the original id. */
+export interface EntradaLlave {
+  sintetico: string;
+  prefijo: string;
+}
+
+export interface ParteComparada {
+  posicion: number;
+  servicio: string | null;
+  monto_gyd: number | null;
+  /** Card last-4; the render exposes only the last four digits. */
+  tarjeta: string | null;
+  celular: string | null;
+  zelle_cuenta: string | null;
+  zelle_nombre: string | null;
+}
+
+export interface ResultadoComparado {
+  partes: ParteComparada[];
+  numeros_recarga: string[];
+  numeros_saldo: string[];
+  dudas: Array<{ campo: string; candidatos: string[] }>;
+}
+
+export const CASO_SCHEMA = 'pedido-borrador/replay-caso/v1' as const;
+export const INFORME_SCHEMA = 'pedido-borrador/replay-informe/v1' as const;
+export const LLAVE_SCHEMA = 'pedido-borrador/replay-llave/v1' as const;
+
+/** One customer event of a replayed burst: pseudonymised text, synthetic id, offset from the first event. */
+export interface EventoReplay {
+  id: string;
+  tipo: string;
+  contenido: string;
+  wamid: string | null;
+  offset_s: number;
+}
+
+export interface BurstReplay {
+  offset_inicio_s: number;
+  eventos: EventoReplay[];
+  items: ItemReplay[];
+}
+
+/** A correction the customer made historically, replayed as an explicit edit after its burst. */
+export interface EdicionGuionada {
+  burst_index: number;
+  ediciones: unknown;
+  nota?: string | null;
+}
+
+/** One pseudonymised replay case. Only synthetic values and offsets leave the export step. */
+export interface CasoReplay {
+  schema: typeof CASO_SCHEMA;
+  id: string;
+  contacto: string;
+  conversacion: string;
+  tipo: string;
+  clasificacion_historica: string;
+  wrong_class?: string | null;
+  burst: BurstReplay[];
+  esperado: ResultadoComparado;
+  deposito: { monto_gyd: number; burst_index: number } | null;
+  ediciones_guionadas: EdicionGuionada[];
+  notas?: string | null;
+}
+
+export interface ContextoSeudonimo {
+  idEvento: (valor: number | string | null | undefined) => string | null;
+  idWamid: (valor: string | null | undefined) => string | null;
+  t0: number;
+}
+
+const MOVIL_CU = /^(5\d{7}|63\d{6})$/;
+
+function soloDigitos(valor: string | null | undefined): string {
+  return String(valor ?? '').replace(/\D/g, '');
+}
+
+function normalizarTarjeta(valor: string | null | undefined): string {
+  return soloDigitos(valor);
+}
+
+function normalizarCelular(valor: string | null | undefined): string {
+  let d = soloDigitos(valor);
+  if (d.length === 12 && d.indexOf('0053') === 0) d = d.slice(4);
+  else if (d.length === 10 && d.indexOf('53') === 0) d = d.slice(2);
+  return d;
+}
+
+function normalizarCuentaZelle(valor: string | null | undefined): string {
+  const limpio = String(valor ?? '')
+    .trim()
+    .toLowerCase();
+  if (limpio.indexOf('@') !== -1) return limpio;
+  const d = soloDigitos(limpio);
+  if (d.length === 11 && d[0] === '1') return d.slice(1);
+  return d || limpio;
+}
+
+function normalizarNombre(valor: string | null | undefined): string {
+  return String(valor ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+/** Normalised key used by the deterministic map. */
+export function claveDeCampo(
+  campo: CampoPseudonimo,
+  valor: string | null | undefined
+): string {
+  switch (campo) {
+    case 'tarjeta':
+      return normalizarTarjeta(valor);
+    case 'celular':
+      return normalizarCelular(valor);
+    case 'zelle_cuenta':
+      return normalizarCuentaZelle(valor);
+    case 'zelle_nombre':
+      return normalizarNombre(valor);
+  }
+}
+
+/** Synthetic value for the N-th distinct value of a category (1-based). */
+export function formatearSeudonimo(
+  campo: CampoPseudonimo,
+  indice: number
+): string {
+  switch (campo) {
+    case 'tarjeta':
+      return `920000000000${String(indice).padStart(4, '0')}`;
+    case 'celular':
+      return `599000${String(indice).padStart(2, '0')}`;
+    case 'zelle_cuenta':
+      return `cliente${indice}@example.com`;
+    case 'zelle_nombre':
+      return `Nombre ${indice}`;
+  }
+}
+
+function campoPorForma(
+  valor: string | null | undefined
+): CampoPseudonimo | null {
+  const s = String(valor ?? '').trim();
+  if (s.indexOf('@') !== -1) return 'zelle_cuenta';
+  const d = soloDigitos(s);
+  if (d.length === 16) return 'tarjeta';
+  if (d.length === 8 && MOVIL_CU.test(d)) return 'celular';
+  if (d.length === 10 || (d.length === 11 && d[0] === '1'))
+    return 'zelle_cuenta';
+  return null;
+}
+
+/**
+ * Deterministic per-conversation pseudonymiser. One instance per conversation: the n-th distinct
+ * value of a category gets `...NNNN` in order of first appearance.
+ */
+export class Pseudonimizador {
+  private contadores: Record<CampoPseudonimo, number> = {
+    tarjeta: 0,
+    celular: 0,
+    zelle_cuenta: 0,
+    zelle_nombre: 0,
+  };
+  private mapa = new Map<string, string>();
+  private ultimos4 = new Map<string, string>();
+
+  seudonimo(campo: CampoPseudonimo, valor: string | null | undefined): string {
+    const clave = claveDeCampo(campo, valor);
+    const llave = `${campo}\u0000${clave}`;
+    const existente = this.mapa.get(llave);
+    if (existente !== undefined) return existente;
+
+    this.contadores[campo] += 1;
+    const seudonimo = formatearSeudonimo(campo, this.contadores[campo]);
+    this.mapa.set(llave, seudonimo);
+
+    if (campo === 'tarjeta') {
+      const digitos = normalizarTarjeta(valor);
+      if (digitos.length === 16) {
+        const ult4 = digitos.slice(-4);
+        if (!this.ultimos4.has(ult4))
+          this.ultimos4.set(ult4, seudonimo.slice(-4));
+      }
+    }
+    return seudonimo;
+  }
+
+  /** Pseudonymises a correction-hint value, whose category is only known by its shape. */
+  seudonimoPorForma(valor: string | null | undefined): string {
+    const campo = campoPorForma(valor);
+    if (!campo) return String(valor ?? '');
+    return this.seudonimo(campo, valor);
+  }
+
+  /** Maps an original card last-4 to the last-4 of its pseudonym (already mapped cards only). */
+  seudonimizarUltimos4(ref: string | null | undefined): string | null {
+    if (ref == null) return null;
+    return this.ultimos4.get(String(ref)) ?? String(ref);
+  }
+
+  /** True when the value is already one of the synthetic shapes (never re-pseudonymise it). */
+  esSintetico(valor: string | null | undefined): boolean {
+    const s = String(valor ?? '').trim();
+    return (
+      /^920000000000\d{4}$/.test(s) ||
+      /^599000\d{2}$/.test(s) ||
+      /^cliente\d+@example\.com$/i.test(s) ||
+      /^Nombre \d+$/.test(s)
+    );
+  }
+}
+
+function campoDeItem(item: ItemBorrador): CampoPseudonimo | null {
+  switch (item.tipo) {
+    case 'tarjeta':
+    case 'celular':
+    case 'zelle_cuenta':
+    case 'zelle_nombre':
+      return item.tipo;
+    case 'correccion':
+      return campoPorForma(item.valor);
+    default:
+      return null;
+  }
+}
+
+function valorSeudonimizado(
+  pseudo: Pseudonimizador,
+  item: ItemBorrador
+): string {
+  const campo = campoDeItem(item);
+  if (!campo) return item.valor;
+  return pseudo.seudonimo(campo, item.valor);
+}
+
+function offsetSegundos(ts: string | null | undefined, t0: number): number {
+  if (ts == null || ts === '') return 0;
+  const ms = Date.parse(String(ts));
+  if (Number.isNaN(ms)) return 0;
+  return Math.round((ms - t0) / 1000);
+}
+
+/** Pseudonymises an item stream and turns absolute timestamps into offsets from `ctx.t0`. */
+export function seudonimizarItems(
+  items: ItemBorrador[],
+  pseudo: Pseudonimizador,
+  ctx: ContextoSeudonimo
+): ItemReplay[] {
+  return items.map((item) => ({
+    evento_id: ctx.idEvento(item.evento_id),
+    wamid: ctx.idWamid(item.wamid),
+    offset_s: offsetSegundos(item.ts, ctx.t0),
+    orden: item.orden,
+    origen: item.origen,
+    tipo: item.tipo,
+    valor: valorSeudonimizado(pseudo, item),
+    moneda: item.moneda,
+    ref_ultimos4:
+      item.tipo === 'correccion'
+        ? pseudo.seudonimizarUltimos4(item.ref_ultimos4)
+        : item.ref_ultimos4,
+  }));
+}
+
+/** Distinct sensitive values found in the item stream, in order of first appearance. */
+export function paresSensibles(items: ItemBorrador[]): ParSensible[] {
+  const pares: ParSensible[] = [];
+  const vistos = new Set<string>();
+  for (const item of items) {
+    const campo = campoDeItem(item);
+    if (!campo) continue;
+    const clave = `${campo}\u0000${claveDeCampo(campo, item.valor)}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    pares.push({ campo, valor: item.valor });
+  }
+  return pares;
+}
+
+function escaparRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function patronDe(campo: CampoPseudonimo, valor: string): RegExp {
+  if (campo === 'tarjeta') {
+    const cuerpo = normalizarTarjeta(valor).split('').join('[\\s._-]*');
+    return new RegExp(`(?<!\\d)${cuerpo}(?!\\d)`, 'g');
+  }
+  if (campo === 'celular') {
+    const d = normalizarCelular(valor) || soloDigitos(valor);
+    const cuerpo = d.split('').join('[\\s._-]*');
+    return new RegExp(`(?<!\\d)(?:(?:0053|53)[\\s._-]*)?${cuerpo}(?!\\d)`, 'g');
+  }
+  if (campo === 'zelle_cuenta') {
+    const clave = normalizarCuentaZelle(valor);
+    if (clave.indexOf('@') !== -1) {
+      return new RegExp(escaparRegex(clave), 'gi');
+    }
+    const cuerpo = clave.split('').join('[\\s()._-]*');
+    return new RegExp(`(?<!\\d)(?:\\+?1[\\s()._-]*)?${cuerpo}(?!\\d)`, 'g');
+  }
+  return new RegExp(
+    escaparRegex(String(valor).trim().replace(/\s+/g, '\\s+')),
+    'gi'
+  );
+}
+
+function barrerRestos(texto: string, pseudo: Pseudonimizador): string {
+  let s = texto;
+  s = s.replace(/(?<!\d)((?:\d[ \t._-]*){15}\d)(?!\d)/g, (match) => {
+    if (pseudo.esSintetico(match)) return match;
+    const d = soloDigitos(match);
+    return d.length === 16 ? pseudo.seudonimo('tarjeta', d) : match;
+  });
+  s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, (match) =>
+    pseudo.esSintetico(match) ? match : pseudo.seudonimo('zelle_cuenta', match)
+  );
+  s = s.replace(
+    /(?<!\d)(?:\+?1[ \t().-]*)?((?:\d[ \t().-]*){9}\d)(?!\d)/g,
+    (match) => {
+      if (pseudo.esSintetico(match)) return match;
+      const d = soloDigitos(match);
+      if (d.length === 10 || (d.length === 11 && d[0] === '1')) {
+        return pseudo.seudonimo('zelle_cuenta', d);
+      }
+      return match;
+    }
+  );
+  s = s.replace(
+    /(?<!\d)(?:(?:0053|53)[\s._-]*)?((?:5\d{7}|63\d{6}))(?!\d)/g,
+    (match) => {
+      if (pseudo.esSintetico(match)) return match;
+      const d = normalizarCelular(match);
+      return MOVIL_CU.test(d) ? pseudo.seudonimo('celular', d) : match;
+    }
+  );
+  return s;
+}
+
+/** Replaces every extracted sensitive value in a free-text field, then sweeps leftovers. */
+export function pseudonimizarTexto(
+  texto: string,
+  pseudo: Pseudonimizador,
+  pares: ParSensible[]
+): string {
+  let salida = String(texto ?? '');
+  const ordenados = pares
+    .slice()
+    .sort((a, b) => String(b.valor).length - String(a.valor).length);
+  for (const par of ordenados) {
+    const patron = patronDe(par.campo, par.valor);
+    salida = salida.replace(patron, () =>
+      pseudo.seudonimo(par.campo, par.valor)
+    );
+  }
+  return barrerRestos(salida, pseudo);
+}
+
+export interface DestinatarioSensible {
+  card_number?: string | null;
+  phone?: string | null;
+  zelle_account?: string | null;
+  nombre?: string | null;
+}
+
+/** Collects every raw sensitive value that must not survive in an output file. */
+export function recolectarSensibles(
+  items: ItemBorrador[],
+  destinatarios: DestinatarioSensible[] = []
+): Sensibles {
+  const sensibles: Sensibles = {
+    tarjetas: [],
+    celulares: [],
+    correos: [],
+    nombres: [],
+  };
+  const vistos = new Set<string>();
+
+  const agregar = (
+    campo: 'tarjetas' | 'celulares' | 'correos' | 'nombres',
+    valor: string | null | undefined
+  ) => {
+    const v = String(valor ?? '').trim();
+    if (!v) return;
+    const clave = `${campo}\u0000${v}`;
+    if (vistos.has(clave)) return;
+    vistos.add(clave);
+    sensibles[campo].push(v);
+  };
+
+  for (const item of items) {
+    const campo = campoDeItem(item);
+    if (!campo) continue;
+    if (campo === 'tarjeta') agregar('tarjetas', item.valor);
+    else if (campo === 'celular') agregar('celulares', item.valor);
+    else if (campo === 'zelle_cuenta') {
+      agregar(
+        String(item.valor).indexOf('@') !== -1 ? 'correos' : 'celulares',
+        item.valor
+      );
+    } else agregar('nombres', item.valor);
+  }
+
+  for (const d of destinatarios) {
+    agregar('tarjetas', d.card_number);
+    agregar('celulares', d.phone);
+    if (d.zelle_account != null) {
+      agregar(
+        String(d.zelle_account).indexOf('@') !== -1 ? 'correos' : 'celulares',
+        d.zelle_account
+      );
+    }
+    agregar('nombres', d.nombre);
+  }
+  return sensibles;
+}
+
+function contieneFuga(
+  campo: CampoPseudonimo | 'correo' | 'nombre',
+  valor: string,
+  contenido: string
+): boolean {
+  if (campo === 'tarjeta') {
+    const d = soloDigitos(valor);
+    if (d.length < 12) return false;
+    const cuerpo = d.split('').join('[\\s._-]*');
+    return new RegExp(`(?<!\\d)${cuerpo}(?!\\d)`).test(contenido);
+  }
+  if (campo === 'celular') {
+    const d = normalizarCelular(valor) || soloDigitos(valor);
+    if (!d) return false;
+    const cuerpo = d.split('').join('[\\s._-]*');
+    return (
+      new RegExp(`(?<!\\d)(?:(?:0053|53)[\\s._-]*)?${cuerpo}(?!\\d)`).test(
+        contenido
+      ) || contenido.includes(String(valor))
+    );
+  }
+  if (campo === 'correo') {
+    return contenido.toLowerCase().includes(String(valor).trim().toLowerCase());
+  }
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+  return norm(contenido).includes(norm(String(valor)));
+}
+
+/** Throws listing every raw value that survived in an output file. */
+export function verificarSinFugas(
+  sensibles: Sensibles,
+  contenidos: ContenidoArchivo[]
+): void {
+  const fugas: Array<{ archivo: string; campo: string }> = [];
+  const revisar = (
+    campo: CampoPseudonimo | 'correo' | 'nombre',
+    etiqueta: string,
+    valores: string[]
+  ) => {
+    for (const archivo of contenidos) {
+      for (const valor of valores) {
+        if (contieneFuga(campo, valor, archivo.contenido)) {
+          fugas.push({ archivo: archivo.archivo, campo: etiqueta });
+        }
+      }
+    }
+  };
+  revisar('tarjeta', 'tarjeta', sensibles.tarjetas);
+  revisar('celular', 'celular', sensibles.celulares);
+  revisar('correo', 'zelle', sensibles.correos);
+  revisar('nombre', 'nombre', sensibles.nombres);
+  if (fugas.length > 0) {
+    const detalle = fugas.map((f) => `${f.campo} en ${f.archivo}`).join(', ');
+    throw new Error(`fuga de datos crudos: ${detalle}`);
+  }
+}
+
+function numeroIgual(a: number | null, b: number | null): boolean {
+  if (a == null && b == null) return true;
+  if (a == null || b == null) return false;
+  return Number(a) === Number(b);
+}
+
+function mismaParte(a: ParteComparada, b: ParteComparada): boolean {
+  return (
+    a.servicio === b.servicio &&
+    numeroIgual(a.monto_gyd, b.monto_gyd) &&
+    a.tarjeta === b.tarjeta &&
+    a.celular === b.celular &&
+    a.zelle_cuenta === b.zelle_cuenta &&
+    a.zelle_nombre === b.zelle_nombre
+  );
+}
+
+function coincideExacto(
+  esperado: ResultadoComparado,
+  real: ResultadoComparado
+): boolean {
+  if (esperado.partes.length !== real.partes.length) return false;
+  const usados = new Set<number>();
+  for (const pe of esperado.partes) {
+    let encontrada = -1;
+    for (let i = 0; i < real.partes.length; i += 1) {
+      if (usados.has(i)) continue;
+      if (mismaParte(pe, real.partes[i])) {
+        encontrada = i;
+        break;
+      }
+    }
+    if (encontrada === -1) return false;
+    usados.add(encontrada);
+  }
+  return (
+    igualConjunto(esperado.numeros_recarga, real.numeros_recarga) &&
+    igualConjunto(esperado.numeros_saldo, real.numeros_saldo)
+  );
+}
+
+function igualConjunto(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sa = a.slice().sort();
+  const sb = b.slice().sort();
+  return sa.every((v, i) => v === sb[i]);
+}
+
+interface DatoPlano {
+  campo: string;
+  valor: string;
+}
+
+function datosDeResultado(r: ResultadoComparado): DatoPlano[] {
+  const datos: DatoPlano[] = [];
+  for (const p of r.partes) {
+    if (p.tarjeta != null) datos.push({ campo: 'tarjeta', valor: p.tarjeta });
+    if (p.celular != null) datos.push({ campo: 'celular', valor: p.celular });
+    if (p.zelle_cuenta != null)
+      datos.push({ campo: 'zelle_cuenta', valor: p.zelle_cuenta });
+    if (p.zelle_nombre != null)
+      datos.push({ campo: 'zelle_nombre', valor: p.zelle_nombre });
+    if (p.servicio != null) {
+      datos.push({
+        campo: 'servicio',
+        valor: `${p.servicio}|${p.monto_gyd ?? ''}`,
+      });
+    }
+  }
+  for (const n of r.numeros_recarga)
+    datos.push({ campo: 'numero_recarga', valor: n });
+  for (const n of r.numeros_saldo)
+    datos.push({ campo: 'numero_saldo', valor: n });
+  return datos;
+}
+
+function claveDato(d: DatoPlano): string {
+  return `${d.campo}\u0000${d.valor}`;
+}
+
+/**
+ * Never returns ASKS as a way to hide a real bug:
+ * - it is RIGHT only when parts (service, amount, card -> phone, Zelle) and number lists are exact;
+ * - it is WRONG when anything unexpected was written or when the only differences are pairing,
+ *   service or amount mistakes;
+ * - it is ASKS only when every expected datum that is missing is named by a doubtful item.
+ */
+export function clasificarCaso(
+  esperado: ResultadoComparado,
+  real: ResultadoComparado
+): Clasificacion {
+  if (coincideExacto(esperado, real)) return 'RIGHT';
+
+  const esperados = datosDeResultado(esperado);
+  const reales = datosDeResultado(real);
+  const realesClave = new Set(reales.map(claveDato));
+  const esperadosClave = new Set(esperados.map(claveDato));
+
+  const faltan = esperados.filter((d) => !realesClave.has(claveDato(d)));
+  const sobran = reales.filter((d) => !esperadosClave.has(claveDato(d)));
+
+  if (sobran.length > 0) return 'WRONG';
+  if (faltan.length === 0) return 'WRONG';
+  return faltan.every((d) =>
+    real.dudas.some(
+      (duda) => duda.campo === d.campo && duda.candidatos.includes(d.valor)
+    )
+  )
+    ? 'ASKS'
+    : 'WRONG';
+}

@@ -1,0 +1,812 @@
+// Unit tests for the historical replay harness (WU15).
+//
+// The harness never touches production here: every fixture is synthetic and every DB interaction is
+// an injected fake. These tests cover the three pure layers:
+//   - comparar.ts   pseudonymiser, leak detector and RIGHT/WRONG/ASKS classifier
+//   - exportar.ts   production dump -> pseudonymised replay case (in-memory pipeline)
+//   - reproducir.ts case -> ordered staging plan, final-state mapping, report schema and guards
+//
+// The production export run (WU15.2) and the staging replay run (WU15.3) are intentionally NOT
+// executed by this suite: both need the owner's go-ahead and their own queue slot.
+import { describe, expect, it } from 'vitest';
+
+import type { ItemBorrador } from '../snapshot/correr';
+import {
+  Pseudonimizador,
+  clasificarCaso,
+  pseudonimizarTexto,
+  recolectarSensibles,
+  seudonimizarItems,
+  verificarSinFugas,
+  type ResultadoComparado,
+} from './comparar';
+import {
+  construirCaso,
+  construirPaqueteExportacion,
+  exigirAutorizacionProduccion,
+  validarCaso,
+  validarRutaLlave,
+  verificarFugasCaso,
+  type DatosConversacion,
+} from './exportar';
+import {
+  construirInforme,
+  construirPlanCaso,
+  ejecutarReplay,
+  exigirAutorizacionStaging,
+  mapearEstadoFinalAReal,
+  validarInforme,
+  type CasoReplay,
+  type EjecutorSql,
+} from './reproducir';
+
+const CARD_A = '5432109876543210';
+const CARD_B = '5432109876543220';
+const PHONE_A = '55551234';
+const EMAIL_A = 'juan.perez@example.net';
+const NAME_A = 'Juan Perez';
+const CONV = 'cfcc80b6-cb3b-472f-b226-335e74ed62cb';
+const OP = '81002482-70e9-457e-becc-7879fdac0622';
+
+function parte(
+  over: Partial<ResultadoComparado['partes'][number]> = {}
+): ResultadoComparado['partes'][number] {
+  return {
+    posicion: 1,
+    servicio: 'cuban_card',
+    monto_gyd: 5000,
+    tarjeta: '0001',
+    celular: '59900001',
+    zelle_cuenta: null,
+    zelle_nombre: null,
+    ...over,
+  };
+}
+
+function esperado(over: Partial<ResultadoComparado> = {}): ResultadoComparado {
+  return {
+    partes: [parte()],
+    numeros_recarga: [],
+    numeros_saldo: [],
+    dudas: [],
+    ...over,
+  };
+}
+
+describe('Pseudonimizador', () => {
+  it('maps each category to the frozen synthetic shape', () => {
+    const p = new Pseudonimizador();
+    expect(p.seudonimo('tarjeta', '5432 1098 7654 3210')).toBe(
+      '9200000000000001'
+    );
+    expect(p.seudonimo('celular', '+53 5555 1234')).toBe('59900001');
+    expect(p.seudonimo('zelle_cuenta', 'Juan.Perez@Example.NET')).toBe(
+      'cliente1@example.com'
+    );
+    expect(p.seudonimo('zelle_nombre', '  Juan   Perez ')).toBe('Nombre 1');
+  });
+
+  it('is deterministic and stable for the same normalized value', () => {
+    const p = new Pseudonimizador();
+    const a = p.seudonimo('tarjeta', CARD_A);
+    expect(p.seudonimo('tarjeta', '5432 1098 7654 3210')).toBe(a);
+    expect(p.seudonimo('tarjeta', CARD_B)).not.toBe(a);
+    expect(p.seudonimo('tarjeta', CARD_A)).toBe(a);
+  });
+
+  it('keeps one map per conversation instance', () => {
+    const primera = new Pseudonimizador();
+    const segunda = new Pseudonimizador();
+    primera.seudonimo('celular', PHONE_A);
+    expect(segunda.seudonimo('celular', PHONE_A)).toBe('59900001');
+  });
+});
+
+describe('seudonimizarItems', () => {
+  it('pseudonymises values, maps ids and turns timestamps into offsets', () => {
+    const p = new Pseudonimizador();
+    const items: ItemBorrador[] = [
+      {
+        evento_id: 'ev-1',
+        wamid: 'wamid-1',
+        ts: '2026-12-03T10:00:00Z',
+        orden: 0,
+        origen: 'text',
+        tipo: 'celular',
+        valor: PHONE_A,
+        moneda: null,
+        ref_ultimos4: null,
+      },
+      {
+        evento_id: 'ev-1',
+        wamid: 'wamid-1',
+        ts: '2026-12-03T10:00:30Z',
+        orden: 1,
+        origen: 'text',
+        tipo: 'tarjeta',
+        valor: CARD_A,
+        moneda: null,
+        ref_ultimos4: null,
+      },
+      {
+        evento_id: 'ev-1',
+        wamid: 'wamid-1',
+        ts: '2026-12-03T10:00:30Z',
+        orden: 2,
+        origen: 'text',
+        tipo: 'correccion',
+        valor: PHONE_A,
+        moneda: null,
+        ref_ultimos4: '3210',
+      },
+    ];
+    const salida = seudonimizarItems(items, p, {
+      idEvento: () => '9d8c4b0a-0000-4000-8000-000000000001',
+      idWamid: () => 'wamid.replay.1',
+      t0: Date.parse('2026-12-03T10:00:00Z'),
+    });
+
+    expect(salida[0].valor).toBe('59900001');
+    expect(salida[1].valor).toBe('9200000000000001');
+    expect(salida[1].offset_s).toBe(30);
+    expect(salida[2].valor).toBe('59900001');
+    expect(salida[2].ref_ultimos4).toBe('0001');
+    expect(salida[0].evento_id).toBe('9d8c4b0a-0000-4000-8000-000000000001');
+  });
+
+  it('leaves monto and palabra values intact', () => {
+    const p = new Pseudonimizador();
+    const salida = seudonimizarItems(
+      [
+        {
+          evento_id: null,
+          wamid: null,
+          ts: null,
+          orden: 0,
+          origen: 'text',
+          tipo: 'monto',
+          valor: '5000',
+          moneda: 'GYD',
+          ref_ultimos4: null,
+        },
+      ],
+      p,
+      { idEvento: () => null, idWamid: () => null, t0: 0 }
+    );
+    expect(salida[0].valor).toBe('5000');
+    expect(salida[0].moneda).toBe('GYD');
+  });
+});
+
+describe('pseudonimizarTexto', () => {
+  it('replaces every sensitive value and keeps amounts', () => {
+    const p = new Pseudonimizador();
+    const texto = `mi tarjeta 5432 1098 7654 3210, el ${PHONE_A}, mando 5000 y ${EMAIL_A}`;
+    const salida = pseudonimizarTexto(texto, p, [
+      { campo: 'tarjeta', valor: CARD_A },
+      { campo: 'celular', valor: PHONE_A },
+      { campo: 'zelle_cuenta', valor: EMAIL_A },
+    ]);
+    expect(salida).not.toContain('5432');
+    expect(salida).not.toContain(PHONE_A);
+    expect(salida).not.toContain(EMAIL_A);
+    expect(salida).toContain('9200000000000001');
+    expect(salida).toContain('59900001');
+    expect(salida).toContain('cliente1@example.com');
+    expect(salida).toContain('5000');
+  });
+
+  it('sweeps a leftover card that was not in the extracted items', () => {
+    const p = new Pseudonimizador();
+    const salida = pseudonimizarTexto(`otra ${CARD_B}`, p, []);
+    expect(salida).toContain('9200000000000001');
+    expect(salida).not.toContain(CARD_B);
+  });
+});
+
+describe('leak detector', () => {
+  it('rejects a raw card, phone, e-mail or name in any output', () => {
+    const sensibles = recolectarSensibles(
+      [
+        {
+          evento_id: 1,
+          wamid: 'w',
+          ts: null,
+          orden: 0,
+          origen: 'text',
+          tipo: 'tarjeta',
+          valor: CARD_A,
+          moneda: null,
+          ref_ultimos4: null,
+        },
+        {
+          evento_id: 1,
+          wamid: 'w',
+          ts: null,
+          orden: 1,
+          origen: 'text',
+          tipo: 'celular',
+          valor: PHONE_A,
+          moneda: null,
+          ref_ultimos4: null,
+        },
+        {
+          evento_id: 1,
+          wamid: 'w',
+          ts: null,
+          orden: 2,
+          origen: 'vision',
+          tipo: 'zelle_cuenta',
+          valor: EMAIL_A,
+          moneda: null,
+          ref_ultimos4: null,
+        },
+        {
+          evento_id: 1,
+          wamid: 'w',
+          ts: null,
+          orden: 3,
+          origen: 'vision',
+          tipo: 'zelle_nombre',
+          valor: NAME_A,
+          moneda: null,
+          ref_ultimos4: null,
+        },
+      ],
+      []
+    );
+
+    expect(() =>
+      verificarSinFugas(sensibles, [
+        { archivo: 'uno.json', contenido: `{"card":"5432 1098 7654 3210"}` },
+      ])
+    ).toThrow(/tarjeta/i);
+    expect(() =>
+      verificarSinFugas(sensibles, [
+        { archivo: 'dos.json', contenido: PHONE_A },
+      ])
+    ).toThrow(/celular/i);
+    expect(() =>
+      verificarSinFugas(sensibles, [
+        { archivo: 'tres.json', contenido: EMAIL_A },
+      ])
+    ).toThrow(/zelle/i);
+    expect(() =>
+      verificarSinFugas(sensibles, [
+        { archivo: 'cuatro.json', contenido: NAME_A },
+      ])
+    ).toThrow(/nombre/i);
+
+    expect(() =>
+      verificarSinFugas(sensibles, [
+        {
+          archivo: 'limpio.json',
+          contenido: '9200000000000001 59900001 cliente1@example.com Nombre 1',
+        },
+      ])
+    ).not.toThrow();
+  });
+});
+
+describe('clasificarCaso', () => {
+  it('is RIGHT only on an exact match', () => {
+    expect(clasificarCaso(esperado(), esperado())).toBe('RIGHT');
+  });
+
+  it('is WRONG on a wrong service or amount', () => {
+    expect(
+      clasificarCaso(
+        esperado(),
+        esperado({ partes: [parte({ servicio: 'zelle' })] })
+      )
+    ).toBe('WRONG');
+    expect(
+      clasificarCaso(
+        esperado(),
+        esperado({ partes: [parte({ monto_gyd: 4000 })] })
+      )
+    ).toBe('WRONG');
+  });
+
+  it('is WRONG when a phone is attached to the wrong card', () => {
+    const dosPartes = esperado({
+      partes: [
+        parte({ posicion: 1, tarjeta: '0001', celular: '59900001' }),
+        parte({ posicion: 2, tarjeta: '0002', celular: '59900002' }),
+      ],
+    });
+    const intercambiado = esperado({
+      partes: [
+        parte({ posicion: 1, tarjeta: '0001', celular: '59900002' }),
+        parte({ posicion: 2, tarjeta: '0002', celular: '59900001' }),
+      ],
+    });
+    expect(clasificarCaso(dosPartes, intercambiado)).toBe('WRONG');
+  });
+
+  it('is WRONG when an extra part was written', () => {
+    expect(
+      clasificarCaso(
+        esperado(),
+        esperado({ partes: [parte(), parte({ tarjeta: '0002' })] })
+      )
+    ).toBe('WRONG');
+  });
+
+  it('is ASKS when a doubtful item names the expected answer and nothing was written', () => {
+    const real = esperado({
+      partes: [parte({ celular: null })],
+      dudas: [{ campo: 'celular', candidatos: ['59900001', '59900002'] }],
+    });
+    expect(clasificarCaso(esperado(), real)).toBe('ASKS');
+  });
+
+  it('is WRONG when a doubt exists but something conflicting was written', () => {
+    const real = esperado({
+      partes: [parte({ celular: '59900009' })],
+      dudas: [{ campo: 'celular', candidatos: ['59900001', '59900002'] }],
+    });
+    expect(clasificarCaso(esperado(), real)).toBe('WRONG');
+  });
+
+  it('compares recarga and saldo numbers', () => {
+    const base = esperado({ partes: [], numeros_recarga: ['59900001'] });
+    expect(
+      clasificarCaso(
+        base,
+        esperado({ partes: [], numeros_recarga: ['59900001'] })
+      )
+    ).toBe('RIGHT');
+    expect(
+      clasificarCaso(base, esperado({ partes: [], numeros_recarga: [] }))
+    ).toBe('WRONG');
+  });
+});
+
+function datosConversacion(
+  over: Partial<DatosConversacion> = {}
+): DatosConversacion {
+  return {
+    conversation_id: CONV,
+    tipo: 'cuban_card',
+    clasificacion_historica: 'RIGHT',
+    lotes: [
+      {
+        eventos: [
+          {
+            id: 1,
+            tipo: 'text',
+            contenido: `mi tarjeta ${CARD_A} y mi celular ${PHONE_A}`,
+            whatsapp_message_id: 'w-text-1',
+            creado_at: '2026-12-03T10:00:00Z',
+          },
+        ],
+        lecturas: [],
+      },
+    ],
+    operaciones: [
+      {
+        id: OP,
+        servicio: 'cuban_card',
+        monto_gyd: 5000,
+        destinatarios: [
+          {
+            operacion_id: OP,
+            posicion: 1,
+            monto_gyd: 5000,
+            card_number: CARD_A,
+            phone: PHONE_A,
+            nombre: NAME_A,
+            status: 'vigente',
+          },
+        ],
+      },
+    ],
+    deposito: { monto_gyd: 5000, lote_index: 0 },
+    ediciones_guionadas: [],
+    ...over,
+  };
+}
+
+function uuidFalsa(): () => string {
+  let n = 0;
+  return () => {
+    n += 1;
+    return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  };
+}
+
+describe('exportar: construccion del caso', () => {
+  it('builds a pseudonymised case with offsets, synthetic ids and expected parts', () => {
+    const { caso, llaves, sensibles } = construirCaso(datosConversacion(), {
+      generarUuid: uuidFalsa(),
+    });
+
+    expect(caso.schema).toBe('pedido-borrador/replay-caso/v1');
+    expect(caso.burst).toHaveLength(1);
+    expect(caso.burst[0].items.length).toBeGreaterThanOrEqual(2);
+    expect(caso.burst[0].items.every((i) => i.offset_s === 0)).toBe(true);
+    expect(caso.esperado.partes[0]).toMatchObject({
+      servicio: 'cuban_card',
+      monto_gyd: 5000,
+      tarjeta: '0001',
+      celular: '59900001',
+    });
+    expect(caso.deposito).toEqual({ monto_gyd: 5000, burst_index: 0 });
+    expect(llaves.some((l) => l.prefijo === CONV.slice(0, 8))).toBe(true);
+    expect(llaves.some((l) => l.prefijo === OP.slice(0, 8))).toBe(true);
+    expect(sensibles.tarjetas).toContain(CARD_A);
+    expect(JSON.stringify(caso)).not.toContain(CARD_A);
+    expect(JSON.stringify(caso)).not.toContain(PHONE_A);
+    expect(() => validarCaso(caso)).not.toThrow();
+    expect(() => verificarFugasCaso(caso, sensibles)).not.toThrow();
+  });
+
+  it('keeps vision and audio origins when the lot carries them', () => {
+    const datos = datosConversacion({
+      lotes: [
+        {
+          eventos: [
+            {
+              id: 1,
+              tipo: 'audio',
+              contenido: '',
+              whatsapp_message_id: 'w-audio-1',
+              creado_at: '2026-12-03T10:00:00Z',
+            },
+          ],
+          lecturas: [],
+          transcripciones: { 'w-audio-1': `mi celular es ${PHONE_A}` },
+        },
+      ],
+    });
+    const { caso } = construirCaso(datos, { generarUuid: uuidFalsa() });
+    expect(caso.burst[0].items.some((i) => i.origen === 'audio')).toBe(true);
+  });
+
+  it('detects a leak injected into the case', () => {
+    const { caso, sensibles } = construirCaso(datosConversacion(), {
+      generarUuid: uuidFalsa(),
+    });
+    caso.notas = `fuga ${CARD_A}`;
+    expect(() => verificarFugasCaso(caso, sensibles)).toThrow(/tarjeta/i);
+  });
+
+  it('rejects a malformed case', () => {
+    const { caso } = construirCaso(datosConversacion(), {
+      generarUuid: uuidFalsa(),
+    });
+    expect(() =>
+      validarCaso({ ...caso, schema: 'otro' } as unknown as CasoReplay)
+    ).toThrow();
+    expect(() =>
+      validarCaso({ ...caso, burst: [] } as unknown as CasoReplay)
+    ).toThrow();
+  });
+
+  it('builds the export package and a local key file', () => {
+    const paquete = construirPaqueteExportacion([datosConversacion()], {
+      generarUuid: uuidFalsa(),
+    });
+    expect(paquete.archivos.length).toBe(1);
+    expect(paquete.llave.llaves.length).toBeGreaterThanOrEqual(2);
+    expect(paquete.resumen.casos).toBe(1);
+    expect(paquete.resumen.fugas).toBe(0);
+  });
+
+  it('keeps a recarga part and its numbers in the expected result', () => {
+    const datos = datosConversacion({
+      tipo: 'recarga',
+      operaciones: [
+        {
+          id: OP,
+          servicio: 'recarga',
+          monto_gyd: 5200,
+          destinatarios: [
+            {
+              operacion_id: OP,
+              posicion: 1,
+              phone: PHONE_A,
+              status: 'vigente',
+            },
+          ],
+        },
+      ],
+    });
+    const { caso } = construirCaso(datos, { generarUuid: uuidFalsa() });
+    expect(caso.esperado.partes[0]).toMatchObject({
+      servicio: 'recarga',
+      monto_gyd: 5200,
+      celular: null,
+    });
+    expect(caso.esperado.numeros_recarga).toEqual(['59900001']);
+  });
+
+  it('keeps a synthetic combo/visa part even when no operation is written', () => {
+    const datos = datosConversacion({
+      tipo: 'combo',
+      clasificacion_historica: 'synthetic',
+      operaciones: [
+        { id: OP, servicio: 'combo', monto_gyd: 50000, destinatarios: [] },
+      ],
+    });
+    const { caso } = construirCaso(datos, { generarUuid: uuidFalsa() });
+    expect(caso.esperado.partes[0]).toMatchObject({
+      servicio: 'combo',
+      monto_gyd: 50000,
+    });
+    expect(caso.esperado.numeros_recarga).toEqual([]);
+  });
+
+  it('refuses a key file inside the repository', () => {
+    expect(() =>
+      validarRutaLlave(
+        '/home/onlinefreedom/wacrm-worktrees/pedido-borrador-wu15/llave.json',
+        {
+          raiz: '/home/onlinefreedom/wacrm-worktrees/pedido-borrador-wu15',
+        }
+      )
+    ).toThrow(/fuera del repositorio|outside/i);
+    expect(() =>
+      validarRutaLlave(
+        '/home/onlinefreedom/wacrm-replay/pedido-borrador/llave.json',
+        {
+          raiz: '/home/onlinefreedom/wacrm-worktrees/pedido-borrador-wu15',
+        }
+      )
+    ).not.toThrow();
+  });
+
+  it('refuses to export without the owner go-ahead', () => {
+    expect(() => exigirAutorizacionProduccion({})).toThrow(/go-ahead|autoriz/i);
+    expect(() =>
+      exigirAutorizacionProduccion({ autorizadoPorDueno: true })
+    ).not.toThrow();
+  });
+});
+
+function casoMinimo(over: Partial<CasoReplay> = {}): CasoReplay {
+  return {
+    schema: 'pedido-borrador/replay-caso/v1',
+    id: '00000000-0000-4000-8000-000000000100',
+    contacto: '00000000-0000-4000-8000-000000000101',
+    conversacion: '00000000-0000-4000-8000-000000000102',
+    tipo: 'cuban_card',
+    clasificacion_historica: 'RIGHT',
+    burst: [
+      {
+        offset_inicio_s: 0,
+        eventos: [
+          {
+            id: '00000000-0000-4000-8000-000000000103',
+            tipo: 'text',
+            contenido: 'mi celular 59900001',
+            wamid: 'wamid.replay.1',
+            offset_s: 0,
+          },
+        ],
+        items: [
+          {
+            evento_id: '00000000-0000-4000-8000-000000000103',
+            wamid: 'wamid.replay.1',
+            offset_s: 0,
+            orden: 0,
+            origen: 'text',
+            tipo: 'celular',
+            valor: '59900001',
+            moneda: null,
+            ref_ultimos4: null,
+          },
+        ],
+      },
+    ],
+    esperado: esperado(),
+    deposito: { monto_gyd: 5000, burst_index: 0 },
+    ediciones_guionadas: [
+      {
+        burst_index: 0,
+        ediciones: [{ op: 'fijar_dato', campo: 'celular' }],
+        nota: 'correccion',
+      },
+    ],
+    ...over,
+  };
+}
+
+function fila(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    render: {
+      ok: true,
+      modo: 'activo',
+      partes: [
+        {
+          n: 1,
+          servicio: 'cuban_card',
+          monto_gyd: 5000,
+          datos: {
+            tarjeta: { ult4: '0001', estado: 'given' },
+            celular: { valor: '59900001', estado: 'given' },
+          },
+        },
+      ],
+    },
+    datos: [],
+    dudas: [],
+    fallos: 0,
+    ...over,
+  };
+}
+
+describe('reproducir: plan de staging', () => {
+  it('orders contact, conversation, canary, deposit, events, ingest, edit and cleanup', () => {
+    const plan = construirPlanCaso(casoMinimo(), {
+      ahora: Date.parse('2026-12-03T12:00:00Z'),
+    });
+    const sql = plan.pasos.map((p) => p.sql).join('\n');
+
+    expect(sql).toMatch(/INSERT INTO contacts/);
+    expect(sql).toMatch(/INSERT INTO conversations/);
+    expect(sql).toMatch(/pedido_borrador_canario/);
+    expect(sql).toMatch(/INSERT INTO session_events/);
+    expect(sql).toMatch(/cerebro_borrador_ingerir/);
+    expect(sql).toMatch(/cerebro_borrador_editar/);
+
+    const deposito = plan.pasos.findIndex((p) =>
+      /INSERT INTO depositos_mmg/.test(p.sql)
+    );
+    const ingesta = plan.pasos.findIndex((p) =>
+      /cerebro_borrador_ingerir/.test(p.sql)
+    );
+    expect(deposito).toBeGreaterThanOrEqual(0);
+    expect(deposito).toBeLessThan(ingesta);
+
+    expect(plan.limpieza.length).toBeGreaterThan(0);
+    expect(plan.limpieza.map((p) => p.sql).join('\n')).toMatch(
+      /DELETE FROM cerebro_borrador/
+    );
+    expect(plan.limpieza.map((p) => p.sql).join('\n')).toMatch(
+      /pedido_borrador_canario/
+    );
+  });
+
+  it('uses one ingest call per original burst', () => {
+    const dosBursts = casoMinimo({
+      burst: [casoMinimo().burst[0], casoMinimo().burst[0]],
+      deposito: { monto_gyd: 5000, burst_index: 1 },
+    });
+    const plan = construirPlanCaso(dosBursts, { ahora: 0 });
+    const ingestas = plan.pasos.filter((p) =>
+      /cerebro_borrador_ingerir/.test(p.sql)
+    );
+    expect(ingestas).toHaveLength(2);
+  });
+
+  it('refuses to run on staging without the orchestrator and owner go-ahead', () => {
+    expect(() =>
+      exigirAutorizacionStaging({
+        entorno: 'produccion',
+        confirmarEjecucion: true,
+        aprobacionDueno: true,
+      })
+    ).toThrow(/staging/i);
+    expect(() =>
+      exigirAutorizacionStaging({
+        entorno: 'staging',
+        confirmarEjecucion: true,
+      })
+    ).toThrow(/go-ahead|aprobacion/i);
+    expect(() =>
+      exigirAutorizacionStaging({
+        entorno: 'staging',
+        confirmarEjecucion: true,
+        aprobacionDueno: true,
+      })
+    ).not.toThrow();
+  });
+});
+
+describe('reproducir: estado final y clasificacion', () => {
+  it('maps the render plus draft rows to the comparison shape', () => {
+    const real = mapearEstadoFinalAReal(
+      fila({
+        datos: [
+          { servicio: 'recarga', campo: 'numero_recarga', valor: '59900002' },
+        ],
+        dudas: [
+          { campo: 'celular', valor: '59900003', candidatos: ['59900001'] },
+        ],
+      }) as never
+    );
+    expect(real.partes[0]).toMatchObject({
+      tarjeta: '0001',
+      celular: '59900001',
+    });
+    expect(real.numeros_recarga).toEqual(['59900002']);
+    expect(real.dudas[0]).toEqual({
+      campo: 'celular',
+      candidatos: ['59900003', '59900001'],
+    });
+  });
+
+  it('fails the report schema check on an empty case set', () => {
+    const informe = construirInforme([]);
+    expect(() => validarInforme(informe)).toThrow(/vac|empty|caso/i);
+  });
+
+  it('counts classifications and marks the report not ok on WRONG or failures', () => {
+    const informe = construirInforme([
+      { caso: 'a', clasificacion: 'RIGHT', fallos: 0 },
+      { caso: 'b', clasificacion: 'WRONG', fallos: 2 },
+    ]);
+    expect(informe.resumen).toMatchObject({
+      RIGHT: 1,
+      WRONG: 1,
+      ASKS: 0,
+      fallos: 2,
+    });
+    expect(informe.ok).toBe(false);
+    expect(() => validarInforme(informe)).not.toThrow();
+  });
+});
+
+describe('reproducir: ejecucion con ejecutor inyectado', () => {
+  function ejecutorFalso(
+    sobre: (sql: string) => Record<string, unknown>[] = () => [fila()]
+  ) {
+    const llamadas: string[] = [];
+    const ejecutor: EjecutorSql = {
+      async consultar(sql) {
+        llamadas.push(sql);
+        if (
+          /cerebro_borrador_ver/.test(sql) ||
+          /FROM cerebro_borrador_dato/.test(sql)
+        ) {
+          return sobre(sql) as never;
+        }
+        return [] as never;
+      },
+    };
+    return { ejecutor, llamadas };
+  }
+
+  it('classifies a case and cleans up every replay row', async () => {
+    const { ejecutor, llamadas } = ejecutorFalso();
+    const informe = await ejecutarReplay(ejecutor, [casoMinimo()], {
+      ahora: 0,
+    });
+    expect(informe.casos[0].clasificacion).toBe('RIGHT');
+    expect(informe.ok).toBe(true);
+    expect(llamadas.some((s) => /DELETE FROM cerebro_borrador/.test(s))).toBe(
+      true
+    );
+    expect(llamadas.some((s) => /DELETE FROM session_events/.test(s))).toBe(
+      true
+    );
+  });
+
+  it('records a harness error and still cleans up', async () => {
+    const llamadas: string[] = [];
+    const ejecutor: EjecutorSql = {
+      async consultar(sql) {
+        llamadas.push(sql);
+        if (/cerebro_borrador_ingerir/.test(sql))
+          throw new Error('fallo simulado');
+        if (
+          /cerebro_borrador_ver/.test(sql) ||
+          /FROM cerebro_borrador_dato/.test(sql)
+        ) {
+          return [fila()] as never;
+        }
+        return [] as never;
+      },
+    };
+    const informe = await ejecutarReplay(ejecutor, [casoMinimo()], {
+      ahora: 0,
+    });
+    expect(informe.casos[0].error).toMatch(/fallo simulado/);
+    expect(informe.ok).toBe(false);
+    expect(llamadas.some((s) => /DELETE FROM cerebro_borrador/.test(s))).toBe(
+      true
+    );
+  });
+});

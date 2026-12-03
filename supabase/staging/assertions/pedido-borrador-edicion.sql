@@ -351,6 +351,228 @@ BEGIN
   RAISE NOTICE 'PASS A: refs, part/amount edits, rejections, F1 removal';
 END $$;
 
+-- ── §B WU4.3-WU4.4 (440b): datum edits, duplicate, cancel, wrapper ─────────
+DO $$
+DECLARE
+  v_user uuid; v_acc uuid; v_conv uuid; v_d uuid;
+  v_p1 uuid; v_p2 uuid; v_p3 uuid; v_p4 uuid; v_op uuid;
+  v_res jsonb; v_n int; v_estado text; v_txt text;
+  v_msg bigint; v_void bigint; v_old bigint; v_ok bigint;
+  v_val text; v_dup bool; v_conf bigint;
+BEGIN
+  IF to_regprocedure('public.cerebro_borrador_editar_texto(uuid,text,text)') IS NULL THEN
+    RAISE NOTICE 'SKIP B: 440b not applied'; RETURN;
+  END IF;
+  SELECT p.user_id, p.account_id INTO v_user, v_acc
+    FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id
+   ORDER BY (p.account_role = 'owner') DESC LIMIT 1;
+
+  -- B1: fijar_dato supersedes the previous current value with provenance.
+  v_conv := pg_temp.t440_conv(v_user, v_acc, '59904400021');
+  v_d := pg_temp.t440_draft(v_conv);
+  v_p1 := pg_temp.t440_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t440_event(v_conv, 'text', 'la tarjeta 9200 0000 0000 0001', 'wamid.440b.b1a');
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','fijar_dato','ref',jsonb_build_object('posicion',1),
+                                                  'campo','tarjeta','valor','9200 0000 0000 0001')),
+             'exec-b1-1', 'agent:test');
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_dato WHERE borrador_id = v_d AND parte_id = v_p1
+                  AND campo = 'tarjeta' AND valor = '9200000000000001'
+                  AND reemplazado_en IS NULL AND estado = 'given') THEN
+    RAISE EXCEPTION 'B1: fijar_dato must store the normalized card, got %', v_res -> 'rechazados'; END IF;
+  PERFORM pg_temp.t440_event(v_conv, 'text', 'ahora la 9200 0000 0000 0002', 'wamid.440b.b1b');
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','fijar_dato','ref',jsonb_build_object('posicion',1),
+                                                  'campo','tarjeta','valor','9200 0000 0000 0002')),
+             'exec-b1-2', 'agent:test');
+  SELECT count(*) INTO v_n FROM cerebro_borrador_dato
+   WHERE borrador_id = v_d AND parte_id = v_p1 AND campo = 'tarjeta' AND reemplazado_en IS NULL;
+  IF v_n <> 1 THEN RAISE EXCEPTION 'B1: exactly one current card datum must remain, got %', v_n; END IF;
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_dato WHERE borrador_id = v_d AND parte_id = v_p1
+                  AND campo = 'tarjeta' AND valor = '9200000000000001'
+                  AND reemplazado_en IS NOT NULL AND reemplazado_por IS NOT NULL) THEN
+    RAISE EXCEPTION 'B1: the previous card must be superseded, not deleted'; END IF;
+
+  -- B2: mover_dato by last-4 moves the phone and stores it confirmed.
+  v_conv := pg_temp.t440_conv(v_user, v_acc, '59904400022');
+  v_d := pg_temp.t440_draft(v_conv);
+  v_p1 := pg_temp.t440_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t440_dato(v_d, v_p1, 'tarjeta', '9200000000000001');
+  PERFORM pg_temp.t440_dato(v_d, v_p1, 'celular', '59900001');
+  v_p2 := pg_temp.t440_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t440_dato(v_d, v_p2, 'tarjeta', '9200000000000002');
+  PERFORM pg_temp.t440_event(v_conv, 'text', 'el telefono es 59900001', 'wamid.440b.b2');
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','mover_dato','campo','celular','valor','59900001',
+                                                  'a',jsonb_build_object('ultimos4','0002'))),
+             'exec-b2', 'agent:test');
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_dato WHERE borrador_id = v_d AND parte_id = v_p2
+                  AND campo = 'celular' AND valor = '59900001'
+                  AND reemplazado_en IS NULL AND estado = 'confirmed') THEN
+    RAISE EXCEPTION 'B2: mover_dato must store the phone confirmed on the last-4 card, got %', v_res -> 'rechazados'; END IF;
+  IF EXISTS (SELECT 1 FROM cerebro_borrador_dato WHERE borrador_id = v_d AND parte_id = v_p1
+              AND campo = 'celular' AND reemplazado_en IS NULL) THEN
+    RAISE EXCEPTION 'B2: the old card phone must be superseded'; END IF;
+
+  -- B3: confirmar_dato resolves a doubtful role and a doubtful card.
+  v_conv := pg_temp.t440_conv(v_user, v_acc, '59904400023');
+  v_d := pg_temp.t440_draft(v_conv);
+  v_p1 := pg_temp.t440_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t440_dato(v_d, v_p1, 'tarjeta', '9200000000000001');
+  v_p2 := pg_temp.t440_parte(v_d, 2, 'recarga', _cerebro_minimo_servicio('recarga'));
+  PERFORM pg_temp.t440_dato(v_d, NULL, 'celular', '59900004', 'doubtful', 'text', now(), NULL, 0,
+                            NULL, jsonb_build_array(jsonb_build_object('rol','recarga_target')), 'role_conflict');
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','confirmar_dato','campo','celular','valor','59900004',
+                                                  'rol','recarga_target')),
+             'exec-b3-1', 'agent:test');
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_dato WHERE borrador_id = v_d AND parte_id = v_p2
+                  AND campo = 'numero_recarga' AND valor = '59900004'
+                  AND estado = 'confirmed' AND reemplazado_en IS NULL) THEN
+    RAISE EXCEPTION 'B3: confirming the recarga role must attach the number, got %', v_res -> 'rechazados'; END IF;
+  IF NOT coalesce((public._cerebro_borrador_parte_completa(v_p2) ->> 'completa')::boolean, false) THEN
+    RAISE EXCEPTION 'B3: the recarga part must become complete, got %', public._cerebro_borrador_parte_completa(v_p2); END IF;
+
+  v_p3 := pg_temp.t440_parte(v_d, 3, 'cuban_card', 5000);
+  PERFORM pg_temp.t440_dato(v_d, v_p3, 'tarjeta', '9200000000000003');
+  PERFORM pg_temp.t440_dato(v_d, NULL, 'celular', '59900001', 'doubtful', 'text', now(), NULL, 0,
+                            NULL, jsonb_build_array(jsonb_build_object('parte_id', v_p3)), 'tie');
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','confirmar_dato','campo','celular','valor','59900001',
+                                                  'ref',jsonb_build_object('ultimos4','0003'))),
+             'exec-b3-2', 'agent:test');
+  IF NOT coalesce((public._cerebro_borrador_parte_completa(v_p3) ->> 'completa')::boolean, false) THEN
+    RAISE EXCEPTION 'B3: the confirmed card part must become complete, got %', public._cerebro_borrador_parte_completa(v_p3); END IF;
+
+  -- admin lock -> protected_recipient
+  v_conv := pg_temp.t440_conv(v_user, v_acc, '59904400024');
+  v_d := pg_temp.t440_draft(v_conv);
+  v_op := pg_temp.t440_op(v_conv, 5000, 'collecting_information', '{"beneficiaries": true}'::jsonb);
+  v_p4 := pg_temp.t440_parte(v_d, 1, 'cuban_card', 5000, v_op);
+  PERFORM pg_temp.t440_dato(v_d, v_p4, 'tarjeta', '9200000000000001');
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','fijar_dato','ref',jsonb_build_object('posicion',1),
+                                                  'campo','celular','valor','59900002')),
+             'exec-b3-3', 'agent:test');
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res -> 'rechazados') x WHERE x ->> 'reason' = 'protected_recipient') THEN
+    RAISE EXCEPTION 'B3: an admin-locked part must be protected_recipient, got %', v_res -> 'rechazados'; END IF;
+
+  -- B4: duplicate phone confirmation requires a cited, later customer message.
+  v_conv := pg_temp.t440_conv(v_user, v_acc, '59904400025');
+  v_d := pg_temp.t440_draft(v_conv);
+  v_p1 := pg_temp.t440_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t440_dato(v_d, v_p1, 'tarjeta', '9200000000000001');
+  PERFORM pg_temp.t440_dato(v_d, v_p1, 'celular', '59900001');
+  v_p2 := pg_temp.t440_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t440_dato(v_d, v_p2, 'tarjeta', '9200000000000002');
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','fijar_dato','ref',jsonb_build_object('ultimos4','0002'),
+                                                  'campo','celular','valor','59900001')),
+             'exec-b4-1', 'agent:test');
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res -> 'rechazados') x WHERE x ->> 'reason' = 'duplicate_phone_unconfirmed') THEN
+    RAISE EXCEPTION 'B4: setting a phone of another card must be duplicate_phone_unconfirmed, got %', v_res -> 'rechazados'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_dato WHERE borrador_id = v_d AND campo = 'celular'
+                  AND valor = '59900001' AND estado = 'doubtful'
+                  AND duda_motivo = 'duplicate_phone_unconfirmed' AND reemplazado_en IS NULL) THEN
+    RAISE EXCEPTION 'B4: the duplicate question must be recorded as a doubtful datum'; END IF;
+  -- Move the question into the past so a later customer reply can be "later".
+  UPDATE cerebro_borrador_dato SET creado_at = now() - interval '10 minutes'
+   WHERE borrador_id = v_d AND campo = 'celular' AND valor = '59900001'
+     AND estado = 'doubtful' AND duda_motivo = 'duplicate_phone_unconfirmed';
+
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','confirmar_celular_duplicado',
+                                                  'celular','59900001',
+                                                  'ref',jsonb_build_object('ultimos4','0002'))),
+             'exec-b4-2', 'agent:test');
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res -> 'rechazados') x WHERE x ->> 'reason' = 'not_customer_written') THEN
+    RAISE EXCEPTION 'B4: a confirmation without mensaje_id must be not_customer_written, got %', v_res -> 'rechazados'; END IF;
+
+  v_msg := pg_temp.t440_event(v_conv, 'bot', 'si, es el mismo', 'wamid.440b.b4bot');
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','confirmar_celular_duplicado',
+                                                  'celular','59900001',
+                                                  'ref',jsonb_build_object('ultimos4','0002'),
+                                                  'mensaje_id', v_msg)),
+             'exec-b4-3', 'agent:test');
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res -> 'rechazados') x WHERE x ->> 'reason' = 'not_customer_written') THEN
+    RAISE EXCEPTION 'B4: a bot message must not confirm a duplicate, got %', v_res -> 'rechazados'; END IF;
+
+  v_old := pg_temp.t440_event(v_conv, 'text', 'si, es el mismo', 'wamid.440b.b4old',
+                              now() - interval '20 minutes');
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','confirmar_celular_duplicado',
+                                                  'celular','59900001',
+                                                  'ref',jsonb_build_object('ultimos4','0002'),
+                                                  'mensaje_id', v_old)),
+             'exec-b4-4', 'agent:test');
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res -> 'rechazados') x WHERE x ->> 'reason' = 'not_customer_written') THEN
+    RAISE EXCEPTION 'B4: a message older than the question must be not_customer_written, got %', v_res -> 'rechazados'; END IF;
+
+  v_ok := pg_temp.t440_event(v_conv, 'text', 'si, es el mismo', 'wamid.440b.b4ok', now());
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','confirmar_celular_duplicado',
+                                                  'celular','59900001',
+                                                  'ref',jsonb_build_object('ultimos4','0002'),
+                                                  'mensaje_id', v_ok)),
+             'exec-b4-5', 'agent:test');
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res -> 'aplicados') x WHERE x ->> 'op' = 'confirmar_celular_duplicado') THEN
+    RAISE EXCEPTION 'B4: a valid cited customer message must confirm the duplicate, got %', v_res -> 'rechazados'; END IF;
+  SELECT valor, duplicado_confirmado, confirmacion_evento_id INTO v_val, v_dup, v_conf
+    FROM cerebro_borrador_dato
+   WHERE borrador_id = v_d AND parte_id = v_p2 AND campo = 'celular'
+     AND reemplazado_en IS NULL;
+  IF v_val IS DISTINCT FROM '59900001' OR NOT coalesce(v_dup, false) OR v_conf IS DISTINCT FROM v_ok THEN
+    RAISE EXCEPTION 'B4: the confirmed duplicate must be stored on the second card with its citation, got %/%/%', v_val, v_dup, v_conf; END IF;
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_dato WHERE borrador_id = v_d AND parte_id = v_p1
+                  AND campo = 'celular' AND valor = '59900001'
+                  AND reemplazado_en IS NULL AND duplicado_confirmado) THEN
+    RAISE EXCEPTION 'B4: the first card must be marked as a confirmed duplicate too'; END IF;
+
+  -- B5: cancel closes when nothing materialized; otherwise use_modificar_operacion.
+  v_conv := pg_temp.t440_conv(v_user, v_acc, '59904400026');
+  v_d := pg_temp.t440_draft(v_conv);
+  v_p1 := pg_temp.t440_parte(v_d, 1, 'cuban_card', 5000);
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','cancelar_pedido')),
+             'exec-b5-1', 'agent:test');
+  IF (SELECT estado FROM cerebro_borrador WHERE id = v_d) <> 'closed'
+     OR (SELECT motivo_cierre FROM cerebro_borrador WHERE id = v_d) <> 'cancelled' THEN
+    RAISE EXCEPTION 'B5: cancelar_pedido must close the draft cancelled, got %', v_res; END IF;
+
+  v_conv := pg_temp.t440_conv(v_user, v_acc, '59904400027');
+  v_d := pg_temp.t440_draft(v_conv);
+  v_op := pg_temp.t440_op(v_conv, 5000, 'collecting_information');
+  v_p1 := pg_temp.t440_parte(v_d, 1, 'cuban_card', 5000, v_op);
+  v_res := cerebro_borrador_editar(v_conv,
+             jsonb_build_array(jsonb_build_object('op','cancelar_pedido')),
+             'exec-b5-2', 'agent:test');
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res -> 'rechazados') x WHERE x ->> 'reason' = 'use_modificar_operacion') THEN
+    RAISE EXCEPTION 'B5: a materialized draft must route to use_modificar_operacion, got %', v_res -> 'rechazados'; END IF;
+  IF (SELECT estado FROM cerebro_borrador WHERE id = v_d) <> 'open' THEN
+    RAISE EXCEPTION 'B5: a refused cancel must keep the draft open'; END IF;
+
+  -- B6: the text wrapper turns bad JSON into an instruction, never an error.
+  v_conv := pg_temp.t440_conv(v_user, v_acc, '59904400028');
+  v_txt := cerebro_borrador_editar_texto(v_conv, 'esto no es json', 'exec-b6-bad');
+  IF v_txt IS NULL OR position('bad_edit' in v_txt) = 0 THEN
+    RAISE EXCEPTION 'B6: bad JSON must return an instruction with bad_edit, got %', v_txt; END IF;
+  PERFORM pg_temp.t440_event(v_conv, 'text', 'mando 5000', 'wamid.440b.b6');
+  v_txt := cerebro_borrador_editar_texto(v_conv,
+             '[{"op":"agregar_parte","servicio":"cuban_card","monto":"5000"}]', 'exec-b6-ok');
+  IF v_txt IS NULL OR position('"ok": true' in v_txt) = 0 THEN
+    RAISE EXCEPTION 'B6: a valid batch must return the render text, got %', v_txt; END IF;
+
+  IF has_function_privilege('anon', 'public.cerebro_borrador_editar_texto(uuid,text,text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.cerebro_borrador_editar_texto(uuid,text,text)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.cerebro_borrador_editar_texto(uuid,text,text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public._cerebro_borrador_editar_dato(uuid,jsonb,text,text)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public._cerebro_borrador_editar_dato(uuid,jsonb,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'B7: the 440b functions are service_role only'; END IF;
+
+  RAISE NOTICE 'PASS B: datum edits, duplicate confirmation, cancel, wrapper';
+END $$;
+
 -- ===== END OF SECTIONS =====
 DO $$ BEGIN RAISE EXCEPTION 'ALL PASS (rolled back on purpose)'; END $$;
 ROLLBACK;

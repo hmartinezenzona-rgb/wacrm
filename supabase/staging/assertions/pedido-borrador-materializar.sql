@@ -555,5 +555,14 @@ BEGIN
   PERFORM pg_temp.t441_modo('off');
 END $$;
 
+-- RED probe (441c): the public writer must report waiting_deposit in activo.
+DO $$ DECLARE r jsonb; BEGIN
+  PERFORM pg_temp.t441_modo('activo');
+  r := public.cerebro_registrar_envio(gen_random_uuid(), NULL, 'test', 'red441c');
+  IF (r ->> 'resultado') IS DISTINCT FROM 'waiting_deposit' THEN
+    RAISE EXCEPTION 'RED 441c: expected waiting_deposit, got %', r; END IF;
+  PERFORM pg_temp.t441_modo('off');
+END $$;
+
 DO $$ BEGIN RAISE EXCEPTION 'ALL PASS (rolled back on purpose)'; END $$;
 ROLLBACK;

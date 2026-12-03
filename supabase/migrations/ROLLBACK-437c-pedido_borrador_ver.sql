@@ -1,0 +1,2 @@
+-- ROLLBACK 437c -- order draft renderer.
+-- Stub: implementation lands in the GREEN commit of this slice.

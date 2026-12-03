@@ -1,0 +1,2 @@
+-- 437c -- order draft renderer: part completeness and cerebro_borrador_ver.
+-- Stub: implementation lands in the GREEN commit of this slice.

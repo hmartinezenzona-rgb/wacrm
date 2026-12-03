@@ -391,6 +391,222 @@ BEGIN
   RAISE NOTICE 'PASS B: deposit helper, lazy lifecycle, closing trigger, old operations untouched';
 END $$;
 
+-- ── §C shared fixtures for the renderer cases ─────────────────────────────────
+CREATE FUNCTION pg_temp.t437c_dato(p_draft uuid, p_parte uuid, p_campo text, p_valor text,
+                                   p_estado text DEFAULT 'given', p_origen text DEFAULT 'text',
+                                   p_candidatos jsonb DEFAULT NULL, p_motivo text DEFAULT NULL)
+RETURNS bigint LANGUAGE plpgsql AS $f$
+DECLARE v_id bigint;
+BEGIN
+  INSERT INTO cerebro_borrador_dato (borrador_id, parte_id, campo, valor, estado, origen, candidatos, duda_motivo)
+  VALUES (p_draft, p_parte, p_campo, p_valor, p_estado, p_origen, p_candidatos, p_motivo)
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END $f$;
+
+CREATE FUNCTION pg_temp.t437c_parte(p_draft uuid, p_pos int, p_serv text, p_monto numeric DEFAULT NULL)
+RETURNS uuid LANGUAGE plpgsql AS $f$
+DECLARE v_id uuid;
+BEGIN
+  INSERT INTO cerebro_borrador_parte (borrador_id, posicion, servicio, monto_gyd)
+  VALUES (p_draft, p_pos, p_serv, p_monto) RETURNING id INTO v_id;
+  RETURN v_id;
+END $f$;
+
+-- ── §C 437c: part completeness and the renderer ───────────────────────────────
+DO $$
+DECLARE
+  v_user uuid; v_acc uuid; v_conv uuid; v_d uuid;
+  v_p uuid; v_p2 uuid; v_p3 uuid; v_comp jsonb;
+  v_recarga uuid; v_saldo uuid; v_zelle uuid; v_efec uuid; v_mex uuid; v_combo uuid;
+  v_num bigint; v_id bigint;
+  v_ver jsonb; v_card1 text := '9200000000000001';
+  v_h_d text; v_h_p text; v_h_dt text;
+  v_h_d2 text; v_h_p2 text; v_h_dt2 text;
+  v_msg jsonb; v_i int; v_len int;
+BEGIN
+  SELECT p.user_id, p.account_id INTO v_user, v_acc
+    FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id
+   ORDER BY (p.account_role = 'owner') DESC LIMIT 1;
+
+  -- ---- part completeness ----
+  v_conv := pg_temp.t437b_conv(v_user, v_acc, '59904372001');
+  INSERT INTO cerebro_borrador (conversation_id) VALUES (v_conv) RETURNING id INTO v_d;
+  v_p := pg_temp.t437c_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t437c_dato(v_d, v_p, 'tarjeta', v_card1);
+  PERFORM pg_temp.t437c_dato(v_d, v_p, 'celular', '59900001');
+  v_comp := _cerebro_borrador_parte_completa(v_p);
+  IF NOT (v_comp ->> 'completa')::boolean THEN
+    RAISE EXCEPTION 'C1: a card with card and phone must be complete, got %', v_comp; END IF;
+
+  v_p := pg_temp.t437c_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t437c_dato(v_d, v_p, 'tarjeta', '9200000000000002');
+  v_comp := _cerebro_borrador_parte_completa(v_p);
+  IF (v_comp ->> 'completa')::boolean OR NOT (v_comp -> 'faltan' ? 'celular') THEN
+    RAISE EXCEPTION 'C1: a card without a phone must list celular, got %', v_comp; END IF;
+
+  v_p := pg_temp.t437c_parte(v_d, 3, 'cuban_card', 5000);
+  PERFORM pg_temp.t437c_dato(v_d, v_p, 'tarjeta', '9200000000000003');
+  PERFORM pg_temp.t437c_dato(v_d, NULL, 'celular', '59900003', 'doubtful', 'text',
+                             jsonb_build_array(jsonb_build_object('parte_id', v_p)), 'later_cards');
+  v_comp := _cerebro_borrador_parte_completa(v_p);
+  IF (v_comp ->> 'completa')::boolean OR NOT (v_comp -> 'faltan' ? 'celular (en duda)') THEN
+    RAISE EXCEPTION 'C1: a doubtful phone must block its candidate card with "(en duda)", got %', v_comp; END IF;
+
+  -- a doubtful amount targeting the part also blocks it
+  v_p3 := pg_temp.t437c_parte(v_d, 4, 'cuban_card', 7000);
+  PERFORM pg_temp.t437c_dato(v_d, v_p3, 'tarjeta', '9200000000000004');
+  PERFORM pg_temp.t437c_dato(v_d, v_p3, 'celular', '59900004');
+  PERFORM pg_temp.t437c_dato(v_d, NULL, 'monto', '5200', 'doubtful', 'text',
+                             jsonb_build_array(jsonb_build_object('parte_id', v_p3)), 'amount_readings');
+  v_comp := _cerebro_borrador_parte_completa(v_p3);
+  IF (v_comp ->> 'completa')::boolean OR NOT (v_comp -> 'faltan' ? 'en duda: monto') THEN
+    RAISE EXCEPTION 'C1: a doubtful amount must block its candidate part, got %', v_comp; END IF;
+
+  -- resolving the doubt supersedes it and completes the part
+  UPDATE cerebro_borrador_dato SET reemplazado_en = now()
+   WHERE borrador_id = v_d AND campo = 'celular' AND estado = 'doubtful';
+  PERFORM pg_temp.t437c_dato(v_d, v_p, 'celular', '59900003', 'confirmed');
+  v_comp := _cerebro_borrador_parte_completa(v_p);
+  IF NOT (v_comp ->> 'completa')::boolean THEN
+    RAISE EXCEPTION 'C1: resolving the doubt must complete the part, got %', v_comp; END IF;
+  UPDATE cerebro_borrador_dato SET reemplazado_en = now()
+   WHERE borrador_id = v_d AND campo = 'monto' AND estado = 'doubtful';
+
+  -- recarga: cerebro_recarga_unidades numbers
+  v_recarga := pg_temp.t437c_parte(v_d, 5, 'recarga', 10400);
+  PERFORM pg_temp.t437c_dato(v_d, v_recarga, 'numero_recarga', '59900011');
+  v_comp := _cerebro_borrador_parte_completa(v_recarga);
+  IF (v_comp ->> 'completa')::boolean OR NOT (v_comp -> 'faltan' ? 'numero_recarga') THEN
+    RAISE EXCEPTION 'C2: a 2-unit recarga with one number must be incomplete, got %', v_comp; END IF;
+  PERFORM pg_temp.t437c_dato(v_d, v_recarga, 'numero_recarga', '59900012');
+  v_comp := _cerebro_borrador_parte_completa(v_recarga);
+  IF NOT (v_comp ->> 'completa')::boolean THEN
+    RAISE EXCEPTION 'C2: a 2-unit recarga with two numbers must be complete, got %', v_comp; END IF;
+  -- a recarga carries no card
+  PERFORM pg_temp.t437c_dato(v_d, v_recarga, 'tarjeta', '9200000000000099');
+  v_comp := _cerebro_borrador_parte_completa(v_recarga);
+  IF (v_comp ->> 'completa')::boolean OR NOT (v_comp -> 'faltan' ? 'tarjeta (no aplica)') THEN
+    RAISE EXCEPTION 'C2: a recarga must not carry a card, got %', v_comp; END IF;
+
+  -- saldo: exactly one number
+  v_saldo := pg_temp.t437c_parte(v_d, 6, 'saldo', 3000);
+  v_comp := _cerebro_borrador_parte_completa(v_saldo);
+  IF (v_comp ->> 'completa')::boolean THEN
+    RAISE EXCEPTION 'C3: a saldo without its number must be incomplete'; END IF;
+  PERFORM pg_temp.t437c_dato(v_d, v_saldo, 'numero_recarga', '59900013');
+  v_comp := _cerebro_borrador_parte_completa(v_saldo);
+  IF NOT (v_comp ->> 'completa')::boolean THEN
+    RAISE EXCEPTION 'C3: a saldo with one number must be complete, got %', v_comp; END IF;
+  PERFORM pg_temp.t437c_dato(v_d, v_saldo, 'numero_recarga', '59900014');
+  v_comp := _cerebro_borrador_parte_completa(v_saldo);
+  IF (v_comp ->> 'completa')::boolean THEN
+    RAISE EXCEPTION 'C3: a saldo with two numbers must be incomplete'; END IF;
+
+  -- zelle, efectivo_usd and mexico required fields
+  v_zelle := pg_temp.t437c_parte(v_d, 7, 'zelle', 7000);
+  v_comp := _cerebro_borrador_parte_completa(v_zelle);
+  IF (v_comp ->> 'completa')::boolean OR NOT (v_comp -> 'faltan' ? 'zelle_cuenta') THEN
+    RAISE EXCEPTION 'C4: zelle needs its account'; END IF;
+  PERFORM pg_temp.t437c_dato(v_d, v_zelle, 'zelle_cuenta', 'cliente@example.com');
+  IF NOT (_cerebro_borrador_parte_completa(v_zelle) ->> 'completa')::boolean THEN
+    RAISE EXCEPTION 'C4: zelle with its account must be complete'; END IF;
+  v_efec := pg_temp.t437c_parte(v_d, 8, 'efectivo_usd', 13000);
+  v_comp := _cerebro_borrador_parte_completa(v_efec);
+  IF (v_comp ->> 'completa')::boolean OR NOT (v_comp -> 'faltan' ? 'celular') OR NOT (v_comp -> 'faltan' ? 'direccion') THEN
+    RAISE EXCEPTION 'C4: cash needs phone and address, got %', v_comp; END IF;
+  PERFORM pg_temp.t437c_dato(v_d, v_efec, 'celular', '59900015');
+  PERFORM pg_temp.t437c_dato(v_d, v_efec, 'direccion', 'Calle 1, Habana');
+  IF NOT (_cerebro_borrador_parte_completa(v_efec) ->> 'completa')::boolean THEN
+    RAISE EXCEPTION 'C4: cash with phone and address must be complete'; END IF;
+  v_mex := pg_temp.t437c_parte(v_d, 9, 'mexico', 13000);
+  v_comp := _cerebro_borrador_parte_completa(v_mex);
+  IF (v_comp ->> 'completa')::boolean OR NOT (v_comp -> 'faltan' ? 'tipo_mexico') THEN
+    RAISE EXCEPTION 'C4: mexico needs its type'; END IF;
+  PERFORM pg_temp.t437c_dato(v_d, v_mex, 'tipo_mexico', 'cuenta');
+  v_comp := _cerebro_borrador_parte_completa(v_mex);
+  IF (v_comp ->> 'completa')::boolean OR NOT (v_comp -> 'faltan' ? 'clabe') THEN
+    RAISE EXCEPTION 'C4: mexico cuenta needs the CLABE, got %', v_comp; END IF;
+  PERFORM pg_temp.t437c_dato(v_d, v_mex, 'clabe', '012345678901234567');
+  IF NOT (_cerebro_borrador_parte_completa(v_mex) ->> 'completa')::boolean THEN
+    RAISE EXCEPTION 'C4: mexico cuenta with its CLABE must be complete'; END IF;
+  v_combo := pg_temp.t437c_parte(v_d, 10, 'combo', 25000);
+  IF NOT (_cerebro_borrador_parte_completa(v_combo) ->> 'completa')::boolean THEN
+    RAISE EXCEPTION 'C4: combo is tracked as service + amount only'; END IF;
+
+  -- ---- renderer ----
+  v_conv := pg_temp.t437b_conv(v_user, v_acc, '59904372002');
+  INSERT INTO cerebro_borrador (conversation_id, actividad_at) VALUES (v_conv, now() - interval '72 hours')
+  RETURNING id INTO v_d;
+  v_p := pg_temp.t437c_parte(v_d, 1, 'cuban_card', 5000);
+  PERFORM pg_temp.t437c_dato(v_d, v_p, 'tarjeta', v_card1);
+  PERFORM pg_temp.t437c_dato(v_d, v_p, 'celular', '59900001');
+  v_p2 := pg_temp.t437c_parte(v_d, 2, 'cuban_card', 5000);
+  PERFORM pg_temp.t437c_dato(v_d, v_p2, 'tarjeta', '9200000000000002');
+  v_p3 := pg_temp.t437c_parte(v_d, 3, 'cuban_card', 5000);
+  PERFORM pg_temp.t437c_dato(v_d, v_p3, 'tarjeta', '9200000000000003');
+  PERFORM pg_temp.t437c_dato(v_d, v_p3, 'celular', '59900004', 'given', 'audio');
+  PERFORM pg_temp.t437c_dato(v_d, NULL, 'celular', '59900002', 'given', 'text');
+  PERFORM pg_temp.t437c_dato(v_d, NULL, 'celular', '59900003', 'doubtful', 'text',
+                             jsonb_build_array(jsonb_build_object('parte_id', v_p2)), 'later_cards');
+  INSERT INTO cerebro_borrador_evento (conversation_id, borrador_id, clave, tipo, actor, entrada)
+  VALUES (v_conv, v_d, 'corr:test:1', 'signal', 'system',
+          '{"ultimos4":"0002","campo":"celular","valor":"59900003","mensaje_id":9101}'::jsonb);
+  FOR v_i IN 1..6 LOOP
+    INSERT INTO session_events (conversation_id, contact_phone, tipo, contenido, creado_at)
+    VALUES (v_conv, '59904372002', 'text', 'mensaje ' || v_i || ' del cliente', now() - (7 - v_i) * interval '1 minute');
+  END LOOP;
+
+  SELECT md5(coalesce(string_agg(row_to_json(b)::text, '|' ORDER BY b.id), '')) INTO v_h_d FROM cerebro_borrador b WHERE b.id = v_d;
+  SELECT md5(coalesce(string_agg(row_to_json(b)::text, '|' ORDER BY b.id), '')) INTO v_h_p FROM cerebro_borrador_parte b WHERE b.borrador_id = v_d;
+  SELECT md5(coalesce(string_agg(row_to_json(b)::text, '|' ORDER BY b.id), '')) INTO v_h_dt FROM cerebro_borrador_dato b WHERE b.borrador_id = v_d;
+
+  v_ver := cerebro_borrador_ver(v_conv);
+
+  IF NOT coalesce((v_ver ->> 'ok')::boolean, false) THEN
+    RAISE EXCEPTION 'C5: renderer must return ok, got %', v_ver; END IF;
+  IF jsonb_array_length(v_ver -> 'partes') <> 3 THEN
+    RAISE EXCEPTION 'C5: three parts expected in the render'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_ver -> 'faltantes') x WHERE x = 'parte 2: celular')
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_ver -> 'faltantes') x WHERE x LIKE 'celular 59900002:%dueno pendiente%') THEN
+    RAISE EXCEPTION 'C5: faltantes must name the missing phone and the ownerless number, got %', v_ver -> 'faltantes'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_ver -> 'dudas') d WHERE d LIKE 'celular 59900003:%' AND d LIKE '%...0002%') THEN
+    RAISE EXCEPTION 'C5: dudas must name the doubtful phone and its candidate last-4, got %', v_ver -> 'dudas'; END IF;
+  IF jsonb_array_length(v_ver -> 'mensajes_cliente') <> 5 THEN
+    RAISE EXCEPTION 'C5: mensajes_cliente must be capped at five, got %', jsonb_array_length(v_ver -> 'mensajes_cliente'); END IF;
+  FOR v_msg IN SELECT * FROM jsonb_array_elements(v_ver -> 'mensajes_cliente') LOOP
+    v_len := length(v_msg ->> 'texto');
+    IF v_len > 80 THEN RAISE EXCEPTION 'C5: a customer message exceeds 80 chars (% chars)', v_len; END IF;
+  END LOOP;
+  IF jsonb_array_length(v_ver -> 'pistas_correccion') <> 1
+     OR (v_ver -> 'pistas_correccion' -> 0 ->> 'ultimos4') <> '0002' THEN
+    RAISE EXCEPTION 'C5: pistas_correccion must expose the correction hint, got %', v_ver -> 'pistas_correccion'; END IF;
+  IF (v_ver ->> 'tabla') LIKE '%' || v_card1 || '%' THEN
+    RAISE EXCEPTION 'C5: the table must show cards by last-4 only'; END IF;
+  IF (v_ver ->> 'tabla') NOT LIKE '%0001%' OR (v_ver ->> 'tabla') NOT LIKE '%59900001%'
+     OR (v_ver ->> 'tabla') NOT LIKE '%(audio, confirma)%' THEN
+    RAISE EXCEPTION 'C5: the table must show last-4, full phones and the audio flag, got %', v_ver ->> 'tabla'; END IF;
+  IF coalesce(length(v_ver ->> 'resumen_cliente'), 0) = 0 THEN
+    RAISE EXCEPTION 'C5: resumen_cliente must be a non-empty text'; END IF;
+  IF (v_ver -> 'total' -> 'sobrante_gyd') IS NOT NULL THEN
+    RAISE EXCEPTION 'C5: the surplus wiring is WU2.5 (D-1) and must stay null here, got %', v_ver -> 'total'; END IF;
+
+  SELECT md5(coalesce(string_agg(row_to_json(b)::text, '|' ORDER BY b.id), '')) INTO v_h_d2 FROM cerebro_borrador b WHERE b.id = v_d;
+  SELECT md5(coalesce(string_agg(row_to_json(b)::text, '|' ORDER BY b.id), '')) INTO v_h_p2 FROM cerebro_borrador_parte b WHERE b.borrador_id = v_d;
+  SELECT md5(coalesce(string_agg(row_to_json(b)::text, '|' ORDER BY b.id), '')) INTO v_h_dt2 FROM cerebro_borrador_dato b WHERE b.borrador_id = v_d;
+  IF v_h_d IS DISTINCT FROM v_h_d2 OR v_h_p IS DISTINCT FROM v_h_p2 OR v_h_dt IS DISTINCT FROM v_h_dt2 THEN
+    RAISE EXCEPTION 'C5: the renderer must be read-only'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador WHERE id = v_d AND estado = 'open') THEN
+    RAISE EXCEPTION 'C5: the renderer must not expire the draft'; END IF;
+
+  IF has_function_privilege('anon', 'public.cerebro_borrador_ver(uuid, text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public._cerebro_borrador_parte_completa(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.cerebro_borrador_ver(uuid, text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'C6: the renderer and the completeness helper are service_role only'; END IF;
+
+  RAISE NOTICE 'PASS C: part completeness per service and the read-only renderer';
+END $$;
+
 -- ===== END OF SECTIONS =====
 DO $$ BEGIN RAISE EXCEPTION 'ALL PASS (rolled back on purpose)'; END $$;
 ROLLBACK;

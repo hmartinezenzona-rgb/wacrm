@@ -76,6 +76,15 @@ BEGIN
   UPDATE cerebro_config SET valor = p_modo WHERE clave = 'pedido_borrador_modo';
 END $f$;
 
+-- The lock map is immutable for automation (096 trigger); a human write is asserted.
+CREATE FUNCTION pg_temp.t441_lock(p_op uuid) RETURNS void
+LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('wacrm.origin', 'admin', true);
+  UPDATE remittance_operations SET admin_locked_fields = '{"beneficiaries": true}' WHERE id = p_op;
+  PERFORM set_config('wacrm.origin', '', true);
+END $f$;
+
 CREATE FUNCTION pg_temp.t441_rows_cards(p_n int, p_monto numeric) RETURNS jsonb
 LANGUAGE plpgsql AS $f$
 DECLARE v_out jsonb := '[]'::jsonb; v_i int;
@@ -124,7 +133,7 @@ BEGIN
   PERFORM pg_temp.t441_dato(v_d, v_locked, 'tarjeta', '9200000000000004');
   PERFORM pg_temp.t441_dato(v_d, v_locked, 'celular', '59900004');
   v_op := pg_temp.t441_op(v_conv, greatest(v_min, 1));
-  UPDATE remittance_operations SET admin_locked_fields = '{"beneficiaries": true}' WHERE id = v_op;
+  PERFORM pg_temp.t441_lock(v_op);
   UPDATE cerebro_borrador_parte SET operacion_id = v_op WHERE id = v_locked;
   -- complete zelle part
   v_zelle := pg_temp.t441_parte(v_d, 5, 'zelle', 100000);
@@ -231,7 +240,7 @@ BEGIN
   IF v_count <> 6 THEN RAISE EXCEPTION 'B4: expected 6 vigente rows, got %', v_count; END IF;
 
   -- admin lock: protected_recipient, no write
-  UPDATE remittance_operations SET admin_locked_fields = '{"beneficiaries": true}' WHERE id = v_op;
+  PERFORM pg_temp.t441_lock(v_op);
   v_res := public._cerebro_escribir_destinatarios(v_conv, v_op, pg_temp.t441_rows_cards(2, 7000), 'test');
   IF (v_res ->> 'resultado') <> 'protected_recipient' THEN
     RAISE EXCEPTION 'B5: an admin-locked op must report protected_recipient, got %', v_res; END IF;
@@ -545,9 +554,6 @@ BEGIN
 
   PERFORM pg_temp.t441_modo('off');
 END $$;
-
--- RED probe (441a): the helper must exist.
-DO $$ BEGIN PERFORM public._cerebro_borrador_partes_materializables(gen_random_uuid()); END $$;
 
 DO $$ BEGIN RAISE EXCEPTION 'ALL PASS (rolled back on purpose)'; END $$;
 ROLLBACK;

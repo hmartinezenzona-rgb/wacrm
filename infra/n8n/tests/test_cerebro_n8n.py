@@ -51,6 +51,7 @@ class Stub:
                                       [{"id": "n8", "name": "solo_produccion", "type": "t", "parameters": {}}]),
         }
         self.puts = []  # (wid, body, backup_files_at_put_time)
+        self.calls = []  # (method, path) for every request the CLI made
         self.activate_on_put = True
         self.requests = 0
         self.redirect_to = None
@@ -81,6 +82,7 @@ class Stub:
 
             def do_GET(self):
                 stub.requests += 1
+                stub.calls.append(("GET", self.path))
                 if stub.redirect_to:
                     self.send_response(302)
                     self.send_header("Location", stub.redirect_to)
@@ -96,6 +98,7 @@ class Stub:
 
             def do_PUT(self):
                 stub.requests += 1
+                stub.calls.append(("PUT", self.path))
                 if not self._auth():
                     return
                 wid = self._wid()
@@ -110,6 +113,11 @@ class Stub:
                 if stub.activate_on_put:
                     wf["activeVersionId"] = wf["versionId"]
                 self._send(200, copy.deepcopy(wf))
+
+            def do_POST(self):
+                stub.requests += 1
+                stub.calls.append(("POST", self.path))
+                self._send(404, {"message": "no such route"})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
@@ -330,6 +338,164 @@ class CerebroTest(unittest.TestCase):
         r = self.run_cli("restaurar", "staging", str(path), "--esperado", "v1-U52")
         self.assertNotEqual(r.returncode, 0)
 
+
+    # --- publicar-bloque ---
+    BLOCK = (
+        "const pre = 1;\n"
+        "// <pedido-borrador:items>\n"
+        "viejo();\n"
+        "// </pedido-borrador:items>\n"
+        "const post = 2;\n"
+    )
+    BLOCK_CHANGED = (
+        "const pre = 1;\n"
+        "// <pedido-borrador:items>\n"
+        "nuevo();\n"
+        "// </pedido-borrador:items>\n"
+        "const post = 2;\n"
+    )
+
+    def _set_block_node(self, wid, code, name="Snapshot final"):
+        """Add (or replace) the Code node that carries the marked block."""
+        wf = self.stub.workflows[wid]
+        wf["nodes"] = [n for n in wf["nodes"] if n["name"] != name]
+        wf["nodes"].append({"id": "blk", "name": name, "type": "n8n-nodes-base.code",
+                            "parameters": {"jsCode": code}})
+        return wf
+
+    def block_md5(self, wid, name="Snapshot final"):
+        node = next(n for n in self.stub.workflows[wid]["nodes"] if n["name"] == name)
+        return md5(node["parameters"]["jsCode"])
+
+    def write_block_file(self, body):
+        path = self.backups.parent / "bloque.jscode"
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def write_respaldo(self, wid=STAGING):
+        path = self.backups.parent / f"respaldo-{wid}.json"
+        path.write_text(json.dumps(make_workflow(wid, "return 'x';", "SELECT 1")))
+        return path
+
+    def publicar_bloque(self, *args):
+        return self.run_cli("publicar-bloque", "staging", *args)
+
+    def test_publicar_bloque_replaces_only_the_marked_text(self):
+        self._set_block_node(STAGING, self.BLOCK)
+        archivo = self.write_block_file("nuevo();\n")
+        respaldo = self.write_respaldo()
+        r = self.publicar_bloque(
+            "--nodo", "Snapshot final", "--marcador", "pedido-borrador:items",
+            "--archivo", str(archivo), "--esperado", self.block_md5(STAGING)[:8],
+            "--respaldo", str(respaldo),
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.stub.puts), 1)
+        wid, body, backups_at_put = self.stub.puts[0]
+        self.assertEqual(wid, STAGING)
+        self.assertEqual(set(body), {"name", "nodes", "connections", "settings"})
+        node = next(n for n in body["nodes"] if n["name"] == "Snapshot final")
+        self.assertEqual(node["parameters"]["jsCode"], self.BLOCK_CHANGED)
+        self.assertTrue(node["parameters"]["jsCode"].startswith(
+            "const pre = 1;\n// <pedido-borrador:items>"))
+        self.assertTrue(node["parameters"]["jsCode"].endswith(
+            "// </pedido-borrador:items>\nconst post = 2;\n"))
+        other = next(n for n in body["nodes"] if n["name"] == "Decisor")
+        self.assertEqual(other["parameters"]["jsCode"], "return 'staging-old';")
+        self.assertIn("OK", r.stdout)
+        # never executes the workflow: only the workflow API is touched
+        self.assertTrue(all(path.startswith("/api/v1/workflows/") for _, path in self.stub.calls),
+                        self.stub.calls)
+        self.assertNotIn("POST", [method for method, _ in self.stub.calls], self.stub.calls)
+
+    def test_publicar_bloque_refuses_when_a_marker_is_missing(self):
+        self._set_block_node(STAGING, "const pre = 1;\n// <pedido-borrador:items>\nviejo();\n")
+        archivo = self.write_block_file("nuevo();\n")
+        respaldo = self.write_respaldo()
+        r = self.publicar_bloque(
+            "--nodo", "Snapshot final", "--marcador", "pedido-borrador:items",
+            "--archivo", str(archivo), "--esperado", self.block_md5(STAGING)[:8],
+            "--respaldo", str(respaldo),
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("REFUSED", r.stdout + r.stderr)
+        self.assertEqual(self.stub.puts, [])
+
+    def test_publicar_bloque_refuses_a_duplicated_marker(self):
+        duplicated = self.BLOCK + "// <pedido-borrador:items>\notra();\n// </pedido-borrador:items>\n"
+        self._set_block_node(STAGING, duplicated)
+        archivo = self.write_block_file("nuevo();\n")
+        respaldo = self.write_respaldo()
+        r = self.publicar_bloque(
+            "--nodo", "Snapshot final", "--marcador", "pedido-borrador:items",
+            "--archivo", str(archivo), "--esperado", self.block_md5(STAGING)[:8],
+            "--respaldo", str(respaldo),
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("REFUSED", r.stdout + r.stderr)
+        self.assertEqual(self.stub.puts, [])
+
+    def test_publicar_bloque_refuses_when_esperado_does_not_match_live_md5(self):
+        self._set_block_node(STAGING, self.BLOCK)
+        archivo = self.write_block_file("nuevo();\n")
+        respaldo = self.write_respaldo()
+        r = self.publicar_bloque(
+            "--nodo", "Snapshot final", "--marcador", "pedido-borrador:items",
+            "--archivo", str(archivo), "--esperado", "00000000",
+            "--respaldo", str(respaldo),
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("REFUSED", r.stdout + r.stderr)
+        self.assertEqual(self.stub.puts, [])
+
+    def test_publicar_bloque_is_idempotent_when_unchanged(self):
+        self._set_block_node(STAGING, self.BLOCK_CHANGED)
+        archivo = self.write_block_file("nuevo();\n")
+        respaldo = self.write_respaldo()
+        r = self.publicar_bloque(
+            "--nodo", "Snapshot final", "--marcador", "pedido-borrador:items",
+            "--archivo", str(archivo), "--esperado", self.block_md5(STAGING)[:8],
+            "--respaldo", str(respaldo),
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("UNCHANGED", r.stdout)
+        self.assertEqual(self.stub.puts, [])
+
+    def test_publicar_bloque_requires_an_existing_respaldo_path(self):
+        self._set_block_node(STAGING, self.BLOCK)
+        archivo = self.write_block_file("nuevo();\n")
+        r = self.publicar_bloque(
+            "--nodo", "Snapshot final", "--marcador", "pedido-borrador:items",
+            "--archivo", str(archivo), "--esperado", self.block_md5(STAGING)[:8],
+            "--respaldo", str(self.backups.parent / "no-existe.json"),
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("REFUSED", r.stdout + r.stderr)
+        self.assertEqual(self.stub.puts, [])
+
+    def test_publicar_bloque_requires_the_respaldo_option(self):
+        self._set_block_node(STAGING, self.BLOCK)
+        archivo = self.write_block_file("nuevo();\n")
+        r = self.publicar_bloque(
+            "--nodo", "Snapshot final", "--marcador", "pedido-borrador:items",
+            "--archivo", str(archivo), "--esperado", self.block_md5(STAGING)[:8],
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--respaldo", r.stderr)
+        self.assertEqual(self.stub.puts, [])
+
+    def test_publicar_bloque_refuses_an_unknown_node(self):
+        self._set_block_node(STAGING, self.BLOCK)
+        archivo = self.write_block_file("nuevo();\n")
+        respaldo = self.write_respaldo()
+        r = self.publicar_bloque(
+            "--nodo", "Nodo inexistente", "--marcador", "pedido-borrador:items",
+            "--archivo", str(archivo), "--esperado", self.block_md5(STAGING)[:8],
+            "--respaldo", str(respaldo),
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("expected exactly one 'Nodo inexistente' node", r.stderr)
+        self.assertEqual(self.stub.puts, [])
 
     # --- verificar-prompt ---
     def _agent_workflow(self, wid, system_message, connected=(), existing=()):

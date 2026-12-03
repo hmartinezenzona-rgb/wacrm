@@ -131,6 +131,54 @@ def find_decisor_node(workflow: dict) -> dict:
     return matches[0]
 
 
+def find_node(workflow: dict, name: str) -> dict:
+    """Return the single node with this name. Exit 1 if not exactly one."""
+    matches = [n for n in workflow.get("nodes", []) if n.get("name") == name]
+    if len(matches) != 1:
+        print(
+            f"error: expected exactly one '{name}' node, found {len(matches)}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return matches[0]
+
+
+class MarkerError(Exception):
+    """A marked block is missing, duplicated or malformed."""
+
+
+def marker_bounds(code: str, marker: str) -> tuple[int, int]:
+    """Return the offsets of the text strictly between the two marker comments.
+
+    The markers are ``// <marker>`` and ``// </marker>``. The text between them is
+    the only part a publish may rewrite, so any ambiguity is a refusal.
+    """
+    open_marker = f"// <{marker}>"
+    close_marker = f"// </{marker}>"
+    n_open = code.count(open_marker)
+    n_close = code.count(close_marker)
+    if n_open == 0 or n_close == 0:
+        raise MarkerError(
+            f"marker '{marker}' is missing (open={n_open}, close={n_close})"
+        )
+    if n_open > 1 or n_close > 1:
+        raise MarkerError(
+            f"marker '{marker}' is duplicated (open={n_open}, close={n_close})"
+        )
+    start = code.index(open_marker) + len(open_marker)
+    end = code.index(close_marker)
+    if start > end:
+        raise MarkerError(f"marker '{marker}' closes before it opens")
+    return start, end
+
+
+def replace_marker_block(code: str, marker: str, body: str) -> str:
+    """Replace only the text between the marker comments, keeping both markers."""
+    start, end = marker_bounds(code, marker)
+    inner = "\n" + body.strip("\n") + "\n"
+    return code[:start] + inner + code[end:]
+
+
 def md5_text(text: str) -> str:
     """Return the md5 hex digest of a UTF-8 string."""
     return hashlib.md5(text.encode("utf-8")).hexdigest()
@@ -441,6 +489,87 @@ def cmd_publicar_decisor(args) -> int:
     return 0
 
 
+def cmd_publicar_bloque(args) -> int:
+    """Replace one marked block inside a Code node, guarded by a fresh md5 and a backup.
+
+    Only the text between ``// <marker>`` and ``// </marker>`` changes. The command
+    refuses when a marker is missing or duplicated, when ``--esperado`` does not
+    match the live node md5, or when ``--respaldo`` is not an existing backup file.
+    It never runs the workflow.
+    """
+    wid = resolve_env(args.env)
+    check_esperado(args.esperado)
+
+    # A backup must already exist: the operator runs `respaldo <env>` first.
+    respaldo = Path(args.respaldo)
+    if not respaldo.is_file():
+        print(f"REFUSED: --respaldo must point to an existing backup file: {respaldo}")
+        return 2
+
+    archivo = Path(args.archivo)
+    if not archivo.is_file():
+        print(f"error: block file not found: {archivo}", file=sys.stderr)
+        return 1
+    body = archivo.read_text(encoding="utf-8")
+
+    api_key = load_api_key()
+    base = get_base_url()
+    wf = api_request("GET", f"/api/v1/workflows/{wid}", base, api_key)
+
+    node = find_node(wf, args.nodo)
+    params = node.get("parameters") or {}
+    code = params.get("jsCode")
+    if code is None:
+        print(f"REFUSED: node '{args.nodo}' has no jsCode", file=sys.stderr)
+        return 2
+
+    live_md5 = md5_text(code)
+    if not live_md5.startswith(args.esperado):
+        print(
+            f"REFUSED: live md5 of '{args.nodo}' ({live_md5[:8]}) does not start "
+            f"with '{args.esperado}'"
+        )
+        return 2
+
+    try:
+        new_code = replace_marker_block(code, args.marcador, body)
+    except MarkerError as exc:
+        print(f"REFUSED: {exc}")
+        return 2
+
+    if new_code == code:
+        print("UNCHANGED: the marked block already matches the file")
+        return 0
+
+    params["jsCode"] = new_code
+    payload = {
+        "name": wf["name"],
+        "nodes": wf["nodes"],
+        "connections": wf["connections"],
+        "settings": wf.get("settings", {}),
+    }
+    api_request("PUT", f"/api/v1/workflows/{wid}", base, api_key, body=payload)
+
+    wf2 = api_request("GET", f"/api/v1/workflows/{wid}", base, api_key)
+    node2 = find_node(wf2, args.nodo)
+    errors: list[str] = []
+    if md5_text(node2["parameters"]["jsCode"]) != md5_text(new_code):
+        errors.append("block content does not match the file after publish")
+    if wf2["versionId"] != wf2["activeVersionId"]:
+        errors.append(
+            f"activeVersionId mismatch: versionId={wf2['versionId']} "
+            f"activeVersionId={wf2['activeVersionId']}"
+        )
+    if errors:
+        for err in errors:
+            print(f"error: {err}", file=sys.stderr)
+        return 1
+
+    print(f"versionId: {wf2['versionId']}")
+    print("OK")
+    return 0
+
+
 def cmd_restaurar(args) -> int:
     """Restore a workflow from a backup file after safety checks."""
     wid = resolve_env(args.env)
@@ -536,6 +665,18 @@ def main(argv=None) -> int:
     p_pub.add_argument("env", help="staging or produccion")
     p_pub.add_argument("--esperado", required=True, help="Expected md5 prefix of live Decisor")
 
+    p_bloque = sub.add_parser("publicar-bloque",
+                              help="Replace only a marked block inside a Code node")
+    p_bloque.add_argument("env", help="staging or produccion")
+    p_bloque.add_argument("--nodo", required=True, help="Exact node name holding the block")
+    p_bloque.add_argument("--marcador", default="pedido-borrador:items",
+                          help="Marker name between // <...> and // </...>")
+    p_bloque.add_argument("--archivo", required=True, help="File with the new block body")
+    p_bloque.add_argument("--esperado", required=True,
+                          help="Expected md5 prefix of the live node code")
+    p_bloque.add_argument("--respaldo", required=True,
+                          help="Existing backup path (run `respaldo <env>` first)")
+
     p_res = sub.add_parser("restaurar", help="Restore workflow from backup")
     p_res.add_argument("env", help="staging or produccion")
     p_res.add_argument("backup", help="Path to backup JSON file")
@@ -553,6 +694,7 @@ def main(argv=None) -> int:
         "verificar-prompt": cmd_verificar_prompt,
         "comparar": cmd_comparar,
         "publicar-decisor": cmd_publicar_decisor,
+        "publicar-bloque": cmd_publicar_bloque,
         "restaurar": cmd_restaurar,
     }
     return handlers[args.command](args)

@@ -11,6 +11,12 @@
 // become synthetic UUIDs; the only link back is a local key file that maps each synthetic id to the
 // 8-char prefix of the original, and that file is never committed.
 //
+// Pseudonymisation is CASE-WIDE, not per burst: the extractor runs for every original burst, the
+// sensitive set also includes every final recipient and any `sensiblesExtra` value supplied by the
+// operator (superseded recipients, readings outside the replayed bursts), and only then is any
+// burst's text masked. A value learned from a later burst is therefore never left raw in earlier
+// text, and one deterministic map keeps the same value under the same pseudonym everywhere.
+//
 // IMPORTANT: this module never opens a production connection. The owner has not authorized
 // production reads yet. The CLI consumes a read-only JSON dump produced by an operator who has that
 // authorization (the `CONSULTA_*` constants below print the exact queries). Wiring a live client is
@@ -31,7 +37,7 @@ import {
   CASO_SCHEMA,
   LLAVE_SCHEMA,
   Pseudonimizador,
-  paresSensibles,
+  paresDeSensibles,
   pseudonimizarTexto,
   recolectarSensibles,
   seudonimizarItems,
@@ -106,6 +112,12 @@ export interface DatosConversacion {
   wrong_class?: string | null;
   lotes: LoteDatos[];
   operaciones: OperacionFinal[];
+  /**
+   * Values known from outside the case's expected recipients (all-status rows, readings that
+   * fall outside the replayed bursts). They are masked in free text and checked by the leak
+   * detector, but never become an expected part.
+   */
+  sensiblesExtra?: DestinatarioSensible[];
   deposito?: { monto_gyd: number; lote_index: number } | null;
   ediciones_guionadas?: EdicionGuionada[];
   notas?: string | null;
@@ -205,16 +217,32 @@ export function construirCaso(
     t0 = marcas.length > 0 ? Math.min(...marcas) : 0;
   }
 
-  const todosLosItems: ItemBorrador[] = [];
-  const burst = datos.lotes.map((lote) => {
-    const eventos = lote.eventos ?? [];
-    const itemsRaw = itemsBorrador(
-      eventos,
+  // First pass: run the extractor once per original burst and collect the final recipients.
+  // Every burst is pseudonymised against this ONE case-wide sensitive set, so a value that
+  // only becomes known from a later burst (or from a final recipient) is masked everywhere.
+  const itemsPorLote: ItemBorrador[][] = datos.lotes.map((lote) =>
+    itemsBorrador(
+      lote.eventos ?? [],
       lote.lecturas ?? [],
       lote.transcripciones
-    );
-    todosLosItems.push(...itemsRaw);
-    const pares = paresSensibles(itemsRaw);
+    )
+  );
+  const destinatariosSensibles: DestinatarioSensible[] = [
+    ...(datos.sensiblesExtra ?? []),
+  ];
+  for (const operacion of datos.operaciones) {
+    for (const d of operacion.destinatarios ?? []) {
+      destinatariosSensibles.push(d);
+    }
+  }
+  const todosLosItems: ItemBorrador[] = itemsPorLote.flat();
+  const sensibles = recolectarSensibles(todosLosItems, destinatariosSensibles);
+  const pares = paresDeSensibles(sensibles);
+
+  // Second pass: pseudonymise every burst with the case-wide set and the same map.
+  const burst = datos.lotes.map((lote, indice) => {
+    const eventos = lote.eventos ?? [];
+    const itemsRaw = itemsPorLote[indice];
 
     const items: ItemReplay[] = seudonimizarItems(itemsRaw, pseudo, {
       idEvento: (v) => (v == null ? null : ids.id(`evento:${v}`)),
@@ -241,7 +269,6 @@ export function construirCaso(
     return { offset_inicio_s: offsetInicio, eventos: eventosReplay, items };
   });
 
-  const destinatariosSensibles: DestinatarioSensible[] = [];
   const partes: ParteComparada[] = [];
   const numerosRecarga: string[] = [];
   const numerosSaldo: string[] = [];
@@ -265,7 +292,6 @@ export function construirCaso(
         zelle_nombre: null,
       });
       for (const d of destinatarios) {
-        destinatariosSensibles.push(d);
         const numero = d.phone ?? d.zelle_account ?? d.card_number ?? null;
         if (numero != null) {
           const seudonimo = pseudo.seudonimo('celular', numero);
@@ -297,7 +323,6 @@ export function construirCaso(
     }
 
     for (const d of destinatarios) {
-      destinatariosSensibles.push(d);
       posicion += 1;
       const monto =
         d.monto_gyd ??
@@ -335,7 +360,6 @@ export function construirCaso(
     dudas: [],
   };
 
-  const sensibles = recolectarSensibles(todosLosItems, destinatariosSensibles);
   const llaves: EntradaLlave[] = dedupeLlaves([
     conversacion,
     contacto,

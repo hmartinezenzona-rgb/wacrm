@@ -9,7 +9,8 @@
 // The design (`design.md`, "Activation gate: stratified historical replay") freezes the synthetic
 // shapes: cards `920000000000NNNN`, Cuban phones `599000NN`, Zelle accounts `clienteN@example.com`,
 // holder names `Nombre N`. Amounts, currencies and role words are kept because they are not personal
-// data.
+// data. `paresDeSensibles` flattens a case-wide sensitive set into explicit replacement pairs, and the
+// holder-name pattern escapes each word before joining with whitespace so multi-word names match.
 import type { ItemBorrador, TipoItem } from '../snapshot/correr';
 
 export type Clasificacion = 'RIGHT' | 'WRONG' | 'ASKS';
@@ -311,6 +312,34 @@ export function seudonimizarItems(
   }));
 }
 
+/**
+ * Explicit replacement pairs for a case-wide `Sensibles` set. The category of a phone is
+ * recovered from its shape (a Cuban mobile is a `celular`, a US number is a Zelle account),
+ * because `Sensibles` groups both under `celulares`. Names are always `zelle_nombre`: the
+ * only place a holder name is safe to surface.
+ */
+export function paresDeSensibles(sensibles: Sensibles): ParSensible[] {
+  const pares: ParSensible[] = [];
+  for (const valor of sensibles.tarjetas) {
+    pares.push({ campo: 'tarjeta', valor });
+  }
+  for (const valor of sensibles.correos) {
+    pares.push({ campo: 'zelle_cuenta', valor });
+  }
+  for (const valor of sensibles.celulares) {
+    const d = normalizarCelular(valor) || soloDigitos(valor);
+    const campo: CampoPseudonimo =
+      d.length === 10 || (d.length === 11 && d[0] === '1')
+        ? 'zelle_cuenta'
+        : 'celular';
+    pares.push({ campo, valor });
+  }
+  for (const valor of sensibles.nombres) {
+    pares.push({ campo: 'zelle_nombre', valor });
+  }
+  return pares;
+}
+
 /** Distinct sensitive values found in the item stream, in order of first appearance. */
 export function paresSensibles(items: ItemBorrador[]): ParSensible[] {
   const pares: ParSensible[] = [];
@@ -348,10 +377,14 @@ function patronDe(campo: CampoPseudonimo, valor: string): RegExp {
     const cuerpo = clave.split('').join('[\\s()._-]*');
     return new RegExp(`(?<!\\d)(?:\\+?1[\\s()._-]*)?${cuerpo}(?!\\d)`, 'g');
   }
-  return new RegExp(
-    escaparRegex(String(valor).trim().replace(/\s+/g, '\\s+')),
-    'gi'
-  );
+  // Escape each word first, then join with `\s+`; escaping the joined string would
+  // turn the whitespace placeholder into a literal backslash-s and never match.
+  const cuerpo = String(valor)
+    .trim()
+    .split(/\s+/)
+    .map(escaparRegex)
+    .join('\\s+');
+  return new RegExp(cuerpo, 'gi');
 }
 
 function barrerRestos(texto: string, pseudo: Pseudonimizador): string {

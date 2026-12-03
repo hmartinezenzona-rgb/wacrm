@@ -1,0 +1,2 @@
+-- ROLLBACK 444 -- restores the pause helper captured from the live 390 body.
+-- RED stub: header only. The green commit restores the exact pre-444 body.

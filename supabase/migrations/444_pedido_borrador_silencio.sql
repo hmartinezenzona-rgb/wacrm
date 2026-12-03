@@ -1,0 +1,7 @@
+-- 444 -- order draft (F2), ingestion-triggered materialization while the bot is
+-- silent because a human of the team attends the conversation.
+--
+-- RED stub: header only. The green commit restates the pause helper so the
+-- single writer (and only it) is exempt from the pause refusal.
+--
+-- Rollback: ROLLBACK-444-pedido-borrador-silencio.sql

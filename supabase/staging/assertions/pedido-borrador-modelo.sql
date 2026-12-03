@@ -174,6 +174,9 @@ DECLARE
   v_old_op uuid; v_h_op text; v_h_ben text; v_n_audit int;
   v_h_op2 text; v_h_ben2 text; v_n_audit2 int;
 BEGIN
+  IF to_regprocedure('public._cerebro_borrador_tiene_deposito(uuid)') IS NULL THEN
+    RAISE NOTICE 'SKIP B: 437b not applied'; RETURN;
+  END IF;
   SELECT p.user_id, p.account_id INTO v_user, v_acc
     FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id
    ORDER BY (p.account_role = 'owner') DESC LIMIT 1;
@@ -425,6 +428,9 @@ DECLARE
   v_h_d2 text; v_h_p2 text; v_h_dt2 text;
   v_msg jsonb; v_i int; v_len int;
 BEGIN
+  IF to_regprocedure('public._cerebro_borrador_parte_completa(uuid)') IS NULL THEN
+    RAISE NOTICE 'SKIP C: 437c not applied'; RETURN;
+  END IF;
   SELECT p.user_id, p.account_id INTO v_user, v_acc
     FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id
    ORDER BY (p.account_role = 'owner') DESC LIMIT 1;
@@ -616,6 +622,9 @@ DECLARE
   v_since timestamptz; v_future timestamptz;
   v_sal jsonb;
 BEGIN
+  IF to_regprocedure('public.cerebro_borrador_registrar_fallo(uuid,text,text,text,boolean)') IS NULL THEN
+    RAISE NOTICE 'SKIP D: 437d not applied'; RETURN;
+  END IF;
   SELECT p.user_id, p.account_id INTO v_user, v_acc
     FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id
    ORDER BY (p.account_role = 'owner') DESC LIMIT 1;

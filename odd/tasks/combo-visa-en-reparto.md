@@ -46,12 +46,17 @@ deposit takes the other operation.
 - [x] T2 Migration 436 + ROLLBACK; assertion `registrar-envio-combo-visa`
   (A-D: combo then card, card then combo, visa then card, card then visa) green;
   staging cycle dry-run/apply/assertion/rollback OK.
-- [ ] T3 Related assertions for `cerebro_registrar_envio` with the 436 rollback
-  as the base.
+- [x] T3 Related assertions for `cerebro_registrar_envio` with the 436 rollback
+  as the base: 8 SAME; `registrar-envio-combo-visa` is the migration's own
+  assertion (its base has no wrapper, expected) and `registrar-envio-cotizacion`
+  hit a transient network drop and passed when re-run.
 - [x] T4 Staging workflow `aa853d2b`: `registrar_destinatario_combo` ->
   `cerebro_combo_con_plan`, `abrir_extension_visa` -> `cerebro_visa_con_plan`;
   `verificar-prompt` OK.
-- [ ] T5 Production, after the owner's go-ahead.
+- [x] T5 Production (owner go-ahead 2026-12-03): migration 436 applied
+  (`20261203164829`) and `VERIFICADO: 4/4`; workflow `287575cd` active, 128
+  nodes, Decisor `5df386e3`, repo md5 match, `verificar-prompt` OK. Backup
+  `produccion-...-9d45adec-...-20261203-104842.json`.
 
 ## Checks
 

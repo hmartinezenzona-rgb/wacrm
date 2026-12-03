@@ -23,6 +23,16 @@ BEGIN
   RETURN v_conv;
 END $f$;
 
+CREATE FUNCTION pg_temp.t441_event(p_conv uuid, p_tipo text, p_contenido text, p_wamid text,
+                                    p_ts timestamptz DEFAULT now()) RETURNS bigint
+LANGUAGE plpgsql AS $f$
+DECLARE v_id bigint;
+BEGIN
+  INSERT INTO session_events (conversation_id, contact_phone, tipo, contenido, whatsapp_message_id, creado_at)
+  VALUES (p_conv, 'test441', p_tipo, p_contenido, p_wamid, p_ts) RETURNING id INTO v_id;
+  RETURN v_id;
+END $f$;
+
 CREATE FUNCTION pg_temp.t441_op(p_conv uuid, p_amount numeric,
                                 p_service text DEFAULT 'remesa',
                                 p_delivery text DEFAULT 'cuban_card',
@@ -487,15 +497,105 @@ BEGIN
   PERFORM pg_temp.t441_modo('off');
 END $$;
 
--- ── §F 441c: ingest wiring (D-3), deferred until 439d ────────────────────────
+-- ── §F 441c: ingest wiring (D-3) ─────────────────────────────────────────────
 DO $$
+DECLARE
+  v_user uuid; v_acc uuid;
+  v_conv uuid; v_ev bigint; v_dep uuid; v_amt numeric;
+  v_items jsonb; v_res jsonb; v_res2 jsonb;
+  v_ben1 int; v_ops1 int; v_ben2 int; v_ops2 int;
+  v_conv2 uuid; v_ev2 bigint; v_dep2 uuid; v_items2 jsonb; v_res_s jsonb;
 BEGIN
-  IF to_regprocedure('public.cerebro_borrador_ingrir(uuid,jsonb,text)') IS NULL THEN
-    RAISE NOTICE 'SKIP F: 439d not applied (D-3 wiring asserted there when it lands)'; RETURN;
+  IF to_regprocedure('public.cerebro_borrador_ingerir(uuid,jsonb,text)') IS NULL THEN
+    RAISE NOTICE 'SKIP F: 439d not applied'; RETURN;
   END IF;
-  -- 439d owns the wiring call; 441c only proves the writer it calls works (sections
-  -- C-E). No case here until 439d exists.
-  RAISE NOTICE 'SKIP F: 439d present but its wiring is asserted in the 439 assertion';
+  SELECT p.user_id, p.account_id INTO v_user, v_acc
+    FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id
+   ORDER BY (p.account_role = 'owner') DESC LIMIT 1;
+  v_amt := public._cerebro_minimo_servicio('cuban_card') + 1;
+
+  -- (a) activo + verified deposit + complete part -> materialized in the SAME call
+  PERFORM pg_temp.t441_modo('activo');
+  v_conv := pg_temp.t441_conv(v_user, v_acc, '59904416001');
+  v_ev := pg_temp.t441_event(v_conv, 'text',
+            'mi tarjeta 9200 0000 0000 0021 y el telefono 59900021, mando ' || v_amt::text,
+            'wamid.441f.1');
+  v_dep := pg_temp.t441_op(v_conv, v_amt);
+  PERFORM pg_temp.t441_dep(v_dep, v_amt, 'F1');
+  v_items := jsonb_build_array(
+    jsonb_build_object('evento_id', v_ev, 'wamid', 'wamid.441f.1', 'ts', now(), 'orden', 0,
+                       'origen', 'text', 'tipo', 'tarjeta', 'valor', '9200000000000021'),
+    jsonb_build_object('evento_id', v_ev, 'wamid', 'wamid.441f.1', 'ts', now(), 'orden', 1,
+                       'origen', 'text', 'tipo', 'celular', 'valor', '59900021'),
+    jsonb_build_object('evento_id', v_ev, 'wamid', 'wamid.441f.1', 'ts', now(), 'orden', 2,
+                       'origen', 'text', 'tipo', 'monto', 'valor', v_amt::text, 'moneda', 'GYD'));
+  v_res := public.cerebro_borrador_ingerir(v_conv, v_items, 'execF1');
+  IF v_res -> 'materializacion' IS NULL
+     OR (v_res -> 'materializacion' ->> 'resultado') <> 'written' THEN
+    RAISE EXCEPTION 'F1: activo + verified deposit + complete part must materialize in the same call, got %', v_res -> 'materializacion';
+  END IF;
+  SELECT count(*) INTO v_ben1
+    FROM remittance_beneficiaries b JOIN remittance_operations o ON o.id = b.operation_id
+   WHERE o.conversation_id = v_conv AND b.status = 'vigente'
+     AND b.card_number = '9200000000000021' AND b.phone = '59900021';
+  IF v_ben1 <> 1 THEN RAISE EXCEPTION 'F1: the writer must write one card recipient, got %', v_ben1; END IF;
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_parte p
+                   JOIN cerebro_borrador b ON b.id = p.borrador_id
+                  WHERE b.conversation_id = v_conv AND p.materializada_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'F1: the part must be stamped materialized'; END IF;
+  SELECT count(*) INTO v_ops1 FROM remittance_operations WHERE conversation_id = v_conv;
+
+  -- (c) a replayed ingest is idempotent: unchanged and no new rows
+  v_res2 := public.cerebro_borrador_ingerir(v_conv, v_items, 'execF1b');
+  IF v_res2 -> 'materializacion' IS NULL
+     OR (v_res2 -> 'materializacion' ->> 'resultado') <> 'unchanged' THEN
+    RAISE EXCEPTION 'F2: a replayed ingest must report unchanged, got %', v_res2 -> 'materializacion'; END IF;
+  IF coalesce((v_res2 ->> 'duplicados')::int, 0) < 1 THEN
+    RAISE EXCEPTION 'F2: a replayed ingest must report duplicate items, got %', v_res2 ->> 'duplicados'; END IF;
+  SELECT count(*) INTO v_ben2
+    FROM remittance_beneficiaries b JOIN remittance_operations o ON o.id = b.operation_id
+   WHERE o.conversation_id = v_conv AND b.status = 'vigente'
+     AND b.card_number = '9200000000000021';
+  SELECT count(*) INTO v_ops2 FROM remittance_operations WHERE conversation_id = v_conv;
+  IF v_ben2 <> 1 OR v_ops2 <> v_ops1 THEN
+    RAISE EXCEPTION 'F2: a replay must not duplicate rows (ben %/%, ops %/%)', v_ben2, v_ben1, v_ops2, v_ops1; END IF;
+
+  -- (b) sombra: ingestion writes draft rows only; the writer is never called
+  PERFORM pg_temp.t441_modo('sombra');
+  v_conv2 := pg_temp.t441_conv(v_user, v_acc, '59904416002');
+  v_ev2 := pg_temp.t441_event(v_conv2, 'text',
+             'tarjeta 9200 0000 0000 0022 telefono 59900022, ' || v_amt::text,
+             'wamid.441f.2');
+  v_dep2 := pg_temp.t441_op(v_conv2, v_amt);
+  PERFORM pg_temp.t441_dep(v_dep2, v_amt, 'F3');
+  v_items2 := jsonb_build_array(
+    jsonb_build_object('evento_id', v_ev2, 'wamid', 'wamid.441f.2', 'ts', now(), 'orden', 0,
+                       'origen', 'text', 'tipo', 'tarjeta', 'valor', '9200000000000022'),
+    jsonb_build_object('evento_id', v_ev2, 'wamid', 'wamid.441f.2', 'ts', now(), 'orden', 1,
+                       'origen', 'text', 'tipo', 'celular', 'valor', '59900022'),
+    jsonb_build_object('evento_id', v_ev2, 'wamid', 'wamid.441f.2', 'ts', now(), 'orden', 2,
+                       'origen', 'text', 'tipo', 'monto', 'valor', v_amt::text, 'moneda', 'GYD'));
+  v_res_s := public.cerebro_borrador_ingerir(v_conv2, v_items2, 'execF3');
+  -- The render always carries a default `materializacion`; the proof the writer was
+  -- not called is that a complete part over a verified deposit stayed unwritten.
+  IF (v_res_s ->> 'modo') <> 'sombra' THEN
+    RAISE EXCEPTION 'F3: expected modo sombra, got %', v_res_s ->> 'modo'; END IF;
+  IF EXISTS (SELECT 1 FROM remittance_beneficiaries b
+               JOIN remittance_operations o ON o.id = b.operation_id
+              WHERE o.conversation_id = v_conv2) THEN
+    RAISE EXCEPTION 'F3: sombra must not write a recipient'; END IF;
+  IF (SELECT count(*) FROM remittance_operations WHERE conversation_id = v_conv2) <> 1 THEN
+    RAISE EXCEPTION 'F3: sombra must not open an operation beyond the deposit one'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_parte p
+                   JOIN cerebro_borrador b ON b.id = p.borrador_id
+                  WHERE b.conversation_id = v_conv2 AND p.servicio = 'cuban_card') THEN
+    RAISE EXCEPTION 'F3: sombra must still write the draft part'; END IF;
+  IF EXISTS (SELECT 1 FROM cerebro_borrador_parte p
+               JOIN cerebro_borrador b ON b.id = p.borrador_id
+              WHERE b.conversation_id = v_conv2 AND p.materializada_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'F3: sombra must not materialize the part'; END IF;
+
+  PERFORM pg_temp.t441_modo('off');
 END $$;
 
 -- ── §G 441c: old operations are not touched implicitly ───────────────────────

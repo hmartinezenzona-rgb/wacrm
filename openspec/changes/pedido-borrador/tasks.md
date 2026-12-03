@@ -52,12 +52,24 @@ Chain strategy: stacked-to-main
 
 ## WU0 - Foundation (serial, orchestrator, ~30 min)
 
-- [ ] WU0.1 Commit the SDD artifacts `openspec/changes/pedido-borrador/` (proposal, exploration, specs, design, tasks) as docs-only PR P00. RED: n/a (docs). GREEN: `git diff --shortstat` shows markdown only. Recommend `size:exception` (pure documentation) or keep local; not on the critical path. ~1,800
-- [ ] WU0.2 Reserve migration numbers 437-446 (suffixes included). Depends: none. RED: scan finds a clash on any number. GREEN: scan clean: `git for-each-ref --format='%(refname)' refs/heads | while read r; do git ls-tree --name-only "$r" supabase/migrations/; done | grep -oE '[0-9]{3}[a-z]?_' | sort -u | tail -20` plus `git worktree list`; production names are re-checked by `previa` at the gate. ~0
-- [ ] WU0.3 Create the local reservation branch `feat/pedido-borrador-reserva` holding header-only `supabase/migrations/437_reservado_pedido_borrador.sql` ... `446_reservado_pedido_borrador.sql` (plain `NNN_` names so other sessions' scanners see the numbers). Keep the branch until the last F3 PR merges (the letter-suffixed names are invisible to the documented `[0-9]{3}_` scan). Never PR it. ~20
-- [ ] WU0.4 Create the 11 writer worktrees `git worktree add /home/onlinefreedom/wacrm-worktrees/pedido-borrador-wuN -b feat/pedido-borrador-wuN origin/master` (N = 1,2,3,4,5,6,7,8,9,14,15; WU12/13 later). Verify each is clean and on `origin/master` (`git -C <wt> status -sb`). ~0
-- [ ] WU0.5 Capture the staging baseline of related assertions BEFORE any apply: run every assertion matching `'registrar-envio\|reparto\|writer-gates\|silent-capture\|beneficiario-parcial\|saldo\|recarga\|verificar\|forzar\|deposit\|zelle'` once through `Q`, keep the list of pre-existing failures in `$TMPDIR/baseline-related.txt` (outside the repo) so later `DIFF` lines are judged against it. ~0
-- [ ] WU0.6 Freeze the contract: DDL, function signatures, item / edit / render contracts and reason codes in `design.md` are the single source; a change request goes back to the design owner. Record the decision in the apply progress note. ~0
+- [x] WU0.1 Commit the SDD artifacts `openspec/changes/pedido-borrador/` (proposal, exploration, specs, design, tasks) as docs-only PR P00. RED: n/a (docs). GREEN: `git diff --shortstat` shows markdown only. Recommend `size:exception` (pure documentation) or keep local; not on the critical path. ~1,800
+- [x] WU0.2 Reserve migration numbers 437-446 (suffixes included). Depends: none. RED: scan finds a clash on any number. GREEN: scan clean: `git for-each-ref --format='%(refname)' refs/heads | while read r; do git ls-tree --name-only "$r" supabase/migrations/; done | grep -oE '[0-9]{3}[a-z]?_' | sort -u | tail -20` plus `git worktree list`; production names are re-checked by `previa` at the gate. ~0
+- [x] WU0.3 Create the local reservation branch `feat/pedido-borrador-reserva` holding header-only `supabase/migrations/437_reservado_pedido_borrador.sql` ... `446_reservado_pedido_borrador.sql` (plain `NNN_` names so other sessions' scanners see the numbers). Keep the branch until the last F3 PR merges (the letter-suffixed names are invisible to the documented `[0-9]{3}_` scan). Never PR it. ~20
+- [x] WU0.4 Create the 11 writer worktrees `git worktree add /home/onlinefreedom/wacrm-worktrees/pedido-borrador-wuN -b feat/pedido-borrador-wuN origin/master` (N = 1,2,3,4,5,6,7,8,9,14,15; WU12/13 later). Verify each is clean and on `origin/master` (`git -C <wt> status -sb`). ~0
+- [x] WU0.5 Capture the staging baseline of related assertions BEFORE any apply: run every assertion matching `'registrar-envio\|reparto\|writer-gates\|silent-capture\|beneficiario-parcial\|saldo\|recarga\|verificar\|forzar\|deposit\|zelle'` once through `Q`, keep the list of pre-existing failures in `$TMPDIR/baseline-related.txt` (outside the repo) so later `DIFF` lines are judged against it. ~0
+- [x] WU0.6 Freeze the contract: DDL, function signatures, item / edit / render contracts and reason codes in `design.md` are the single source; a change request goes back to the design owner. Record the decision in the apply progress note. ~0
+
+## Apply Progress
+
+### WU0 foundation - 2026-12-03 (owner-approved base change)
+- Base: writers and the PR chain branch from `feat/tema-neutro` (7fea266f), not `origin/master` (772e8397, frozen 2026-08-25 and 1,856 commits behind). Owner approved the change.
+- WU0.1: local docs-only commit `1818afb8` on `feat/pedido-borrador-p00-docs` (8 markdown files, 2,043 insertions). Not pushed and no PR yet; push/PR is the owner's decision.
+- WU0.2: number scan clean. Highest used numbers are 435/436; 437-446 are free across every local branch and the filesystem.
+- WU0.3: reservation branch `feat/pedido-borrador-reserva` at `c52c8f29`, ten header-only files `437_reservado_pedido_borrador.sql` through `446_reservado_pedido_borrador.sql`.
+- WU0.4: 11 writer worktrees created at `/home/onlinefreedom/wacrm-worktrees/pedido-borrador-wu{1..9,14,15}` on branches `feat/pedido-borrador-wuN`, all clean at 7fea266f.
+- WU0.5: staging baseline captured under `flock ~/.cache/wacrm-staging.lock`: 228 related assertions, 185 PASS, 43 FAIL. List: `/tmp/baseline-related.txt` (copy in `~/.cache/wacrm-pedido-borrador/baseline-related.txt`). The 43 are pre-existing and are the reference for later DIFFs; `live-baseline-parity.sql` prints a CAPTURE-mode notice instead of an ALL PASS marker and is informational.
+- WU0.6: contract frozen as design.md states (DDL, signatures, item/edit/render contracts, reason codes); changes go back to the design owner.
+
 
 ## WU1 - 437a-d model, lifecycle, render, reports (critical path)
 

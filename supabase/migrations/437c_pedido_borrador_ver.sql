@@ -9,7 +9,8 @@
 --     data, missing and doubtful items, customer messages, correction hints, the
 --     compact table and the customer summary). Cards are shown by last-4 only;
 --     phones in full; audio-origin values marked "(audio, confirma)". The surplus
---     line is wired in WU2.5 (D-1), so sobrante_gyd stays null here.
+--     is read at run time from _cerebro_borrador_verificar_suma (438): while 438
+--     is absent the check is skipped and sobrante_gyd stays null.
 
 CREATE OR REPLACE FUNCTION public._cerebro_borrador_parte_completa(p_parte uuid)
  RETURNS jsonb
@@ -135,6 +136,7 @@ DECLARE
   v_faltantes text[] := ARRAY[]::text[]; v_dudas text[] := ARRAY[]::text[];
   v_msgs jsonb := '[]'::jsonb; v_pistas jsonb := '[]'::jsonb;
   v_suma numeric := 0; v_p record; v_datos jsonb; v_comp jsonb;
+  v_suma_chk jsonb; v_sobrante numeric := 0;
   v_estado text; v_linea text; v_tabla text; v_resumen text;
   v_f text; v_dd record; v_c record; v_opts text; v_opt text;
   v_nums text; v_ultima int;
@@ -205,6 +207,15 @@ BEGIN
     v_resumen := v_resumen || E'\n' || v_linea;
   END LOOP;
 
+  -- (WU2.5 / D-1) The surplus is resolved at run time: 438 creates the checker.
+  IF to_regprocedure('public._cerebro_borrador_verificar_suma(uuid)') IS NOT NULL THEN
+    v_suma_chk := public._cerebro_borrador_verificar_suma(v_d.id);
+    v_sobrante := coalesce((v_suma_chk ->> 'sobrante_gyd')::numeric, 0);
+  END IF;
+  IF v_sobrante > 0 THEN
+    v_faltantes := v_faltantes || ('sobrante ' || trim_scale(v_sobrante) || ' GYD: destino pendiente')::text;
+  END IF;
+
   FOR v_p IN SELECT * FROM public.cerebro_borrador_dato
               WHERE borrador_id = v_d.id AND parte_id IS NULL
                 AND reemplazado_en IS NULL AND estado <> 'doubtful' ORDER BY id LOOP
@@ -269,7 +280,8 @@ BEGIN
     'deposito', jsonb_build_object('adjunto', coalesce((v_dep ->> 'adjunto')::boolean, false),
                                    'verificado', coalesce((v_dep ->> 'verificado')::boolean, false),
                                    'monto_gyd', v_dep -> 'monto_gyd'),
-    'total', jsonb_build_object('total_gyd', v_d.total_gyd, 'suma_partes_gyd', v_suma, 'sobrante_gyd', NULL),
+    'total', jsonb_build_object('total_gyd', v_d.total_gyd, 'suma_partes_gyd', v_suma,
+                                'sobrante_gyd', CASE WHEN v_sobrante > 0 THEN v_sobrante ELSE NULL END),
     'ultima_parte', v_ultima,
     'partes', v_partes, 'sueltos', v_sueltos,
     'faltantes', to_jsonb(v_faltantes), 'dudas', to_jsonb(v_dudas),

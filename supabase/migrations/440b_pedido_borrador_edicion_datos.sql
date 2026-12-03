@@ -54,7 +54,6 @@ DECLARE
   v_ts        timestamptz;
   v_q         timestamptz;
   v_new       bigint;
-  v_prev_id   bigint;
   v_recip     text[] := ARRAY['tarjeta','celular','nombre','zelle_cuenta','zelle_nombre',
                               'clabe','banco','direccion','tipo_mexico','numero_recarga'];
   v_campos    text[] := ARRAY['tarjeta','celular','nombre','zelle_cuenta','zelle_nombre',
@@ -105,30 +104,10 @@ BEGIN
       END IF;
     END IF;
 
-    -- 439a's registrar_dato inserts before it supersedes, which collides with
-    -- the partial unique index (parte_id, campo) on a second set of the same
-    -- field. Supersede the previous value here first; the audio-origin
-    -- upgrade candidate (same value, audio, given) is left for registrar_dato.
-    IF v_campo <> 'numero_recarga' THEN
-      SELECT d.id INTO v_prev_id
-        FROM public.cerebro_borrador_dato d
-       WHERE d.parte_id = v_parte AND d.campo = v_campo AND d.reemplazado_en IS NULL
-       ORDER BY d.id DESC LIMIT 1;
-      UPDATE public.cerebro_borrador_dato d
-         SET reemplazado_en = now()
-       WHERE d.parte_id = v_parte AND d.campo = v_campo AND d.reemplazado_en IS NULL
-         AND (d.valor <> v_val OR d.origen <> 'audio' OR d.estado <> 'given');
-    END IF;
-
     v_reg := public._cerebro_borrador_registrar_dato(
                p_borrador, v_parte, v_campo, p_edit ->> 'valor', 'given', 'agent',
                NULL, NULL, NULL, NULL, NULL, 0, NULL);
     IF NOT coalesce((v_reg ->> 'ok')::boolean, false) THEN RETURN v_reg; END IF;
-    IF v_prev_id IS NOT NULL THEN
-      UPDATE public.cerebro_borrador_dato
-         SET reemplazado_por = (v_reg ->> 'id')::bigint
-       WHERE id = v_prev_id AND reemplazado_en IS NOT NULL;
-    END IF;
     UPDATE public.cerebro_borrador SET ultima_parte_id = v_parte, actividad_at = now()
      WHERE id = p_borrador;
     RETURN jsonb_build_object('ok', true, 'op', 'fijar_dato', 'parte', v_parte, 'campo', v_campo);
@@ -150,34 +129,18 @@ BEGIN
     -- Provenance first, before the value is moved away from its old part.
     v_prov := public._cerebro_borrador_dato_del_cliente(v_conv, v_campo, p_edit ->> 'valor', NULL);
     IF NOT coalesce((v_prov ->> 'ok')::boolean, false) THEN RETURN v_prov; END IF;
-    -- Supersede the value wherever it currently sits outside the target part.
+    -- Supersede the value wherever it currently sits outside the target part;
+    -- registrar_dato owns the supersede on the target part itself.
     UPDATE public.cerebro_borrador_dato d
        SET reemplazado_en = now()
       FROM public.cerebro_borrador_parte p
      WHERE d.parte_id = p.id AND p.borrador_id = p_borrador
        AND p.id <> v_parte AND d.campo = v_campo
        AND d.reemplazado_en IS NULL AND d.valor = v_val;
-    -- Same index workaround as fijar_dato: clear the target's current value of
-    -- the field first (the audio-origin upgrade candidate is left alone).
-    IF v_campo <> 'numero_recarga' THEN
-      SELECT d.id INTO v_prev_id
-        FROM public.cerebro_borrador_dato d
-       WHERE d.parte_id = v_parte AND d.campo = v_campo AND d.reemplazado_en IS NULL
-       ORDER BY d.id DESC LIMIT 1;
-      UPDATE public.cerebro_borrador_dato d
-         SET reemplazado_en = now()
-       WHERE d.parte_id = v_parte AND d.campo = v_campo AND d.reemplazado_en IS NULL
-         AND (d.valor <> v_val OR d.origen <> 'audio' OR d.estado <> 'given');
-    END IF;
     v_reg := public._cerebro_borrador_registrar_dato(
                p_borrador, v_parte, v_campo, p_edit ->> 'valor', 'confirmed', 'agent',
                NULL, NULL, NULL, NULL, NULL, 0, NULL);
     IF NOT coalesce((v_reg ->> 'ok')::boolean, false) THEN RETURN v_reg; END IF;
-    IF v_prev_id IS NOT NULL THEN
-      UPDATE public.cerebro_borrador_dato
-         SET reemplazado_por = (v_reg ->> 'id')::bigint
-       WHERE id = v_prev_id AND reemplazado_en IS NOT NULL;
-    END IF;
     UPDATE public.cerebro_borrador SET ultima_parte_id = v_parte, actividad_at = now()
      WHERE id = p_borrador;
     RETURN jsonb_build_object('ok', true, 'op', 'mover_dato', 'parte', v_parte,

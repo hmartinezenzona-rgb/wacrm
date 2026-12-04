@@ -55,3 +55,47 @@ export function mapOutcome(result: RawResult): AttemptOutcome {
   if (obj.ok === false && SAFE_ERRORS.has(error)) return { state: "failed", errorCode: error, detail };
   return { state: "uncertain", errorCode: error, detail };
 }
+
+export type ValidationResult = { validated: boolean; avisos: string[]; errorCode?: string };
+
+const MAX_AVISOS = 5;
+const MAX_AVISO = 60;
+
+function pickAvisos(body: Record<string, unknown>): string[] {
+  const list = body.avisos ?? body.advertencias;
+  if (!Array.isArray(list)) return [];
+  const out: string[] = [];
+  for (const item of list) {
+    const raw =
+      typeof item === "string"
+        ? item
+        : typeof item === "object" && item !== null
+          ? ((item as Record<string, unknown>).codigo ?? (item as Record<string, unknown>).code ?? (item as Record<string, unknown>).aviso)
+          : undefined;
+    const clean = sanitizeDetail(raw)?.slice(0, MAX_AVISO);
+    if (clean) out.push(clean);
+    if (out.length >= MAX_AVISOS) break;
+  }
+  return out;
+}
+
+/** Maps EnZona's answer to POST /transferir/validar (validate-only mode). Nothing here ever means "money moved". */
+export function mapValidation(result: RawResult): ValidationResult {
+  switch (result.kind) {
+    case "not_configured":
+      return { validated: false, avisos: [], errorCode: "not_configured" };
+    case "timeout":
+      return { validated: false, avisos: [], errorCode: "timeout" };
+    case "network":
+      return { validated: false, avisos: [], errorCode: "network_error" };
+  }
+  const body = result.body;
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return { validated: false, avisos: [], errorCode: "invalid_response" };
+  }
+  const obj = body as Record<string, unknown>;
+  if (result.status === 200 && obj.ok === true) return { validated: true, avisos: pickAvisos(obj) };
+  if (obj.ok === true) return { validated: false, avisos: [], errorCode: "unexpected_status" };
+  const error = typeof obj.error === "string" && obj.error ? obj.error.slice(0, 100) : "unknown";
+  return { validated: false, avisos: [], errorCode: error };
+}

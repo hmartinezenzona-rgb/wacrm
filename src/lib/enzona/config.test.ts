@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { accountEnvKey, resolveAccountEndpoint } from "./config";
+import { accountEnvKey, enzonaSendMode, resolveAccountEndpoint } from "./config";
 
 afterEach(() => {
+  delete process.env.ENZONA_MODE;
   delete process.env.ENZONA_API_OSMANY_URL;
   delete process.env.ENZONA_API_OSMANY_KEY;
   delete process.env.ENZONA_API_MY_ACC_URL;
@@ -33,5 +34,26 @@ describe("resolveAccountEndpoint", () => {
     process.env.ENZONA_API_MY_ACC_URL = "http://h:1";
     process.env.ENZONA_API_MY_ACC_KEY = "k2";
     expect(resolveAccountEndpoint("my-acc")).toEqual({ ok: true, url: "http://h:1", key: "k2" });
+  });
+});
+
+describe("enzonaSendMode (fail-safe)", () => {
+  it("only the exact value `enviar` allows real money", () => {
+    process.env.ENZONA_MODE = "enviar";
+    expect(enzonaSendMode()).toBe("enviar");
+  });
+  it.each([undefined, "", " ", "validar", "ENVIAR", "Enviar", " enviar", "enviar ", "enviar\n", "send", "true", "1", "produccion"])(
+    "%j is validate-only",
+    (value) => {
+      if (value === undefined) delete process.env.ENZONA_MODE;
+      else process.env.ENZONA_MODE = value;
+      expect(enzonaSendMode()).toBe("validar");
+    },
+  );
+  it("is read at call time", () => {
+    process.env.ENZONA_MODE = "enviar";
+    expect(enzonaSendMode()).toBe("enviar");
+    delete process.env.ENZONA_MODE;
+    expect(enzonaSendMode()).toBe("validar");
   });
 });

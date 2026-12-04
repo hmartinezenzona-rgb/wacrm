@@ -17,3 +17,14 @@ export function resolveAccountEndpoint(account: string): EndpointResult {
   if (!url || !key) return { ok: false, error: "not_configured" };
   return { ok: true, url: url.replace(/\/+$/, ""), key };
 }
+
+export type EnzonaSendMode = "enviar" | "validar";
+
+/**
+ * FAIL-SAFE send mode, read at call time. Staging and production share the same real EnZona accounts, so ONLY the exact
+ * value `enviar` of ENZONA_MODE allows real money. Missing, empty, `validar` or any other value (case, spaces included)
+ * is validate-only.
+ */
+export function enzonaSendMode(): EnzonaSendMode {
+  return process.env.ENZONA_MODE === "enviar" ? "enviar" : "validar";
+}

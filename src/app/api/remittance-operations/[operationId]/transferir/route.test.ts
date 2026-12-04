@@ -80,8 +80,10 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   process.env.ENZONA_API_OSMANY_URL = "http://127.0.0.1:9001";
   process.env.ENZONA_API_OSMANY_KEY = "secret-key";
+  process.env.ENZONA_MODE = "enviar";
 });
 afterEach(() => {
+  delete process.env.ENZONA_MODE;
   vi.unstubAllGlobals();
   fetchMock.mockReset();
   vi.clearAllMocks();
@@ -380,7 +382,7 @@ describe("GET transferir: list the operation's attempts", () => {
     requireRole.mockResolvedValueOnce(ctx);
     const res = await GET(getRequest(), params());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ attempts: rows });
+    expect(await res.json()).toEqual({ attempts: rows, mode: "enviar" });
     expect(eq).toHaveBeenCalledWith("operation_id", OPERATION_ID);
     const cols = String(select.mock.calls[0][0]);
     expect(cols).not.toMatch(/destination_card|phone|ref\b|enzona_card_uuid/);
@@ -390,5 +392,105 @@ describe("GET transferir: list the operation's attempts", () => {
     const { GET } = await import("./route");
     requireRole.mockResolvedValueOnce(listCtx({ data: null, error: { code: "XX000" } }).ctx);
     expect((await GET(getRequest(), params())).status).toBe(500);
+  });
+});
+
+describe("POST transferir: validate-only mode (fail-safe)", () => {
+  const validar = (value?: string) => {
+    if (value === undefined) delete process.env.ENZONA_MODE;
+    else process.env.ENZONA_MODE = value;
+  };
+  const urls = () => fetchMock.mock.calls.map((c) => String(c[0]));
+
+  it.each([undefined, "", "validar", "ENVIAR", "other"])("ENZONA_MODE=%j only calls /transferir/validar and records failed/modo_validacion", async (mode) => {
+    validar(mode);
+    const { POST } = await import("./route");
+    const ctx = makeCtx({ rpc: happyRpc(attempt()) });
+    requireRole.mockResolvedValueOnce(ctx);
+    fetchMock.mockResolvedValue(jsonRes(200, { ok: true }));
+    const res = await POST(request(VALID), params());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ mode: "validar", validated: true });
+    expect(JSON.stringify(body)).not.toContain(FULL_CARD);
+    expect(urls()).toEqual(["http://127.0.0.1:9001/transferir/validar"]);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ tarjeta: FULL_CARD, monto: 25.5, celular: "5355555555", uuid_origen: CARD_UUID });
+    expect(ctx.supabase.rpc).toHaveBeenCalledWith("crm_enzona_registrar_resultado", expect.objectContaining({
+      p_attempt_id: ATTEMPT_ID, p_state: "failed", p_error_code: "modo_validacion", p_detail: "valido",
+    }));
+    expect(ctx.supabase.rpc.mock.calls.some((c) => c[0] === "crm_enzona_registrar_captura")).toBe(false);
+  });
+  it("valid with avisos: validated true, avisos listed, detail names them", async () => {
+    validar();
+    const { POST } = await import("./route");
+    const ctx = makeCtx({ rpc: happyRpc(attempt()) });
+    requireRole.mockResolvedValueOnce(ctx);
+    fetchMock.mockResolvedValue(jsonRes(200, { ok: true, avisos: ["sourceMlc"] }));
+    const body = await (await POST(request(VALID), params())).json();
+    expect(body).toMatchObject({ mode: "validar", validated: true, avisos: ["sourceMlc"] });
+    expect(ctx.supabase.rpc).toHaveBeenCalledWith("crm_enzona_registrar_resultado", expect.objectContaining({ p_detail: "avisos: sourceMlc" }));
+  });
+  it("EnZona rejecting the validation: validated false with its error code, still failed/modo_validacion", async () => {
+    validar();
+    const { POST } = await import("./route");
+    const ctx = makeCtx({ rpc: happyRpc(attempt()) });
+    requireRole.mockResolvedValueOnce(ctx);
+    fetchMock.mockResolvedValue(jsonRes(422, { ok: false, error: "saldo_insuficiente" }));
+    const res = await POST(request(VALID), params());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ mode: "validar", validated: false, errorCode: "saldo_insuficiente" });
+    expect(ctx.supabase.rpc).toHaveBeenCalledWith("crm_enzona_registrar_resultado", expect.objectContaining({
+      p_state: "failed", p_error_code: "modo_validacion", p_detail: "saldo_insuficiente",
+    }));
+    expect(urls()).toEqual(["http://127.0.0.1:9001/transferir/validar"]);
+  });
+  it("a timeout is a not-validated result, never an uncertain send", async () => {
+    validar();
+    const { POST } = await import("./route");
+    const ctx = makeCtx({ rpc: happyRpc(attempt()) });
+    requireRole.mockResolvedValueOnce(ctx);
+    fetchMock.mockRejectedValue(Object.assign(new Error("t"), { name: "TimeoutError" }));
+    const body = await (await POST(request(VALID), params())).json();
+    expect(body).toMatchObject({ mode: "validar", validated: false, errorCode: "timeout" });
+    expect(ctx.supabase.rpc).toHaveBeenCalledWith("crm_enzona_registrar_resultado", expect.objectContaining({ p_state: "failed", p_error_code: "modo_validacion" }));
+  });
+  it("the guards still run first: an RPC refusal never reaches EnZona", async () => {
+    validar();
+    const { POST } = await import("./route");
+    requireRole.mockResolvedValueOnce(makeCtx({ rpc: () => ({ data: null, error: { code: "22023", message: "tarjeta_no_coincide_servicio: x" } }) }));
+    expect((await POST(request(VALID), params())).status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("ya_enviado and bloqueado never call EnZona either", async () => {
+    validar();
+    const { POST } = await import("./route");
+    requireRole.mockResolvedValueOnce(makeCtx({ rpc: happyRpc(attempt({ decision: "bloqueado", state: "pending" })) }));
+    expect((await POST(request(VALID), params())).status).toBe(409);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("a failure recording the validation answers 500 and still never sent anything", async () => {
+    validar();
+    const { POST } = await import("./route");
+    requireRole.mockResolvedValueOnce(makeCtx({ rpc: happyRpc(attempt(), () => ({ data: null, error: { code: "XX000", message: "boom" } })) }));
+    fetchMock.mockResolvedValue(jsonRes(200, { ok: true }));
+    expect((await POST(request(VALID), params())).status).toBe(500);
+    expect(urls()).toEqual(["http://127.0.0.1:9001/transferir/validar"]);
+  });
+});
+
+describe("GET transferir: mode", () => {
+  it.each([["enviar", "enviar"], [undefined, "validar"], ["validar", "validar"], ["x", "validar"]])("ENZONA_MODE=%j -> mode %s", async (env, expected) => {
+    if (env === undefined) delete process.env.ENZONA_MODE;
+    else process.env.ENZONA_MODE = env;
+    const { GET } = await import("./route");
+    const rows = { data: [], error: null };
+    const select = vi.fn();
+    const rowsBuilder = { select, eq: vi.fn(), then: (r: (v: unknown) => unknown) => r(rows) };
+    select.mockReturnValue(rowsBuilder);
+    rowsBuilder.eq.mockReturnValue(rowsBuilder);
+    const profileBuilder = { select: vi.fn(() => profileBuilder), eq: vi.fn(() => profileBuilder), maybeSingle: vi.fn(() => Promise.resolve(ENABLED)) };
+    requireRole.mockResolvedValueOnce({ supabase: { from: vi.fn((t: string) => (t === "profiles" ? profileBuilder : rowsBuilder)) }, userId: "u", accountId: "a", role: "admin", account: { id: "a", name: "A" } });
+    const res = await GET(new Request("http://local/x"), params());
+    expect(await res.json()).toEqual({ attempts: [], mode: expected });
   });
 });

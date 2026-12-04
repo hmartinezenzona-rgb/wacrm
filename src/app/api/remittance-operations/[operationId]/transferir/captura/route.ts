@@ -15,6 +15,7 @@
 import { NextResponse } from "next/server";
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { captureAttempt } from "@/lib/enzona/capture";
+import { enzonaSendMode } from "@/lib/enzona/config";
 import { withAccountLock } from "@/lib/enzona/lock";
 import { enzonaRpcErrorResponse } from "@/lib/enzona/rpc";
 import { UUID_RE, isOperationsPanelEnabled } from "@/lib/remittance-operations/route-helpers";
@@ -57,6 +58,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
     const beneficiaryId = (body as { beneficiaryId?: unknown } | null)?.beneficiaryId;
     if (typeof beneficiaryId !== "string" || !UUID_RE.test(beneficiaryId)) {
       return NextResponse.json({ error: "beneficiaryId must be a UUID" }, { status: 400 });
+    }
+
+    // FAIL-SAFE: outside `enviar` mode nothing was sent, so there is nothing to capture (and EnZona is never called).
+    if (enzonaSendMode() !== "enviar") {
+      return NextResponse.json({ error: "modo_validacion" }, { status: 409, headers: NO_STORE });
     }
 
     const { data: first, error: readError } = await readAttempt(ctx.supabase, operationId, beneficiaryId);

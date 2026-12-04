@@ -80,8 +80,10 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   process.env.ENZONA_API_OSMANY_URL = "http://127.0.0.1:9001";
   process.env.ENZONA_API_OSMANY_KEY = "secret-key";
+  process.env.ENZONA_MODE = "enviar";
 });
 afterEach(() => {
+  delete process.env.ENZONA_MODE;
   vi.unstubAllGlobals();
   fetchMock.mockReset();
   vi.clearAllMocks();
@@ -302,5 +304,21 @@ describe("POST transferir/captura: staleness guard (manual retry only)", () => {
     await Promise.all([send, capture]);
     expect(fetchMock.mock.calls.length).toBe(2);
     expect(order).toEqual(["send-start", "send-end", "capture-done"]);
+  });
+});
+
+describe("POST transferir/captura: validate-only mode", () => {
+  it.each([undefined, "", "validar", "ENVIAR"])("ENZONA_MODE=%j -> 409 modo_validacion, no EnZona call, nothing recorded", async (mode) => {
+    if (mode === undefined) delete process.env.ENZONA_MODE;
+    else process.env.ENZONA_MODE = mode;
+    const { POST } = await import("./route");
+    const { ctx, rpc, upload } = makeCtx({ attempt: { data: row(), error: null } });
+    requireRole.mockResolvedValueOnce(ctx);
+    const res = await POST(request(VALID), params());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "modo_validacion" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
   });
 });

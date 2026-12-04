@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { enviarTransferencia, traerImagenCaptura, tomarCaptura, verificarEnvio } from "./client";
+import { validarTransferencia, enviarTransferencia, traerImagenCaptura, tomarCaptura, verificarEnvio } from "./client";
 
 const fetchMock = vi.fn();
 
@@ -117,5 +117,24 @@ describe("traerImagenCaptura", () => {
     expect(await traerImagenCaptura({ account: "osmany" })).toEqual({ kind: "network" });
     delete process.env.ENZONA_API_OSMANY_URL;
     expect(await traerImagenCaptura({ account: "osmany" })).toEqual({ kind: "not_configured" });
+  });
+});
+
+describe("validarTransferencia", () => {
+  it("posts /transferir/validar (never /transferir) with the payload and the key", async () => {
+    fetchMock.mockResolvedValue(jsonRes(200, { ok: true }));
+    const res = await validarTransferencia({ account: "osmany", tarjeta: "9760123412341234", monto: 10.5, celular: "5355555555", uuidOrigen: "a".repeat(32) });
+    expect(res).toEqual({ kind: "http", status: 200, body: { ok: true } });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://127.0.0.1:9001/transferir/validar");
+    expect(init.method).toBe("POST");
+    expect(init.headers["X-API-Key"]).toBe("secret-key");
+    expect(JSON.parse(init.body)).toMatchObject({ tarjeta: "9760123412341234", monto: 10.5, celular: "5355555555", uuid_origen: "a".repeat(32) });
+  });
+  it("maps timeout, network and not_configured", async () => {
+    fetchMock.mockRejectedValueOnce(Object.assign(new Error("t"), { name: "TimeoutError" }));
+    expect(await validarTransferencia({ account: "osmany", tarjeta: "x", monto: 1, celular: "", uuidOrigen: "u" })).toEqual({ kind: "timeout" });
+    delete process.env.ENZONA_API_OSMANY_URL;
+    expect(await validarTransferencia({ account: "osmany", tarjeta: "x", monto: 1, celular: "", uuidOrigen: "u" })).toEqual({ kind: "not_configured" });
   });
 });

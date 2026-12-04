@@ -11,10 +11,11 @@
 
 import { NextResponse } from "next/server";
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
-import { enviarTransferencia } from "@/lib/enzona/client";
+import { enviarTransferencia, validarTransferencia } from "@/lib/enzona/client";
+import { enzonaSendMode } from "@/lib/enzona/config";
 import { captureAttempt } from "@/lib/enzona/capture";
 import { withAccountLock } from "@/lib/enzona/lock";
-import { mapOutcome, type AttemptOutcome } from "@/lib/enzona/outcome";
+import { mapOutcome, mapValidation, type AttemptOutcome } from "@/lib/enzona/outcome";
 import { enzonaRpcErrorResponse, publicAttempt } from "@/lib/enzona/rpc";
 import { UUID_RE, isOperationsPanelEnabled } from "@/lib/remittance-operations/route-helpers";
 
@@ -56,7 +57,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ope
       console.error("[enzona transferir GET] read error:", error.code);
       throw new Error("enzona attempts read failed");
     }
-    return NextResponse.json({ attempts: data ?? [] }, { headers: NO_STORE });
+    return NextResponse.json({ attempts: data ?? [], mode: enzonaSendMode() }, { headers: NO_STORE });
   } catch (error) {
     return toErrorResponse(error);
   }
@@ -126,6 +127,45 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
       return NextResponse.json(
         { state: "uncertain", error: "respuesta_invalida_preparacion" },
         { status: 500, headers: NO_STORE },
+      );
+    }
+
+    // FAIL-SAFE: unless ENZONA_MODE is exactly `enviar`, only ask EnZona to VALIDATE. Never /transferir, never a capture.
+    // The attempt is recorded failed/modo_validacion, so it is clearly not sent and the same ref can be used later.
+    if (enzonaSendMode() !== "enviar") {
+      const validation = mapValidation(
+        await validarTransferencia({
+          account: prepared.enzona_account!,
+          tarjeta: prepared.destination_card!,
+          monto: amount,
+          celular: phone,
+          uuidOrigen: prepared.enzona_card_uuid!,
+        }),
+      );
+      const detail = validation.validated
+        ? validation.avisos.length > 0
+          ? `avisos: ${validation.avisos.join(",")}`
+          : "valido"
+        : validation.errorCode;
+      const { data: recorded, error: recordError } = await ctx.supabase.rpc("crm_enzona_registrar_resultado", {
+        p_attempt_id: prepared.attempt_id,
+        p_state: "failed",
+        p_error_code: "modo_validacion",
+        p_detail: detail ?? null,
+      });
+      if (recordError) {
+        console.error("[enzona transferir POST] validation record RPC error:", recordError.code);
+        return NextResponse.json({ mode: "validar", error: "resultado_no_registrado" }, { status: 500, headers: NO_STORE });
+      }
+      return NextResponse.json(
+        {
+          mode: "validar",
+          validated: validation.validated,
+          ...(validation.avisos.length > 0 ? { avisos: validation.avisos } : {}),
+          ...(validation.errorCode ? { errorCode: validation.errorCode } : {}),
+          attempt: publicAttempt(recorded),
+        },
+        { headers: NO_STORE },
       );
     }
 

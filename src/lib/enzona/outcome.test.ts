@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapOutcome, sanitizeDetail } from "./outcome";
+import { mapOutcome, mapValidation, sanitizeDetail } from "./outcome";
 
 const http = (status: number, body: unknown) => ({ kind: "http" as const, status, body });
 
@@ -48,5 +48,28 @@ describe("sanitizeDetail", () => {
   it("masks long digit runs, also with separators", () => {
     expect(sanitizeDetail("to 9760 1234 1234 1234 now")).toBe("to [card] now");
     expect(sanitizeDetail(undefined)).toBeUndefined();
+  });
+});
+
+describe("mapValidation (validate-only mode)", () => {
+  it("ok:true is valid, with no avisos", () => {
+    expect(mapValidation(http(200, { ok: true }))).toEqual({ validated: true, avisos: [] });
+  });
+  it("collects avisos from strings or objects, capped and sanitized", () => {
+    expect(mapValidation(http(200, { ok: true, avisos: ["sourceMlc"] }))).toEqual({ validated: true, avisos: ["sourceMlc"] });
+    expect(mapValidation(http(200, { ok: true, avisos: [{ codigo: "sourceMlc" }, { code: "x" }, 5] })).avisos).toEqual(["sourceMlc", "x"]);
+    expect(mapValidation(http(200, { ok: true, avisos: Array.from({ length: 20 }, (_, i) => `a${i}`) })).avisos).toHaveLength(5);
+    expect(mapValidation(http(200, { ok: true, avisos: ["9760123412341234"] })).avisos).toEqual(["[card]"]);
+  });
+  it("ok:false carries EnZona's error code", () => {
+    expect(mapValidation(http(422, { ok: false, error: "tarjeta_invalida" }))).toEqual({ validated: false, avisos: [], errorCode: "tarjeta_invalida" });
+    expect(mapValidation(http(422, { ok: false }))).toMatchObject({ validated: false, errorCode: "unknown" });
+  });
+  it("transport problems and odd answers are never valid", () => {
+    expect(mapValidation({ kind: "timeout" })).toMatchObject({ validated: false, errorCode: "timeout" });
+    expect(mapValidation({ kind: "network" })).toMatchObject({ validated: false, errorCode: "network_error" });
+    expect(mapValidation({ kind: "not_configured" })).toMatchObject({ validated: false, errorCode: "not_configured" });
+    expect(mapValidation(http(200, "x"))).toMatchObject({ validated: false, errorCode: "invalid_response" });
+    expect(mapValidation(http(500, { ok: true }))).toMatchObject({ validated: false });
   });
 });

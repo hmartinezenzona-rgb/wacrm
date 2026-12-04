@@ -4,6 +4,7 @@ import type { RawResult } from "./outcome";
 
 const SEND_TIMEOUT_MS = 200_000;
 const VERIFY_TIMEOUT_MS = 60_000;
+const VALIDATE_TIMEOUT_MS = 60_000;
 const CAPTURE_TIMEOUT_MS = 150_000;
 const IMAGE_TIMEOUT_MS = 60_000;
 export const CAPTURE_MAX_BYTES = 8 * 1024 * 1024;
@@ -51,6 +52,16 @@ export function enviarTransferencia(p: {
     "/transferir",
     { method: "POST", body: { tarjeta: p.tarjeta, monto: p.monto, celular: p.celular, uuid_origen: p.uuidOrigen, ref: p.ref, descripcion: "" } },
     SEND_TIMEOUT_MS,
+  );
+}
+
+/** Validate-only: asks EnZona whether it would accept the transfer. Moves no money. */
+export function validarTransferencia(p: { account: string; tarjeta: string; monto: number; celular: string; uuidOrigen: string }): Promise<RawResult> {
+  return call(
+    p.account,
+    "/transferir/validar",
+    { method: "POST", body: { tarjeta: p.tarjeta, monto: p.monto, celular: p.celular, uuid_origen: p.uuidOrigen } },
+    VALIDATE_TIMEOUT_MS,
   );
 }
 

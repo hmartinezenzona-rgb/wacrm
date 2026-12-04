@@ -561,6 +561,12 @@ export function construirPlanCaso(
     },
   ];
 
+  if (caso.lecturas != null && caso.lecturas.length > 0) {
+    caso.lecturas.forEach((lectura, indiceLectura) => {
+      pasos.push(pasoVision(caso, lectura, t0, escalar, indiceLectura));
+    });
+  }
+
   caso.burst.forEach((burst, indice) => {
     if (caso.deposito != null && caso.deposito.burst_index === indice) {
       const operacionId = uuidDeterminista(`${caso.id}:dep:${indice}`);

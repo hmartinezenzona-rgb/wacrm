@@ -1245,6 +1245,29 @@ describe('reproducir: plan de staging', () => {
     expect(visionIdx).toBeLessThan(ingestaIdx);
   });
 
+  it('uses the case lecturas block when present', () => {
+    const caso = casoMinimo({
+      lecturas: [
+        {
+          wamid: 'wamid.lectura.1',
+          offset_s: 0,
+          tipo: 'tarjeta',
+          numero_tarjeta: '9200000000000009',
+        },
+      ],
+    });
+    const plan = construirPlanCaso(caso, { ahora: 0 });
+    const vision = plan.pasos.filter((p) => p.sql === SQL_VISION);
+    expect(vision).toHaveLength(1);
+    expect(vision[0].parametros).toEqual(
+      expect.arrayContaining([
+        'wamid.lectura.1',
+        'tarjeta',
+        '9200000000000009',
+      ])
+    );
+  });
+
   it('cleans the vision readings with the conversation', () => {
     const plan = construirPlanCaso(casoVision(), { ahora: 0 });
     expect(

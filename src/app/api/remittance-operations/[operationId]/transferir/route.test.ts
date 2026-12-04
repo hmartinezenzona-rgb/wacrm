@@ -240,3 +240,47 @@ describe("POST transferir: per-card serialization", () => {
     expect(maxInFlight).toBe(1);
   });
 });
+
+describe("GET transferir: list the operation's attempts", () => {
+  const getRequest = () => new Request("http://local/x", { method: "GET" });
+  function listCtx(rows: { data: unknown; error: unknown }, profile: unknown = ENABLED) {
+    const select = vi.fn();
+    const eq = vi.fn();
+    const rowsBuilder = { select, eq, then: (resolve: (v: unknown) => unknown) => resolve(rows) };
+    select.mockReturnValue(rowsBuilder);
+    eq.mockReturnValue(rowsBuilder);
+    const profileBuilder = { select: vi.fn(() => profileBuilder), eq: vi.fn(() => profileBuilder), maybeSingle: vi.fn(() => Promise.resolve(profile)) };
+    const from = vi.fn((table: string) => (table === "profiles" ? profileBuilder : rowsBuilder));
+    return { ctx: { supabase: { from }, userId: "u", accountId: "a", role: "admin" as const, account: { id: "a", name: "A" } }, select, eq };
+  }
+
+  it("non-admin -> 403; flag off -> 404; bad uuid -> 400; never calls EnZona", async () => {
+    const { GET } = await import("./route");
+    requireRole.mockRejectedValueOnce({ message: "needs admin", status: 403 });
+    expect((await GET(getRequest(), params())).status).toBe(403);
+    expect(requireRole).toHaveBeenCalledWith("admin");
+    requireRole.mockResolvedValueOnce(listCtx({ data: [], error: null }, DISABLED).ctx);
+    expect((await GET(getRequest(), params())).status).toBe(404);
+    requireRole.mockResolvedValueOnce(listCtx({ data: [], error: null }).ctx);
+    expect((await GET(getRequest(), params("bad"))).status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("returns only the safe columns, filtered by operation", async () => {
+    const { GET } = await import("./route");
+    const rows = [{ beneficiary_id: BENEFICIARY_ID, state: "sent", capture_state: "ok", capture_path: "p", error_code: null, destination_last4: "1234", amount: 10, currency: "USD", service: "clasica" }];
+    const { ctx, select, eq } = listCtx({ data: rows, error: null });
+    requireRole.mockResolvedValueOnce(ctx);
+    const res = await GET(getRequest(), params());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ attempts: rows });
+    expect(eq).toHaveBeenCalledWith("operation_id", OPERATION_ID);
+    const cols = String(select.mock.calls[0][0]);
+    expect(cols).not.toMatch(/destination_card|phone|ref\b|enzona_card_uuid/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("a read error -> 500", async () => {
+    const { GET } = await import("./route");
+    requireRole.mockResolvedValueOnce(listCtx({ data: null, error: { code: "XX000" } }).ctx);
+    expect((await GET(getRequest(), params())).status).toBe(500);
+  });
+});

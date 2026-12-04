@@ -20,6 +20,7 @@ import { CompleteMixedSendSection, type CompleteMixedSendPart } from "./complete
 import { MixedCloseControl } from "./mixed-close-control";
 import { MixedSendBlock } from "./mixed-send-block";
 import { OperationCreateControl } from "./operation-create-control";
+import { enzonaInfoOf } from "./enzona-transfer-block";
 import { RemittanceOperationCard, isZelleOperation, needsServiceToClose } from "./remittance-operation-card";
 import { otherOpenOperationsFor } from "./reassign-targets";
 
@@ -301,7 +302,7 @@ export function OperationsPanelContainer({ conversationId }: OperationsPanelCont
     method: currentServiceOf(member),
     title: `${serviceName(currentServiceOf(member))} · ${formatNumber(member.quotedSourceAmount ?? 0)} GYD`,
     isZelle: isZelleOperation(member),
-    beneficiaries: member.beneficiaries.map((b) => ({ id: b.id, isZelle: b.beneficiaryType === "zelle" })),
+    beneficiaries: member.beneficiaries.map((b) => ({ id: b.id, isZelle: b.beneficiaryType === "zelle", enzona: enzonaInfoOf(b) })),
     thirdParty: canBePaidByThirdParty(member) ? thirdPartyInitialOf(member) : undefined,
   });
 

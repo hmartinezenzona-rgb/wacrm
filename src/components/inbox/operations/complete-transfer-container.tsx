@@ -58,6 +58,7 @@ import { CupPlanBlock } from "./cup-plan-block";
 import { UsdPlanBlock } from "./usd-plan-block";
 import { ThirdPartyField } from "./third-party-field";
 import { CompleteTransferMultiSection, type CompleteTransferProofItem } from "./complete-transfer-multi-section";
+import { EnzonaTransferBlock, type EnzonaBeneficiaryInfo } from "./enzona-transfer-block";
 
 /** A current beneficiary, as far as this container needs to know: which
  *  panel to render (and whether it shows the caption box) once there are
@@ -67,6 +68,8 @@ import { CompleteTransferMultiSection, type CompleteTransferProofItem } from "./
 export interface CompleteTransferBeneficiary {
   id: string;
   isZelle: boolean;
+  /** Present only for a CUP / Clásica / Tropical beneficiary that can be paid through EnZona (admin button). */
+  enzona?: EnzonaBeneficiaryInfo;
 }
 
 /** What a "Completar envio" sheet can ask of one part: whether every proof it needs is attached, and to complete it. */
@@ -350,6 +353,24 @@ export function CompleteTransferContainer({
       return {};
     });
   }, [setBeneficiaryDrafts]);
+
+  // An EnZona capture becomes THIS operation's proof draft (drafts carry the operation id), through the same accept
+  // path as a manual attach. It never replaces a proof the admin already attached, and a file that fails validation is
+  // dropped silently: the manual flow stays as it was.
+  const handleEnzonaProof = useCallback(
+    async (beneficiaryId: string, file: File) => {
+      const result = await validateProofFile(file);
+      if (!result.ok) return;
+      if (multiMode) {
+        if (beneficiaryDraftsRef.current[beneficiaryId]) return;
+        handleBeneficiaryFileAccepted(beneficiaryId, file, result.kind);
+      } else {
+        if (draftRef.current) return;
+        handleFileAccepted(file, result.kind);
+      }
+    },
+    [multiMode, handleBeneficiaryFileAccepted, handleFileAccepted],
+  );
 
   const handleCancel = useCallback(() => {
     clearDraft();
@@ -711,10 +732,14 @@ export function CompleteTransferContainer({
 
   // Paid through a third party: no CUP / USD plan (nothing leaves the admin's cards), so a short balance cannot lock completing.
   const paidByThirdParty = thirdParty !== undefined && thirdPartyOn;
+  const enzonaItems = beneficiaries.flatMap((b) => (b.enzona ? [{ beneficiaryId: b.id, info: b.enzona }] : []));
   const planBlocks = (
     <>
       {thirdParty && (
         <ThirdPartyField on={thirdPartyOn} onChange={setThirdPartyOn} disabled={busy} />
+      )}
+      {!paidByThirdParty && enzonaItems.length > 0 && (
+        <EnzonaTransferBlock operationId={operationId} items={enzonaItems} onProofReady={(id, file) => void handleEnzonaProof(id, file)} />
       )}
       {!paidByThirdParty && (
         <>

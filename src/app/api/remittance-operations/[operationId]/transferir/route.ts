@@ -31,7 +31,35 @@ type Prepared = {
   attempt_id?: string;
 };
 
+// What the panel may know about an attempt: never the ref, the full card, the phone or the EnZona card uuid.
+const LIST_COLUMNS = "beneficiary_id, state, error_code, capture_state, capture_path, destination_last4, amount, currency, service";
+
 const STATUS_BY_STATE = { sent: 200, uncertain: 409, failed: 422 } as const;
+
+/** GET: the operation's EnZona attempts (RLS: account admins only), so the panel can show each beneficiary's state. */
+export async function GET(_request: Request, { params }: { params: Promise<{ operationId: string }> }) {
+  try {
+    const ctx = await requireRole("admin");
+    const { operationId } = await params;
+    if (!UUID_RE.test(operationId)) {
+      return NextResponse.json({ error: "operationId must be a UUID" }, { status: 400 });
+    }
+    if (!(await isOperationsPanelEnabled(ctx.supabase, ctx.userId))) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    const { data, error } = await ctx.supabase
+      .from("enzona_transfer_attempts")
+      .select(LIST_COLUMNS)
+      .eq("operation_id", operationId);
+    if (error) {
+      console.error("[enzona transferir GET] read error:", error.code);
+      throw new Error("enzona attempts read failed");
+    }
+    return NextResponse.json({ attempts: data ?? [] }, { headers: NO_STORE });
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
 
 export async function POST(request: Request, { params }: { params: Promise<{ operationId: string }> }) {
   try {

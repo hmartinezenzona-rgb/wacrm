@@ -12,7 +12,7 @@ import { useCallback, useRef, useState, type MutableRefObject, type ReactNode } 
 import { useTranslations } from "next-intl";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
 import type { ThirdPartyInitial } from "@/lib/remittance-operations/third-party";
-import { CompleteTransferContainer, type CompletePartHandle } from "./complete-transfer-container";
+import { CompleteTransferContainer, type CompletePartHandle, type CompleteTransferBeneficiary } from "./complete-transfer-container";
 import { NotifyToggle } from "./notify-toggle";
 import { MethodIcon } from "./operation-icons";
 
@@ -23,7 +23,7 @@ export interface CompleteMixedSendPart {
   /** The part's service key, for its icon. */
   method: string | null;
   isZelle: boolean;
-  beneficiaries: { id: string; isZelle: boolean }[];
+  beneficiaries: CompleteTransferBeneficiary[];
   /** Migration 428: the stored third-party mark of a CUP / Clásica / Tropical part; absent = no toggle. */
   thirdParty?: ThirdPartyInitial;
 }

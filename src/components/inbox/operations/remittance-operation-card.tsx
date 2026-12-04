@@ -30,6 +30,7 @@ import { OperationStatusControl } from "./operation-status-control";
 import { ComboBeneficiaryEditFields } from "./combo-beneficiary-edit-fields";
 import { ComboCostField } from "./combo-cost-field";
 import { CompleteTransferContainer } from "./complete-transfer-container";
+import { enzonaInfoOf } from "./enzona-transfer-block";
 import { CupPlanBlock } from "./cup-plan-block";
 import { CopyChip } from "./copy-chip";
 import { MexicoRecipientRows } from "./mexico-recipient-rows";
@@ -594,6 +595,7 @@ export function RemittanceOperationCard({
         beneficiaries={operation.beneficiaries.map((b) => ({
           id: b.id,
           isZelle: b.beneficiaryType === "zelle",
+          enzona: enzonaInfoOf(b),
         }))}
         thirdParty={canBePaidByThirdParty(operation) ? thirdPartyInitialOf(operation) : undefined}
         onDone={handleChanged}

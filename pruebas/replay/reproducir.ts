@@ -100,10 +100,9 @@ export const SQL_ESTADO_FINAL = `SELECT
        AND d.estado = 'doubtful' AND d.reemplazado_en IS NULL
   ), '[]'::jsonb) AS dudas,
   COALESCE((
-    SELECT jsonb_agg(jsonb_build_object('tipo', e.tipo, 'resultado', e.resultado))
+    SELECT jsonb_agg(jsonb_build_object('tipo', e.tipo, 'resultado', e.resultado) ORDER BY e.id)
       FROM cerebro_borrador_evento e
      WHERE e.conversation_id = $1::uuid AND e.tipo = 'failure'
-     ORDER BY e.id
   ), '[]'::jsonb) AS eventos`;
 
 /** Cleanup statements, always run in a `finally`. Each receives (conversation, contact). */

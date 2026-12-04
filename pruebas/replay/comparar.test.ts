@@ -812,6 +812,80 @@ describe('reproducir: plan de staging', () => {
     expect(ingestas).toHaveLength(2);
   });
 
+  it('sets an ascending ts on ingest items from offset_s and keeps orden within an event', () => {
+    const dosEventos = casoMinimo({
+      burst: [
+        {
+          offset_inicio_s: 0,
+          eventos: [
+            {
+              id: '00000000-0000-4000-8000-000000000103',
+              tipo: 'text',
+              contenido: 'tarjeta y monto',
+              wamid: 'w-text-1',
+              offset_s: 10,
+            },
+            {
+              id: '00000000-0000-4000-8000-000000000104',
+              tipo: 'text',
+              contenido: 'celular',
+              wamid: 'w-text-2',
+              offset_s: 20,
+            },
+          ],
+          items: [
+            {
+              evento_id: '00000000-0000-4000-8000-000000000103',
+              wamid: 'w-text-1',
+              offset_s: 10,
+              orden: 0,
+              origen: 'text',
+              tipo: 'tarjeta',
+              valor: '9200000000000001',
+              moneda: null,
+              ref_ultimos4: null,
+            },
+            {
+              evento_id: '00000000-0000-4000-8000-000000000103',
+              wamid: 'w-text-1',
+              offset_s: 10,
+              orden: 1,
+              origen: 'text',
+              tipo: 'monto',
+              valor: '5000',
+              moneda: 'GYD',
+              ref_ultimos4: null,
+            },
+            {
+              evento_id: '00000000-0000-4000-8000-000000000104',
+              wamid: 'w-text-2',
+              offset_s: 20,
+              orden: 0,
+              origen: 'text',
+              tipo: 'celular',
+              valor: '59900001',
+              moneda: null,
+              ref_ultimos4: null,
+            },
+          ],
+        },
+      ],
+      deposito: { monto_gyd: 5000, burst_index: 0 },
+    });
+    const plan = construirPlanCaso(dosEventos, { ahora: 0 });
+    const ingesta = plan.pasos.find((p) =>
+      /cerebro_borrador_ingerir/.test(p.sql)
+    );
+    const items = ingesta?.parametros[1] as Array<{ ts: string; orden: number }>;
+    const t0 = 0 - (20 + 60) * 1000;
+    expect(items[0].ts).toBe(new Date(t0 + 10_000).toISOString());
+    expect(items[1].ts).toBe(new Date(t0 + 10_000).toISOString());
+    expect(items[2].ts).toBe(new Date(t0 + 20_000).toISOString());
+    expect(items[0].orden).toBe(0);
+    expect(items[1].orden).toBe(1);
+    expect(Date.parse(items[2].ts)).toBeGreaterThan(Date.parse(items[0].ts));
+  });
+
   it('binds synthetic event ids to the inserted session_events.id bigint', () => {
     const caso = casoMinimo();
     const plan = construirPlanCaso(caso, { ahora: 0 });

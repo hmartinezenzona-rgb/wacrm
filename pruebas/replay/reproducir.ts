@@ -466,6 +466,9 @@ export function construirPlanCaso(
         caso.conversacion,
         burst.items.map((item) => ({
           ...item,
+          // The ingest orders items by ts, evento_id, orden. Without ts every item coalesces
+          // to now() and the hash-derived evento_id decides the order arbitrarily.
+          ts: isoDe(t0, item.offset_s),
           evento_id: idEventoBigint(item.evento_id),
         })),
         `replay:${caso.id}:${indice}`,

@@ -33,8 +33,10 @@ import {
 import {
   SQL_EVENTO,
   SQL_VISION,
+  construirArgs,
   construirInforme,
   construirPlanCaso,
+  construirSql,
   ejecutarReplay,
   exigirAutorizacionStaging,
   idEventoBigint,
@@ -1412,6 +1414,28 @@ describe('reproducir: estado final y clasificacion', () => {
     expect(real.partes[0].monto_origen).toBe('total');
   });
 
+  it('exposes monto_origen from the draft part rows when the render omits it', () => {
+    const real = mapearEstadoFinalAReal(
+      fila({
+        render: {
+          ok: true,
+          modo: 'activo',
+          partes: [
+            {
+              n: 1,
+              servicio: 'zelle',
+              monto_gyd: 13000,
+              monto_original: '13000 GYD',
+              datos: { zelle_cuenta: { valor: 'cliente1@example.com' } },
+            },
+          ],
+        },
+        partes_origen: [{ n: 1, monto_origen: 'total' }],
+      }) as never
+    );
+    expect(real.partes[0].monto_origen).toBe('total');
+  });
+
   it('fails the report schema check on an empty case set', () => {
     const informe = construirInforme([]);
     expect(() => validarInforme(informe)).toThrow(/vac|empty|caso/i);
@@ -1717,6 +1741,55 @@ describe('reproducir: ejecucion con ejecutor inyectado', () => {
     expect(informe.casos[0].draft?.partes[0].monto_origen).toBe('total');
   });
 
+  it('exposes the draft part monto_origen from the part rows in the report', async () => {
+    const ejecutor: EjecutorSql = {
+      async consultar(sql) {
+        if (/cerebro_borrador_ingerir/.test(sql)) {
+          return [
+            {
+              borrador: {
+                ok: true,
+                materializacion: { resultado: 'unchanged' },
+                rechazados: [],
+              },
+            },
+          ] as never;
+        }
+        if (
+          /cerebro_borrador_ver/.test(sql) ||
+          /FROM cerebro_borrador_dato/.test(sql)
+        ) {
+          return [
+            fila({
+              render: {
+                ok: true,
+                modo: 'activo',
+                partes: [
+                  {
+                    n: 1,
+                    servicio: 'zelle',
+                    monto_gyd: 13000,
+                    monto_original: '13000 GYD',
+                    datos: {
+                      zelle_cuenta: { valor: 'cliente1@example.com' },
+                    },
+                  },
+                ],
+              },
+              partes_origen: [{ n: 1, monto_origen: 'total' }],
+            }),
+          ] as never;
+        }
+        return [] as never;
+      },
+    };
+    const informe = await ejecutarReplay(ejecutor, [casoMinimo()], {
+      ahora: 0,
+    });
+    expect(informe.casos[0].draft?.partes[0].monto_origen).toBe('total');
+    expect(informe.casos[0].real?.partes[0].monto_origen).toBe('total');
+  });
+
   it('records a harness error and still cleans up', async () => {
     const llamadas: string[] = [];
     const ejecutor: EjecutorSql = {
@@ -1741,5 +1814,70 @@ describe('reproducir: ejecucion con ejecutor inyectado', () => {
     expect(llamadas.some((s) => /DELETE FROM cerebro_borrador/.test(s))).toBe(
       true
     );
+  });
+});
+
+describe('reproducir: enlace de parametros psql', () => {
+  it('defines every placeholder variable and keeps spaces, quotes and $', () => {
+    const valores = [
+      'a b',
+      'c"d',
+      'e$f',
+      'g h',
+      'i"j',
+      'k$l',
+      'm n',
+      'o"p',
+      'q$r',
+      's t',
+      'u"v',
+      'w$x',
+    ];
+    const sql = `SELECT ${valores
+      .map((_, indice) => `$${indice + 1}::text`)
+      .join(', ')}`;
+    const { texto, variables } = construirSql(sql, valores);
+    const args = construirArgs(variables, '.env.staging');
+    const script = args[args.indexOf('-c') + 1];
+    expect(variables).toHaveLength(12);
+    for (let i = 1; i <= 12; i += 1) {
+      expect(script).toContain(`-v "\${${i}}"`);
+      expect(texto).toContain(`:'p${i}'`);
+      expect(variables[i - 1]).toBe(`p${i}=${valores[i - 1]}`);
+    }
+    expect(script).not.toMatch(/-v "\$10"/);
+    expect(variables).toContain('p1=a b');
+    expect(variables).toContain('p2=c"d');
+    expect(variables).toContain('p3=e$f');
+  });
+
+  it('binds the tenth and later parameters', () => {
+    const valores = [
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+      '7',
+      '8',
+      '9',
+      'diez',
+      'once',
+      'doce',
+    ];
+    const { variables } = construirSql(
+      'SELECT $10::text, $11::text, $12::text',
+      valores
+    );
+    const args = construirArgs(variables, '.env.staging');
+    const script = args[args.indexOf('-c') + 1];
+    expect(script).toContain('-v "${10}"');
+    expect(script).toContain('-v "${11}"');
+    expect(script).toContain('-v "${12}"');
+    expect(script).not.toMatch(/-v "\$10"/);
+    expect(variables[9]).toBe('p10=diez');
+    expect(variables[10]).toBe('p11=once');
+    expect(variables[11]).toBe('p12=doce');
   });
 });

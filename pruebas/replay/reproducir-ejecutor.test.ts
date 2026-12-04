@@ -37,7 +37,7 @@ describe('reproducir: ejecutor staging', () => {
     expect(capturado.stdin).not.toContain(valor);
     expect(capturado.args).toContain(`p1=${valor}`);
     const script = capturado.args[capturado.args.indexOf('-c') + 1];
-    expect(script).toContain('"$1"');
+    expect(script).toContain('"${1}"');
     expect(script).not.toContain(valor);
   });
 

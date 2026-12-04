@@ -115,7 +115,13 @@ export const SQL_ESTADO_FINAL = `SELECT
       FROM cerebro_borrador_evento e
      WHERE e.conversation_id = $1::uuid
        AND e.tipo IN ('failure', 'signal', 'ingest', 'edit')
-  ), '[]'::jsonb) AS eventos`;
+  ), '[]'::jsonb) AS eventos,
+  COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('n', p.posicion, 'servicio', p.servicio, 'monto_origen', p.monto_origen) ORDER BY p.posicion)
+      FROM cerebro_borrador_parte p
+      JOIN cerebro_borrador b ON b.id = p.borrador_id
+     WHERE b.conversation_id = $1::uuid AND p.estado = 'active'
+  ), '[]'::jsonb) AS partes_origen`;
 
 /** Cleanup statements, always run in a `finally`. Each receives (conversation, contact). */
 export const SQL_LIMPIEZA: string[] = [
@@ -284,7 +290,7 @@ function esConsulta(sql: string): boolean {
  * Values never enter the SQL text: `$N` becomes `NULLIF(:'pN','')`, a psql variable
  * quoted as a SQL literal, and the raw value travels as a separate `pN=...` argv element.
  */
-function construirSql(
+export function construirSql(
   sql: string,
   parametros: unknown[]
 ): { texto: string; variables: string[] } {
@@ -301,10 +307,12 @@ function construirSql(
   return { texto, variables };
 }
 
-function construirArgs(variables: string[], envFile: string): string[] {
+export function construirArgs(variables: string[], envFile: string): string[] {
   const script = [
     'exec psql -X -q -A -t "$CRM_STAGING_DATABASE_URL" -v ON_ERROR_STOP=1',
-    ...variables.map((_valor, indice) => `-v "$${indice + 1}"`),
+    // Explicit ${N}: the shell parses a bare $10 as ${1}0, so from the tenth placeholder the
+    // variable would never be defined (the vision insert with 13 parameters hit this).
+    ...variables.map((_valor, indice) => `-v "\${${indice + 1}}"`),
     '-f -',
   ].join(' ');
   return [
@@ -672,6 +680,8 @@ export interface EstadoFinalFila {
   dudas?: unknown;
   eventos?: unknown;
   fallos?: number | string | null;
+  /** `cerebro_borrador_parte` rows: the render omits `monto_origen`, this read restores it. */
+  partes_origen?: unknown;
 }
 
 function comoObjeto(valor: unknown): Record<string, unknown> {
@@ -727,6 +737,18 @@ function numeroDe(valor: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** `posicion -> monto_origen` from the draft part rows (the render does not expose it). */
+function mapaMontoOrigen(partesOrigen: unknown): Map<number, string | null> {
+  const mapa = new Map<number, string | null>();
+  for (const crudo of comoArray(partesOrigen)) {
+    const parte = comoObjeto(crudo);
+    const n = Number(parte.n);
+    if (!Number.isFinite(n)) continue;
+    mapa.set(n, valorDe(parte.monto_origen));
+  }
+  return mapa;
+}
+
 /** Parses the render's `monto_original` string ("5000 CUP") into amount + currency. */
 function parseMontoOriginal(
   valor: unknown
@@ -775,11 +797,13 @@ export function mapearEstadoFinalAReal(
   fila: EstadoFinalFila
 ): ResultadoComparado {
   const render = comoObjeto(fila.render);
+  const origen = mapaMontoOrigen(fila.partes_origen);
   const partes: ParteComparada[] = comoArray(render.partes).map(
     (crudo, indice) => {
       const parte = comoObjeto(crudo);
       const datos = comoObjeto(parte.datos);
       const original = parseMontoOriginal(parte.monto_original);
+      const n = Number(parte.n ?? indice + 1);
       return {
         posicion: Number(parte.n ?? indice + 1),
         servicio: parte.servicio == null ? null : String(parte.servicio),
@@ -792,7 +816,9 @@ export function mapearEstadoFinalAReal(
         // The draft stores a holder name under the generic `nombre` datum; the comparator's
         // field is `zelle_nombre`, so fall back to `nombre` when the specific one is absent.
         zelle_nombre: valorDe(datos.zelle_nombre) ?? valorDe(datos.nombre),
-        monto_origen: valorDe(parte.monto_origen),
+        monto_origen: origen.has(n)
+          ? origen.get(n) ?? null
+          : valorDe(parte.monto_origen),
       };
     }
   );
@@ -975,17 +1001,21 @@ function resumenLlamada(valor: unknown): IngestaResumen {
 }
 
 /** The draft state at the end of the run, limited to what a reviewer needs. */
-function resumenRender(render: unknown): DraftResumen {
+function resumenRender(render: unknown, partesOrigen?: unknown): DraftResumen {
   const r = comoObjeto(render);
+  const origen = mapaMontoOrigen(partesOrigen);
   return {
-    partes: comoArray(r.partes).map((crudo) => {
+    partes: comoArray(r.partes).map((crudo, indice) => {
       const parte = comoObjeto(crudo);
+      const n = Number(parte.n ?? indice + 1);
       return {
         n: parte.n ?? null,
         servicio: parte.servicio ?? null,
         monto_gyd: numeroDe(parte.monto_gyd),
         monto_original: parte.monto_original ?? null,
-        monto_origen: parte.monto_origen ?? null,
+        monto_origen: origen.has(n)
+          ? origen.get(n) ?? null
+          : parte.monto_origen ?? null,
         datos: comoObjeto(parte.datos),
       };
     }),
@@ -1243,7 +1273,7 @@ export async function ejecutarReplay(
           real,
           ingestas,
           ediciones,
-          draft: resumenRender(estado.render),
+          draft: resumenRender(estado.render, estado.partes_origen),
           conteos: {
             bursts: caso.burst.length,
             ingestas: planActual.pasos.filter((p) => p.sql === SQL_INGESTA)

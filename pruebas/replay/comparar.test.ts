@@ -1258,6 +1258,115 @@ describe('reproducir: ejecucion con ejecutor inyectado', () => {
     });
   });
 
+  it('records zero cleanup counts per case and re-checks the whole set at the end', async () => {
+    const { ejecutor } = ejecutorFalso();
+    const informe = await ejecutarReplay(ejecutor, [casoMinimo()], {
+      ahora: 0,
+    });
+    expect(informe.casos[0].limpieza?.ok).toBe(true);
+    expect(informe.casos[0].limpieza?.tablas).toMatchObject({
+      cerebro_borrador: 0,
+      cerebro_borrador_parte: 0,
+      cerebro_borrador_dato: 0,
+      cerebro_borrador_evento: 0,
+      session_events: 0,
+      messages: 0,
+      conversations: 0,
+      contacts: 0,
+      remittance_operations: 0,
+      remittance_beneficiaries: 0,
+      depositos_mmg: 0,
+    });
+    expect(informe.casos[0].limpieza?.canario).toBe('');
+    expect(informe.limpieza_final).toMatchObject({
+      casos: 1,
+      ok: true,
+      canario: '',
+    });
+  });
+
+  it('fails the report when a case leaves cleanup rows or the canary', async () => {
+    const ejecutor: EjecutorSql = {
+      async consultar(sql) {
+        if (/UNION ALL SELECT 'cerebro_borrador_parte'/.test(sql)) {
+          return [
+            { tabla: 'cerebro_borrador', n: 1 },
+            { tabla: 'cerebro_borrador_parte', n: 0 },
+            { tabla: 'cerebro_borrador_dato', n: 0 },
+            { tabla: 'cerebro_borrador_evento', n: 0 },
+            { tabla: 'session_events', n: 0 },
+            { tabla: 'messages', n: 0 },
+            { tabla: 'conversations', n: 0 },
+            { tabla: 'contacts', n: 0 },
+            { tabla: 'remittance_operations', n: 0 },
+            { tabla: 'remittance_beneficiaries', n: 0 },
+            { tabla: 'depositos_mmg', n: 0 },
+          ] as never;
+        }
+        if (/SELECT valor FROM cerebro_config/.test(sql)) {
+          return [{ valor: '' }] as never;
+        }
+        if (/cerebro_borrador_ingerir/.test(sql)) {
+          return [
+            {
+              borrador: {
+                ok: true,
+                materializacion: { resultado: 'unchanged' },
+                rechazados: [],
+              },
+            },
+          ] as never;
+        }
+        if (
+          /cerebro_borrador_ver/.test(sql) ||
+          /FROM cerebro_borrador_dato/.test(sql)
+        ) {
+          return [fila()] as never;
+        }
+        return [] as never;
+      },
+    };
+    const informe = await ejecutarReplay(ejecutor, [casoMinimo()], {
+      ahora: 0,
+    });
+    expect(informe.casos[0].limpieza?.ok).toBe(false);
+    expect(informe.limpieza_final?.ok).toBe(false);
+    expect(informe.ok).toBe(false);
+  });
+
+  it('counts written and unchanged ingest calls', async () => {
+    const ejecutor: EjecutorSql = {
+      async consultar(sql) {
+        if (/cerebro_borrador_ingerir/.test(sql)) {
+          return [
+            {
+              borrador: {
+                ok: true,
+                materializacion: { resultado: 'written' },
+                rechazados: [],
+              },
+            },
+          ] as never;
+        }
+        if (
+          /cerebro_borrador_ver/.test(sql) ||
+          /FROM cerebro_borrador_dato/.test(sql)
+        ) {
+          return [fila()] as never;
+        }
+        return [] as never;
+      },
+    };
+    const informe = await ejecutarReplay(ejecutor, [casoMinimo()], {
+      ahora: 0,
+    });
+    expect(informe.resumen.escrituras).toEqual({
+      written: 1,
+      unchanged: 0,
+      total: 1,
+    });
+  });
+
   it('records a harness error and still cleans up', async () => {
     const llamadas: string[] = [];
     const ejecutor: EjecutorSql = {

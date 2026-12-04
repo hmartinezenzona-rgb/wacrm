@@ -124,6 +124,43 @@ export const SQL_LIMPIEZA: string[] = [
   `DELETE FROM contacts WHERE id = $2::uuid`,
 ];
 
+/** The eleven cleanup surfaces the gate proves zero after every case. */
+export const TABLAS_LIMPIEZA = [
+  'cerebro_borrador',
+  'cerebro_borrador_parte',
+  'cerebro_borrador_dato',
+  'cerebro_borrador_evento',
+  'session_events',
+  'messages',
+  'conversations',
+  'contacts',
+  'remittance_operations',
+  'remittance_beneficiaries',
+  'depositos_mmg',
+] as const;
+
+export type TablaLimpieza = (typeof TABLAS_LIMPIEZA)[number];
+
+/** Per-case cleanup proof; runs after the cleanup statements. */
+export const SQL_LIMPIEZA_ESTADO = `SELECT 'cerebro_borrador' AS tabla, count(*)::int AS n FROM cerebro_borrador WHERE conversation_id = $1::uuid
+UNION ALL SELECT 'cerebro_borrador_parte', count(*)::int FROM cerebro_borrador_parte p
+  JOIN cerebro_borrador b ON b.id = p.borrador_id WHERE b.conversation_id = $1::uuid
+UNION ALL SELECT 'cerebro_borrador_dato', count(*)::int FROM cerebro_borrador_dato d
+  JOIN cerebro_borrador b ON b.id = d.borrador_id WHERE b.conversation_id = $1::uuid
+UNION ALL SELECT 'cerebro_borrador_evento', count(*)::int FROM cerebro_borrador_evento WHERE conversation_id = $1::uuid
+UNION ALL SELECT 'session_events', count(*)::int FROM session_events WHERE conversation_id = $1::uuid
+UNION ALL SELECT 'messages', count(*)::int FROM messages WHERE conversation_id = $1::uuid
+UNION ALL SELECT 'conversations', count(*)::int FROM conversations WHERE id = $1::uuid
+UNION ALL SELECT 'contacts', count(*)::int FROM contacts WHERE id = $2::uuid
+UNION ALL SELECT 'remittance_operations', count(*)::int FROM remittance_operations WHERE conversation_id = $1::uuid
+UNION ALL SELECT 'remittance_beneficiaries', count(*)::int FROM remittance_beneficiaries b
+  JOIN remittance_operations o ON o.id = b.operation_id WHERE o.conversation_id = $1::uuid
+UNION ALL SELECT 'depositos_mmg', count(*)::int FROM depositos_mmg d
+  JOIN remittance_operations o ON o.id = d.operation_id WHERE o.conversation_id = $1::uuid`;
+
+/** The canary row is removed by the cleanup; an empty string is the restored state. */
+export const SQL_CANARIO_ESTADO = `SELECT valor FROM cerebro_config WHERE clave = 'pedido_borrador_canario'`;
+
 export interface EjecutorSql {
   consultar<T = Record<string, unknown>>(
     sql: string,
@@ -708,6 +745,21 @@ export interface ConteosCaso {
   fallos: number;
 }
 
+export interface LimpiezaCaso {
+  tablas: Record<TablaLimpieza, number>;
+  canario: string;
+  ok: boolean;
+  error?: string;
+}
+
+export interface LimpiezaFinal {
+  casos: number;
+  tablas: Record<TablaLimpieza, number>;
+  canario: string;
+  ok: boolean;
+  error?: string;
+}
+
 export interface ResultadoCaso {
   caso: string;
   clasificacion: Clasificacion;
@@ -724,6 +776,8 @@ export interface ResultadoCaso {
   ediciones?: IngestaResumen[];
   draft?: DraftResumen;
   conteos?: ConteosCaso;
+  /** Cleanup proof for this case's conversation, taken after its cleanup statements. */
+  limpieza?: LimpiezaCaso;
 }
 
 function motivosDeResultado(valor: unknown): string[] {
@@ -827,7 +881,14 @@ export interface InformeReplay {
     ASKS: number;
     fallos: number;
     errores: number;
+    escrituras: {
+      written: number;
+      unchanged: number;
+      total: number;
+    };
   };
+  /** Re-check of every case's cleanup surfaces after the whole run. */
+  limpieza_final: LimpiezaFinal;
   ok: boolean;
 }
 
@@ -837,22 +898,108 @@ function clasificacionAceptable(resultado: ResultadoCaso): boolean {
   return resultado.clasificacion === 'ASKS' && resultado.historica === 'WRONG';
 }
 
-export function construirInforme(resultados: ResultadoCaso[]): InformeReplay {
-  const resumen = { RIGHT: 0, WRONG: 0, ASKS: 0, fallos: 0, errores: 0 };
-  for (const r of resultados) {
+function tablasCero(): Record<TablaLimpieza, number> {
+  return Object.fromEntries(
+    TABLAS_LIMPIEZA.map((tabla) => [tabla, 0])
+  ) as Record<TablaLimpieza, number>;
+}
+
+export function limpiezaVacia(): LimpiezaCaso {
+  return { tablas: tablasCero(), canario: '', ok: true };
+}
+
+/** Runs the cleanup proof for one case: the eleven table counts plus the canary value. */
+export async function estadoLimpieza(
+  ejecutor: EjecutorSql,
+  conversacion: string,
+  contacto: string
+): Promise<LimpiezaCaso> {
+  const filas = await ejecutor.consultar<{ tabla: string; n: number }>(
+    SQL_LIMPIEZA_ESTADO,
+    [conversacion, contacto]
+  );
+  const tablas = tablasCero();
+  for (const fila of filas) {
+    const tabla = String(fila.tabla ?? '');
+    if (tabla in tablas) tablas[tabla as TablaLimpieza] = Number(fila.n) || 0;
+  }
+  const canarioFilas = await ejecutor.consultar<{ valor: string }>(
+    SQL_CANARIO_ESTADO
+  );
+  const canario =
+    canarioFilas[0]?.valor == null ? '' : String(canarioFilas[0].valor);
+  const ok = TABLAS_LIMPIEZA.every((tabla) => tablas[tabla] === 0) && canario === '';
+  return { tablas, canario, ok };
+}
+
+function sumaTablas(
+  casos: ResultadoCaso[]
+): Record<TablaLimpieza, number> {
+  const tablas = tablasCero();
+  for (const caso of casos) {
+    for (const tabla of TABLAS_LIMPIEZA) {
+      tablas[tabla] += caso.limpieza?.tablas[tabla] ?? 0;
+    }
+  }
+  return tablas;
+}
+
+function limpiezaFinalDeResultados(casos: ResultadoCaso[]): LimpiezaFinal {
+  const tablas = sumaTablas(casos);
+  const canario = casos[casos.length - 1]?.limpieza?.canario ?? '';
+  return {
+    casos: casos.length,
+    tablas,
+    canario,
+    ok:
+      casos.every((caso) => caso.limpieza?.ok !== false) &&
+      TABLAS_LIMPIEZA.every((tabla) => tablas[tabla] === 0) &&
+      canario === '',
+  };
+}
+
+export function construirInforme(
+  resultados: ResultadoCaso[],
+  limpiezaFinal?: LimpiezaFinal
+): InformeReplay {
+  const casos = resultados.map((resultado) => ({
+    ...resultado,
+    limpieza: resultado.limpieza ?? limpiezaVacia(),
+  }));
+  const resumen = {
+    RIGHT: 0,
+    WRONG: 0,
+    ASKS: 0,
+    fallos: 0,
+    errores: 0,
+    escrituras: { written: 0, unchanged: 0, total: 0 },
+  };
+  for (const r of casos) {
     resumen[r.clasificacion] += 1;
     resumen.fallos += Number(r.fallos) || 0;
     if (r.error != null) resumen.errores += 1;
+    for (const ingesta of r.ingestas ?? []) {
+      resumen.escrituras.total += 1;
+      if (ingesta.materializacion === 'written') {
+        resumen.escrituras.written += 1;
+      } else if (ingesta.materializacion === 'unchanged') {
+        resumen.escrituras.unchanged += 1;
+      }
+    }
   }
+  const final = limpiezaFinal ?? limpiezaFinalDeResultados(casos);
   return {
     schema: INFORME_SCHEMA,
-    casos: resultados,
+    casos,
     resumen,
+    limpieza_final: final,
     ok:
-      resultados.length > 0 &&
+      casos.length > 0 &&
       resumen.errores === 0 &&
       resumen.fallos === 0 &&
-      resultados.every(clasificacionAceptable),
+      casos.every(clasificacionAceptable) &&
+      casos.every((caso) => caso.limpieza?.ok !== false) &&
+      final.ok,
   };
 }
 
@@ -868,6 +1015,17 @@ export function validarInforme(informe: InformeReplay): void {
   }
   if (informe.resumen == null) {
     throw new Error('informe invalido: falta el resumen');
+  }
+  if (informe.resumen.escrituras == null) {
+    throw new Error('informe invalido: falta el resumen de escrituras');
+  }
+  if (informe.limpieza_final == null) {
+    throw new Error('informe invalido: falta la limpieza final');
+  }
+  for (const caso of informe.casos) {
+    if (caso.limpieza == null) {
+      throw new Error(`informe invalido: falta la limpieza del caso ${caso.caso}`);
+    }
   }
 }
 
@@ -900,96 +1058,151 @@ export async function ejecutarReplay(
   opciones: OpcionesReplay = {}
 ): Promise<InformeReplay> {
   const resultados: ResultadoCaso[] = [];
+  const ubicaciones: Array<{ conversacion: string; contacto: string }> = [];
 
   for (const caso of casos) {
-    let plan: PlanCaso;
+    ubicaciones.push({
+      conversacion: caso.conversacion,
+      contacto: caso.contacto,
+    });
+
+    let resultado: ResultadoCaso = {
+      caso: caso.id,
+      clasificacion: 'WRONG',
+      motivos: [],
+      fallos: 0,
+      historica: caso.clasificacion_historica,
+      esperado: esperadoConDeposito(caso),
+      conteos: {
+        bursts: caso.burst.length,
+        ingestas: caso.burst.length,
+        eventos: caso.burst.reduce((n, b) => n + b.eventos.length, 0),
+        items: caso.burst.reduce((n, b) => n + b.items.length, 0),
+        fallos: 0,
+      },
+    };
+    let plan: PlanCaso | null = null;
     try {
       plan = construirPlanCaso(caso, opciones);
     } catch (error) {
-      resultados.push({
-        caso: caso.id,
-        clasificacion: 'WRONG',
-        motivos: [],
-        fallos: 0,
-        historica: caso.clasificacion_historica,
-        error: mensajeDe(error),
-        esperado: esperadoConDeposito(caso),
-        conteos: {
-          bursts: caso.burst.length,
-          ingestas: caso.burst.length,
-          eventos: caso.burst.reduce((n, b) => n + b.eventos.length, 0),
-          items: caso.burst.reduce((n, b) => n + b.items.length, 0),
+      resultado.error = mensajeDe(error);
+    }
+
+    if (plan != null) {
+      const planActual = plan;
+      try {
+        const ingestas: IngestaResumen[] = [];
+        const ediciones: IngestaResumen[] = [];
+        for (const paso of planActual.pasos) {
+          const filas = await ejecutor.consultar(paso.sql, paso.parametros);
+          if (paso.tipo === 'ingesta') {
+            ingestas.push(resumenLlamada(comoObjeto(filas[0]).borrador));
+          } else if (paso.tipo === 'edicion') {
+            ediciones.push(resumenLlamada(comoObjeto(filas[0]).resultado));
+          }
+        }
+        const estado = await leerEstado(ejecutor, caso.conversacion);
+        const real = mapearEstadoFinalAReal(estado);
+        const esperado = esperadoConDeposito(caso);
+        const comparacion = compararCaso(esperado, real);
+        const fallos = Number(estado.fallos ?? 0);
+        resultado = {
+          caso: caso.id,
+          clasificacion: comparacion.clasificacion,
+          motivos: comparacion.motivos,
+          fallos,
+          historica: caso.clasificacion_historica,
+          rechazos: rechazosDe(estado),
+          esperado,
+          real,
+          ingestas,
+          ediciones,
+          draft: resumenRender(estado.render),
+          conteos: {
+            bursts: caso.burst.length,
+            ingestas: planActual.pasos.filter((p) => p.sql === SQL_INGESTA)
+              .length,
+            eventos: caso.burst.reduce((n, b) => n + b.eventos.length, 0),
+            items: caso.burst.reduce((n, b) => n + b.items.length, 0),
+            fallos,
+          },
+        };
+      } catch (error) {
+        resultado = {
+          caso: caso.id,
+          clasificacion: 'WRONG',
+          motivos: [],
           fallos: 0,
-        },
-      });
-      continue;
+          historica: caso.clasificacion_historica,
+          error: mensajeDe(error),
+          esperado: esperadoConDeposito(caso),
+          conteos: {
+            bursts: caso.burst.length,
+            ingestas: planActual.pasos.filter((p) => p.sql === SQL_INGESTA)
+              .length,
+            eventos: caso.burst.reduce((n, b) => n + b.eventos.length, 0),
+            items: caso.burst.reduce((n, b) => n + b.items.length, 0),
+            fallos: 0,
+          },
+        };
+      } finally {
+        for (const paso of planActual.limpieza) {
+          try {
+            await ejecutor.consultar(paso.sql, paso.parametros);
+          } catch {
+            // Cleanup is best effort per statement; the report still names the case.
+          }
+        }
+      }
     }
 
     try {
-      const ingestas: IngestaResumen[] = [];
-      const ediciones: IngestaResumen[] = [];
-      for (const paso of plan.pasos) {
-        const filas = await ejecutor.consultar(paso.sql, paso.parametros);
-        if (paso.tipo === 'ingesta') {
-          ingestas.push(resumenLlamada(comoObjeto(filas[0]).borrador));
-        } else if (paso.tipo === 'edicion') {
-          ediciones.push(resumenLlamada(comoObjeto(filas[0]).resultado));
-        }
-      }
-      const estado = await leerEstado(ejecutor, caso.conversacion);
-      const real = mapearEstadoFinalAReal(estado);
-      const esperado = esperadoConDeposito(caso);
-      const comparacion = compararCaso(esperado, real);
-      const fallos = Number(estado.fallos ?? 0);
-      resultados.push({
-        caso: caso.id,
-        clasificacion: comparacion.clasificacion,
-        motivos: comparacion.motivos,
-        fallos,
-        historica: caso.clasificacion_historica,
-        rechazos: rechazosDe(estado),
-        esperado,
-        real,
-        ingestas,
-        ediciones,
-        draft: resumenRender(estado.render),
-        conteos: {
-          bursts: caso.burst.length,
-          ingestas: plan.pasos.filter((p) => p.sql === SQL_INGESTA).length,
-          eventos: caso.burst.reduce((n, b) => n + b.eventos.length, 0),
-          items: caso.burst.reduce((n, b) => n + b.items.length, 0),
-          fallos,
-        },
-      });
+      resultado.limpieza = await estadoLimpieza(
+        ejecutor,
+        caso.conversacion,
+        caso.contacto
+      );
     } catch (error) {
-      resultados.push({
-        caso: caso.id,
-        clasificacion: 'WRONG',
-        motivos: [],
-        fallos: 0,
-        historica: caso.clasificacion_historica,
+      resultado.limpieza = {
+        ...limpiezaVacia(),
+        ok: false,
         error: mensajeDe(error),
-        esperado: esperadoConDeposito(caso),
-        conteos: {
-          bursts: caso.burst.length,
-          ingestas: plan.pasos.filter((p) => p.sql === SQL_INGESTA).length,
-          eventos: caso.burst.reduce((n, b) => n + b.eventos.length, 0),
-          items: caso.burst.reduce((n, b) => n + b.items.length, 0),
-          fallos: 0,
-        },
-      });
-    } finally {
-      for (const paso of plan.limpieza) {
-        try {
-          await ejecutor.consultar(paso.sql, paso.parametros);
-        } catch {
-          // Cleanup is best effort per statement; the report still names the case.
-        }
-      }
+      };
     }
+    resultados.push(resultado);
   }
 
-  const informe = construirInforme(resultados);
+  // Final re-check: every case's surfaces must still be zero after the whole set.
+  const tablasFinal = tablasCero();
+  let canarioFinal = '';
+  let okFinal = true;
+  let errorFinal: string | undefined;
+  for (const ubicacion of ubicaciones) {
+    try {
+      const limpieza = await estadoLimpieza(
+        ejecutor,
+        ubicacion.conversacion,
+        ubicacion.contacto
+      );
+      for (const tabla of TABLAS_LIMPIEZA) {
+        tablasFinal[tabla] += limpieza.tablas[tabla] ?? 0;
+      }
+      canarioFinal = limpieza.canario;
+      okFinal = okFinal && limpieza.ok;
+    } catch (error) {
+      okFinal = false;
+      errorFinal = mensajeDe(error);
+    }
+  }
+  const limpiezaFinal: LimpiezaFinal = {
+    casos: ubicaciones.length,
+    tablas: tablasFinal,
+    canario: canarioFinal,
+    ok: okFinal,
+    ...(errorFinal == null ? {} : { error: errorFinal }),
+  };
+
+  const informe = construirInforme(resultados, limpiezaFinal);
   validarInforme(informe);
   return informe;
 }

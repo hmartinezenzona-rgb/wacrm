@@ -716,6 +716,7 @@ export interface ResultadoCaso {
   esperado?: ResultadoComparado;
   real?: ResultadoComparado;
   ingestas?: IngestaResumen[];
+  ediciones?: IngestaResumen[];
   draft?: DraftResumen;
   conteos?: ConteosCaso;
 }
@@ -767,32 +768,26 @@ function esperadoConDeposito(caso: CasoReplay): ResultadoComparado {
     : caso.esperado;
 }
 
-/** One row per ingest call: ok, materialization status and the call's rejection codes. */
-function ingestasDe(estado: Record<string, unknown>): IngestaResumen[] {
-  const salida: IngestaResumen[] = [];
-  for (const item of comoArray(estado.eventos)) {
-    const evento = comoObjeto(item);
-    if (String(evento.tipo) !== 'ingest') continue;
-    const resultado = comoObjeto(evento.resultado);
-    const materializacion = comoObjeto(resultado.materializacion);
-    const rechazados: string[] = [];
-    for (const rech of comoArray(resultado.rechazados)) {
-      rechazados.push(...motivosDeResultado(rech));
-    }
-    salida.push({
-      ok: resultado.ok == null ? null : Boolean(resultado.ok),
-      materializacion:
-        materializacion.resultado == null
-          ? null
-          : String(materializacion.resultado),
-      resultado:
-        resultado.resultado == null ? null : String(resultado.resultado),
-      rechazados: dedupeStrings(rechazados),
-      cambio: resultado.cambio == null ? null : Boolean(resultado.cambio),
-      duplicados: numeroDe(resultado.duplicados),
-    });
+/** One call result: ok, materialization status and the call's rejection codes. */
+function resumenLlamada(valor: unknown): IngestaResumen {
+  const resultado = comoObjeto(valor);
+  const materializacion = comoObjeto(resultado.materializacion);
+  const rechazados: string[] = [];
+  for (const rech of comoArray(resultado.rechazados)) {
+    rechazados.push(...motivosDeResultado(rech));
   }
-  return salida;
+  return {
+    ok: resultado.ok == null ? null : Boolean(resultado.ok),
+    materializacion:
+      materializacion.resultado == null
+        ? null
+        : String(materializacion.resultado),
+    resultado:
+      resultado.resultado == null ? null : String(resultado.resultado),
+    rechazados: dedupeStrings(rechazados),
+    cambio: resultado.cambio == null ? null : Boolean(resultado.cambio),
+    duplicados: numeroDe(resultado.duplicados),
+  };
 }
 
 /** The draft state at the end of the run, limited to what a reviewer needs. */
@@ -926,8 +921,15 @@ export async function ejecutarReplay(
     }
 
     try {
+      const ingestas: IngestaResumen[] = [];
+      const ediciones: IngestaResumen[] = [];
       for (const paso of plan.pasos) {
-        await ejecutor.consultar(paso.sql, paso.parametros);
+        const filas = await ejecutor.consultar(paso.sql, paso.parametros);
+        if (paso.tipo === 'ingesta') {
+          ingestas.push(resumenLlamada(comoObjeto(filas[0]).borrador));
+        } else if (paso.tipo === 'edicion') {
+          ediciones.push(resumenLlamada(comoObjeto(filas[0]).resultado));
+        }
       }
       const estado = await leerEstado(ejecutor, caso.conversacion);
       const real = mapearEstadoFinalAReal(estado);
@@ -943,7 +945,8 @@ export async function ejecutarReplay(
         rechazos: rechazosDe(estado),
         esperado,
         real,
-        ingestas: ingestasDe(estado),
+        ingestas,
+        ediciones,
         draft: resumenRender(estado.render),
         conteos: {
           bursts: caso.burst.length,

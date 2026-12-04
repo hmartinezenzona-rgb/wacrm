@@ -962,6 +962,17 @@ describe('reproducir: ejecucion con ejecutor inyectado', () => {
     });
     const ejecutor: EjecutorSql = {
       async consultar(sql) {
+        if (/cerebro_borrador_ingerir/.test(sql)) {
+          return [
+            {
+              borrador: {
+                ok: true,
+                materializacion: { resultado: 'unchanged' },
+                rechazados: [],
+              },
+            },
+          ] as never;
+        }
         if (
           /cerebro_borrador_ver/.test(sql) ||
           /FROM cerebro_borrador_dato/.test(sql)

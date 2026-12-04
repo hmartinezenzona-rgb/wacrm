@@ -12,6 +12,8 @@ Revision 4 (owner amendment, 2026-12-04): a service part with no declared amount
 
 Revision 5 (owner amendment, 2026-12-04): an amount with no service is the draft total, not a part; `_cerebro_borrador_asignar_total` pools the verified deposit when one exists (the deposit wins over the draft total), else the draft total; the render prints a pending amount line instead of the surplus line while a service part awaits its amount (new F1 migration 447). Retirement shifts from 447+ to 448+.
 
+Revision 6 (owner amendment, 2026-12-04): a doubtful amount is never the draft total; an amount that resolves to one or more candidate service parts (or still spans more than one currency) stays doubtful, and only an amount no active service part can take, in a single currency, becomes the draft total. The remaining-deposit assigner waits while the draft has pending doubts (`{asignado:false, motivo:'dudas_pendientes'}`) and writes nothing (new F1 migration 448). Retirement shifts from 448+ to 449+.
+
 ## Technical Approach
 
 The draft lives in Postgres and owns every rule. n8n and the agent only PROPOSE edits; the database validates, logs and applies them, then renders the result.
@@ -281,7 +283,7 @@ remittance_operations status -> trg_borrador_cerrar -> draft closed (completed/c
 | `~/cerebro-fase1/pruebas/evals` (local, not pushed) | Modify | New cases (below) |
 | Agent prompt (via `desplegar_prompt.py`) | Modify | Section "PEDIDO EN BORRADOR" naming `editar_pedido`, `registrar_envio`, `derivar_humano` |
 
-Not touched in F1: `cerebro_minimo_gyd`; the `Merge beneficiario` node SQL and the `cerebro_beneficiario_parcial` table structure (both retired after the rollback window, migration 448+). The legacy writers listed in 443 only gain the single-writer guard statement; their logic is unchanged.
+Not touched in F1: `cerebro_minimo_gyd`; the `Merge beneficiario` node SQL and the `cerebro_beneficiario_parcial` table structure (both retired after the rollback window, migration 449+). The legacy writers listed in 443 only gain the single-writer guard statement; their logic is unchanged.
 
 ## Interfaces / Contracts
 
@@ -495,7 +497,7 @@ N/A — no routing, shell, subprocess, VCS/PR automation, executable-file classi
 
 ## Migration / Rollout
 
-Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 panel hook, 443 single-writer guard (F1); 444 (F2); 445 (F3); 446 amount provenance `total` (Revision 4, F1); 447 draft total and surplus line (Revision 5, F1); 448+ retirement. 437 is the next free number in this repo (highest present 436; 431-434 used in other worktrees). Re-check branches and production `schema_migrations` before writing and reserve the seven F1 names in the first commit.
+Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 panel hook, 443 single-writer guard (F1); 444 (F2); 445 (F3); 446 amount provenance `total` (Revision 4, F1); 447 draft total and surplus line (Revision 5, F1); 448 doubtful amount and pending-doubt assigner (Revision 6, F1); 449+ retirement. 437 is the next free number in this repo (highest present 436; 431-434 used in other worktrees). Re-check branches and production `schema_migrations` before writing and reserve the seven F1 names in the first commit.
 
 | Step | Environment | Action | Gate | Rollback |
 |---|---|---|---|---|

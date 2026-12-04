@@ -98,6 +98,7 @@ below the CRM).
 | T1 | done (staging) | 58dcae97 | `staging-migracion.sh aplicar` 450: dry-run OK, apply OK, assertion OK (ALL PASS), rollback OK; vitest 338 files / 4673 tests passed. Not applied to production. |
 | T2 | done | 16407a4e | RED: 4 test files failed (modules missing) before implementation; `npx vitest run src/lib/enzona` 46 passed; tsc and eslint clean. |
 | T3 | done | cadf429a | RED: transferir route tests failed (route missing), lock/rpc tests failed (modules missing); full `npx vitest run` 346 files / 4754 tests passed; `npx tsc --noEmit` clean; eslint on src/lib/enzona + src/app/api/remittance-operations clean. No network: fetch and Supabase mocked. |
+| T3 fix | done | 9aa9e15c | Review found a missing phone marked the attempt `failed` without sending; the API treats the phone as optional. RED 1 failed → GREEN transferir routes 29 passed; tsc clean. Parent spot check: enzona + remittance-operations 475 passed; staging assertion 450 re-run ALL PASS. |
 
 ## Next step
 

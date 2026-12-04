@@ -129,3 +129,9 @@ T7 (part 1) 2026-12-04 — branch deployed to STAGING (oracle2, crm.onlinefreedo
 - First deploy rolled back by itself: the staging smoke test checked `/api/remesas/deliver` (remesas-core era, 404 in this repo) — fixed in 17864a48 to check POST `/api/remittance-operations/<id>/deliver` and `force-verify` (401 expected). Second deploy OK: login 200 (loopback and domain), both doors 401, build id served; previous release kept.
 - New routes without session: POST/GET transferir, POST transferir/verificar, POST transferir/captura → 401.
 - OPEN RISK before any e2e: staging and production share the same 6 EnZona APIs (real accounts). Once a payment password is set, the STAGING button can move real money. Needs a staging guard (e.g. validate-only mode) before e2e.
+
+Fail-safe send mode (owner-approved 2026-12-04): only `ENZONA_MODE=enviar` sends real money; anything else
+validates only (4dae8de4, dce898ed). Parent review found the validation mapping ignored the real enzona-api
+shape (avisos as an object, blocking reasons in `detalle`) — fixed with RED→GREEN in fcdbe53c. Full vitest
+350 files / 4891 passed; tsc clean. Redeployed to STAGING (fcdbe53c, money-path tests 114 passed, smoke OK);
+staging env has NO `ENZONA_MODE` → validate-only. Next: T7 e2e in the browser with PRUEBA fixtures (owner logs in).

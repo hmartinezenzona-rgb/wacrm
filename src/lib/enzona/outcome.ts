@@ -61,9 +61,18 @@ export type ValidationResult = { validated: boolean; avisos: string[]; errorCode
 const MAX_AVISOS = 5;
 const MAX_AVISO = 60;
 
+/** EnZona keys its validation messages by code ({sourceMlc: ["CUP"]}); keep the codes. */
+function codesOf(value: unknown): string[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
+  return Object.keys(value)
+    .map((key) => sanitizeDetail(key)?.slice(0, MAX_AVISO))
+    .filter((key): key is string => Boolean(key))
+    .slice(0, MAX_AVISOS);
+}
+
 function pickAvisos(body: Record<string, unknown>): string[] {
   const list = body.avisos ?? body.advertencias;
-  if (!Array.isArray(list)) return [];
+  if (!Array.isArray(list)) return codesOf(list);
   const out: string[] = [];
   for (const item of list) {
     const raw =
@@ -97,5 +106,7 @@ export function mapValidation(result: RawResult): ValidationResult {
   if (result.status === 200 && obj.ok === true) return { validated: true, avisos: pickAvisos(obj) };
   if (obj.ok === true) return { validated: false, avisos: [], errorCode: "unexpected_status" };
   const error = typeof obj.error === "string" && obj.error ? obj.error.slice(0, 100) : "unknown";
-  return { validated: false, avisos: [], errorCode: error };
+  // enzona-api puts EnZona's blocking reasons (destCard, sourceCup, …) in `detalle`.
+  const reasons = codesOf(obj.detalle);
+  return { validated: false, avisos: [], errorCode: reasons.length ? `${error}:${reasons.join(",")}` : error };
 }

@@ -51,6 +51,24 @@ describe("sanitizeDetail", () => {
   });
 });
 
+describe("mapValidation against the real enzona-api /transferir/validar shape", () => {
+  // enzona-api (feat/crm-payouts, T4) answers:
+  //   200 {ok:true, validado:true, avisos:{sourceMlc:["CUP"]}, moneda_origen:"USD"}
+  //   200 {ok:false, error:"validacion", detalle:{destCard:["..."]}}
+  it("reads avisos sent as an object keyed by EnZona's warning code", () => {
+    const r = mapValidation(http(200, { ok: true, validado: true, avisos: { sourceMlc: ["CUP"] }, moneda_origen: "USD" }));
+    expect(r).toEqual({ validated: true, avisos: ["sourceMlc"] });
+  });
+  it("keeps EnZona's blocking reasons from detalle in the error code", () => {
+    const r = mapValidation(http(200, { ok: false, error: "validacion", detalle: { destCard: ["no admitida"], sourceCup: ["x"] } }));
+    expect(r).toEqual({ validated: false, avisos: [], errorCode: "validacion:destCard,sourceCup" });
+  });
+  it("never leaks a card number through a detalle key", () => {
+    const r = mapValidation(http(200, { ok: false, error: "validacion", detalle: { "9238000000004918": ["x"] } }));
+    expect(r.errorCode).toBe("validacion:[card]");
+  });
+});
+
 describe("mapValidation (validate-only mode)", () => {
   it("ok:true is valid, with no avisos", () => {
     expect(mapValidation(http(200, { ok: true }))).toEqual({ validated: true, avisos: [] });

@@ -128,22 +128,22 @@ smoke() {
     fi
 
     # Las dos puertas del dinero, sin credencial. Un 200 aqui seria un incidente.
-    codigo="$(curl -s -o /dev/null -m 25 -w '%{http_code}' \
-        "$URL_PUBLICA/api/remesas/deliver?deal_id=humo" || echo 000)"
-    if [[ "$codigo" == "401" ]]; then
-        verde "  GET  /api/remesas/deliver .... 401"
-    else
-        rojo  "  GET  /api/remesas/deliver .... $codigo (se esperaba 401)"; fallos=$((fallos+1))
-    fi
-
-    codigo="$(curl -s -o /dev/null -m 25 -X POST -H 'content-type: application/json' \
-        -d '{"deal_id":"humo"}' -w '%{http_code}' \
-        "$URL_PUBLICA/api/remesas/deliver" || echo 000)"
-    if [[ "$codigo" == "401" ]]; then
-        verde "  POST /api/remesas/deliver .... 401"
-    else
-        rojo  "  POST /api/remesas/deliver .... $codigo (se esperaba 401)"; fallos=$((fallos+1))
-    fi
+    # The old /api/remesas/deliver (remesas-core era) no longer exists in this
+    # repository and answered 404 for every release, which made every deploy
+    # roll back. These two routes exist in current and previous releases, so a
+    # rollback can be verified with the same checks.
+    local humo="00000000-0000-0000-0000-000000000000"
+    local ruta
+    for ruta in deliver force-verify; do
+        codigo="$(curl -s -o /dev/null -m 25 -X POST -H 'content-type: application/json' \
+            -d '{}' -w '%{http_code}' \
+            "$URL_PUBLICA/api/remittance-operations/$humo/$ruta" || echo 000)"
+        if [[ "$codigo" == "401" ]]; then
+            verde "  POST .../$ruta sin sesion .... 401"
+        else
+            rojo  "  POST .../$ruta sin sesion .... $codigo (se esperaba 401)"; fallos=$((fallos+1))
+        fi
+    done
 
     if [[ -n "$build_esperado" ]]; then
         if curl -s -m 25 "$URL_PUBLICA/login" | grep -q "$build_esperado"; then

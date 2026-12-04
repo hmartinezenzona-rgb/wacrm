@@ -9,13 +9,14 @@
 //   5. the corrections the customer made historically, as scripted `cerebro_borrador_editar` calls,
 //   6. a classification report and an unconditional cleanup of every replay row.
 //
-// IMPORTANT: this module never opens a staging (or production) connection. Wiring the SQL executor
-// is the authorized run step: the orchestrator must obtain the owner's go-ahead and the staging
-// queue slot first. The pure plan, mapping, report and guards are unit-tested with a fake executor.
+// The pure plan, mapping, report and guards are unit-tested with a fake executor. The CLI runs
+// through `crearEjecutorStaging`, which is staging-only (project-ref guard, `.env.staging`) and
+// binds every parameter as a psql variable, never as SQL text.
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   CASO_SCHEMA,
@@ -92,7 +93,13 @@ export const SQL_ESTADO_FINAL = `SELECT
               WHERE conversation_id = $1::uuid AND estado = 'open'
               ORDER BY creado_at DESC LIMIT 1)
        AND d.estado = 'doubtful' AND d.reemplazado_en IS NULL
-  ), '[]'::jsonb) AS dudas`;
+  ), '[]'::jsonb) AS dudas,
+  COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('tipo', e.tipo, 'resultado', e.resultado))
+      FROM cerebro_borrador_evento e
+     WHERE e.conversation_id = $1::uuid AND e.tipo = 'failure'
+     ORDER BY e.id
+  ), '[]'::jsonb) AS eventos`;
 
 /** Cleanup statements, always run in a `finally`. Each receives (conversation, contact). */
 export const SQL_LIMPIEZA: string[] = [
@@ -117,6 +124,182 @@ export interface EjecutorSql {
     sql: string,
     parametros?: unknown[]
   ): Promise<T[]>;
+}
+
+// --- staging executor (same access path as infra/db/lib-migracion.sh) -------------------------
+
+/** Only this Supabase project may be touched by the replay. */
+export const STAGING_PROJECT_REF = 'kolppplawzdsjfydwejr';
+export const PRODUCTION_PROJECT_REF = 'hqztotshnlzaiziwjyzh';
+
+/** Fail closed unless the URL is the staging project. */
+export function validarUrlStaging(url: string): void {
+  if (!url || url.includes(PRODUCTION_PROJECT_REF)) {
+    throw new Error(
+      'reproducir: la URL resuelve a produccion; la corrida se detiene'
+    );
+  }
+  if (!url.includes(STAGING_PROJECT_REF)) {
+    throw new Error(
+      'reproducir: la URL no es el proyecto de staging esperado; la corrida se detiene'
+    );
+  }
+}
+
+export type EjecutorProceso = (
+  args: string[],
+  stdin: string,
+  opciones: { cwd: string }
+) => Promise<{ stdout: string; stderr: string; code: number }>;
+
+export interface OpcionesEjecutorStaging {
+  cwd?: string;
+  envFile?: string;
+  /** Test override; the CLI reads CRM_STAGING_DATABASE_URL from `.env.staging`. */
+  url?: string;
+  ejecutarProceso?: EjecutorProceso;
+}
+
+const RAIZ_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+function leerUrlStaging(cwd: string, envFile: string): string {
+  let texto: string;
+  try {
+    texto = readFileSync(join(cwd, envFile), 'utf8');
+  } catch {
+    throw new Error(
+      `reproducir: falta ${envFile} en la raiz del repo (CRM_STAGING_DATABASE_URL)`
+    );
+  }
+  for (const linea of texto.split(/\r?\n/)) {
+    if (linea.startsWith('CRM_STAGING_DATABASE_URL=')) {
+      return linea
+        .slice('CRM_STAGING_DATABASE_URL='.length)
+        .trim()
+        .replace(/^["']|["']$/g, '');
+    }
+  }
+  throw new Error(`reproducir: falta CRM_STAGING_DATABASE_URL en ${envFile}`);
+}
+
+function ejecutarDocker(
+  args: string[],
+  stdin: string,
+  opciones: { cwd: string }
+): Promise<{ stdout: string; stderr: string; code: number }> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const hijo = spawn('docker', args, {
+      cwd: opciones.cwd,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    hijo.stdout.on('data', (dato) => {
+      stdout += String(dato);
+    });
+    hijo.stderr.on('data', (dato) => {
+      stderr += String(dato);
+    });
+    hijo.on('error', rejectPromise);
+    hijo.on('close', (code) => {
+      resolvePromise({ stdout, stderr, code: code ?? 1 });
+    });
+    hijo.stdin.write(stdin);
+    hijo.stdin.end();
+  });
+}
+
+function textoParametro(valor: unknown): string {
+  if (valor == null) return '';
+  if (typeof valor === 'string') return valor;
+  if (typeof valor === 'number' || typeof valor === 'boolean') {
+    return String(valor);
+  }
+  return JSON.stringify(valor);
+}
+
+function esConsulta(sql: string): boolean {
+  const s = sql.trimStart().toLowerCase();
+  return s.startsWith('select') || s.startsWith('with');
+}
+
+/**
+ * Values never enter the SQL text: `$N` becomes `NULLIF(:'pN','')`, a psql variable
+ * quoted as a SQL literal, and the raw value travels as a separate `pN=...` argv element.
+ */
+function construirSql(
+  sql: string,
+  parametros: unknown[]
+): { texto: string; variables: string[] } {
+  const transformado = sql
+    .replace(/\$(\d+)/g, (_todo: string, n: string) => `NULLIF(:'p${n}','')`)
+    .trim()
+    .replace(/;+$/, '');
+  const variables = parametros.map(
+    (valor, indice) => `p${indice + 1}=${textoParametro(valor)}`
+  );
+  const texto = esConsulta(sql)
+    ? `SELECT coalesce(json_agg(row_to_json(q)), '[]'::json)::text FROM (${transformado}) q;`
+    : `${transformado};`;
+  return { texto, variables };
+}
+
+function construirArgs(variables: string[], envFile: string): string[] {
+  const script = [
+    'exec psql -X -q -A -t "$CRM_STAGING_DATABASE_URL" -v ON_ERROR_STOP=1',
+    ...variables.map((_valor, indice) => `-v "$${indice + 1}"`),
+    '-f -',
+  ].join(' ');
+  return [
+    'run',
+    '--rm',
+    '--network',
+    'host',
+    '-i',
+    '--env-file',
+    envFile,
+    'postgres:17',
+    'sh',
+    '-c',
+    script,
+    'sh',
+    ...variables,
+  ];
+}
+
+/**
+ * SQL executor bound to staging: the `.env.staging` URL, the repo's own `postgres:17`
+ * Docker access path, and safe psql-variable parameter binding. No live connection is
+ * opened until `consultar` runs.
+ */
+export function crearEjecutorStaging(
+  opciones: OpcionesEjecutorStaging = {}
+): EjecutorSql {
+  const cwd = opciones.cwd ?? RAIZ_REPO;
+  const envFile = opciones.envFile ?? '.env.staging';
+  const url = opciones.url ?? leerUrlStaging(cwd, envFile);
+  validarUrlStaging(url);
+  const ejecutar = opciones.ejecutarProceso ?? ejecutarDocker;
+
+  return {
+    async consultar<T = Record<string, unknown>>(
+      sql: string,
+      parametros: unknown[] = []
+    ): Promise<T[]> {
+      const { texto, variables } = construirSql(sql, parametros);
+      const args = construirArgs(variables, envFile);
+      const { stdout, stderr, code } = await ejecutar(args, texto, { cwd });
+      if (code !== 0) {
+        throw new Error(
+          `reproducir: psql staging fallo (exit ${code}): ${stderr.trim().slice(0, 2000)}`
+        );
+      }
+      if (!esConsulta(sql)) return [];
+      const limpio = stdout.trim();
+      if (limpio === '') return [];
+      return JSON.parse(limpio) as T[];
+    },
+  };
 }
 
 export type TipoPasoReplay =
@@ -303,6 +486,7 @@ export interface EstadoFinalFila {
   render?: unknown;
   datos?: unknown;
   dudas?: unknown;
+  eventos?: unknown;
   fallos?: number | string | null;
 }
 
@@ -467,6 +651,38 @@ export interface ResultadoCaso {
   fallos: number;
   historica?: string;
   error?: string;
+  /** Writer rejection / failure reason codes, verbatim from the render and failure events. */
+  rechazos?: string[];
+}
+
+function motivosDeResultado(valor: unknown): string[] {
+  const objeto = comoObjeto(valor);
+  const salida: string[] = [];
+  for (const clave of ['reason', 'reason_code', 'motivo', 'error', 'detalle']) {
+    if (objeto[clave] != null && objeto[clave] !== '') {
+      salida.push(String(objeto[clave]));
+    }
+  }
+  if (salida.length === 0 && typeof valor === 'string' && valor !== '') {
+    salida.push(valor);
+  }
+  return salida;
+}
+
+/** Rejection codes from the render plus the logged failure events, verbatim. */
+function rechazosDe(estado: Record<string, unknown>): string[] {
+  const render = comoObjeto(estado.render);
+  const salida: string[] = [];
+  for (const item of comoArray(render.rechazados)) {
+    salida.push(...motivosDeResultado(item));
+  }
+  for (const item of comoArray(estado.eventos)) {
+    const evento = comoObjeto(item);
+    if (String(evento.tipo) === 'failure') {
+      salida.push(...motivosDeResultado(evento.resultado));
+    }
+  }
+  return dedupeStrings(salida);
 }
 
 export interface InformeReplay {
@@ -582,6 +798,7 @@ export async function ejecutarReplay(
         clasificacion: clasificarCaso(esperado, real),
         fallos: Number(estado.fallos ?? 0),
         historica: caso.clasificacion_historica,
+        rechazos: rechazosDe(estado),
       });
     } catch (error) {
       resultados.push({
@@ -651,10 +868,10 @@ function argumento(nombre: string): string | null {
 }
 
 /**
- * CLI entry. It validates the guards and the case files, then refuses to run because the SQL
- * executor is intentionally not wired in this work unit.
+ * CLI entry. It validates the guards and the case files, then runs the replay through the
+ * staging-only executor and writes the report.
  */
-export function main(): void {
+export async function main(): Promise<void> {
   const entrada = argumento('casos');
   const salida = argumento('informe');
   const entorno = argumento('entorno') ?? undefined;
@@ -691,13 +908,27 @@ export function main(): void {
     validarInforme(construirInforme([]));
   }
 
-  throw new Error(
-    'reproducir: el conector SQL de staging no esta conectado en este work unit. ' +
-      'La corrida necesita el go-ahead del dueno y el slot de la cola de staging; ' +
-      'por eso no se ejecuta aqui.'
+  const ejecutor = crearEjecutorStaging();
+  const informe = await ejecutarReplay(ejecutor, casos);
+  mkdirSync(dirname(salida), { recursive: true });
+  writeFileSync(salida, `${JSON.stringify(informe, null, 2)}\n`, 'utf8');
+  for (const caso of informe.casos) {
+    const rechazos = caso.rechazos?.length
+      ? ` rechazos=[${caso.rechazos.join(' | ')}]`
+      : '';
+    process.stdout.write(
+      `replay: ${caso.caso} ${caso.clasificacion} fallos=${caso.fallos}${rechazos}\n`
+    );
+  }
+  process.stdout.write(
+    `replay: ${informe.resumen.RIGHT} RIGHT, ${informe.resumen.WRONG} WRONG, ` +
+      `${informe.resumen.ASKS} ASKS, fallos=${informe.resumen.fallos}, ok=${String(informe.ok)}\n`
   );
 }
 
 if (esEjecutadoDirectamente()) {
-  main();
+  main().catch((error) => {
+    process.stderr.write(`${mensajeDe(error)}\n`);
+    process.exitCode = 1;
+  });
 }

@@ -1,0 +1,147 @@
+// ============================================================
+// POST /api/remittance-operations/{operationId}/transferir
+//
+// Pays one beneficiary through the EnZona API (migration 450, odd/tasks/enzona-payouts.md T3).
+// Admin only, behind the operations_panel beta flag, with the caller's SESSION client (never service role).
+//   1. crm_enzona_preparar_intento: all guards + the attempt row, BEFORE EnZona is called.
+//      ya_enviado -> 200; bloqueado (pending / uncertain) -> 409 and NO EnZona call.
+//   2. enviar -> EnZona POST /transferir (idempotent by ref), serialized per source card inside this process.
+//   3. mapOutcome -> crm_enzona_registrar_resultado. If recording fails the attempt stays pending, which blocks a retry.
+// ============================================================
+
+import { NextResponse } from "next/server";
+import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { enviarTransferencia } from "@/lib/enzona/client";
+import { withCardLock } from "@/lib/enzona/lock";
+import { mapOutcome, type AttemptOutcome } from "@/lib/enzona/outcome";
+import { enzonaRpcErrorResponse, publicAttempt } from "@/lib/enzona/rpc";
+import { UUID_RE, isOperationsPanelEnabled } from "@/lib/remittance-operations/route-helpers";
+
+const NO_STORE = { "Cache-Control": "private, no-store" };
+
+type Prepared = {
+  decision?: string;
+  state?: string;
+  ref?: string;
+  amount?: number | string;
+  enzona_account?: string;
+  enzona_card_uuid?: string;
+  destination_card?: string;
+  phone?: string | null;
+  attempt_id?: string;
+};
+
+const STATUS_BY_STATE = { sent: 200, uncertain: 409, failed: 422 } as const;
+
+export async function POST(request: Request, { params }: { params: Promise<{ operationId: string }> }) {
+  try {
+    const ctx = await requireRole("admin");
+    const { operationId } = await params;
+    if (!UUID_RE.test(operationId)) {
+      return NextResponse.json({ error: "operationId must be a UUID" }, { status: 400 });
+    }
+    if (!(await isOperationsPanelEnabled(ctx.supabase, ctx.userId))) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    }
+    const beneficiaryId = (body as { beneficiaryId?: unknown } | null)?.beneficiaryId;
+    if (typeof beneficiaryId !== "string" || !UUID_RE.test(beneficiaryId)) {
+      return NextResponse.json({ error: "beneficiaryId must be a UUID" }, { status: 400 });
+    }
+
+    const { data, error } = await ctx.supabase.rpc("crm_enzona_preparar_intento", {
+      p_operation_id: operationId,
+      p_beneficiary_id: beneficiaryId,
+    });
+    if (error) {
+      const errorResponse = enzonaRpcErrorResponse(error);
+      if (errorResponse) return errorResponse;
+      console.error("[enzona transferir POST] prepare RPC error:", error.code);
+      throw new Error("enzona prepare failed");
+    }
+    const prepared = (data ?? {}) as Prepared;
+
+    if (prepared.decision === "ya_enviado") {
+      return NextResponse.json(
+        { state: "sent", alreadySent: true, attempt: publicAttempt(prepared) },
+        { headers: NO_STORE },
+      );
+    }
+    if (prepared.decision !== "enviar") {
+      // bloqueado, or anything unknown: never call EnZona.
+      return NextResponse.json(
+        { state: prepared.state ?? "pending", error: "intento_bloqueado", attempt: publicAttempt(prepared) },
+        { status: 409, headers: NO_STORE },
+      );
+    }
+
+    const amount = Number(prepared.amount);
+    const phone = typeof prepared.phone === "string" ? prepared.phone.trim() : "";
+    const ready =
+      typeof prepared.attempt_id === "string" &&
+      typeof prepared.ref === "string" &&
+      typeof prepared.enzona_account === "string" &&
+      typeof prepared.enzona_card_uuid === "string" &&
+      typeof prepared.destination_card === "string" &&
+      Number.isFinite(amount) &&
+      amount > 0;
+    if (!ready) {
+      // Malformed RPC payload: do not guess, leave the attempt pending (blocked).
+      console.error("[enzona transferir POST] malformed prepare payload");
+      return NextResponse.json(
+        { state: "uncertain", error: "respuesta_invalida_preparacion" },
+        { status: 500, headers: NO_STORE },
+      );
+    }
+
+    let outcome: AttemptOutcome;
+    if (!phone) {
+      // Nothing was sent: safe to mark failed so the admin can fix the phone and retry.
+      outcome = { state: "failed", errorCode: "celular_faltante" };
+    } else {
+      const raw = await withCardLock(prepared.enzona_card_uuid!, () =>
+        enviarTransferencia({
+          account: prepared.enzona_account!,
+          tarjeta: prepared.destination_card!,
+          monto: amount,
+          celular: phone,
+          uuidOrigen: prepared.enzona_card_uuid!,
+          ref: prepared.ref!,
+        }),
+      );
+      outcome = mapOutcome(raw);
+    }
+
+    const { data: recorded, error: recordError } = await ctx.supabase.rpc("crm_enzona_registrar_resultado", {
+      p_attempt_id: prepared.attempt_id,
+      p_state: outcome.state,
+      p_error_code: outcome.errorCode ?? null,
+      p_detail: outcome.detail ?? null,
+    });
+    if (recordError) {
+      // The attempt stays pending, which blocks a retry; treat it as uncertain until verified.
+      console.error("[enzona transferir POST] record RPC error:", recordError.code);
+      return NextResponse.json(
+        { state: "uncertain", error: "resultado_no_registrado", attemptId: prepared.attempt_id },
+        { status: 500, headers: NO_STORE },
+      );
+    }
+
+    return NextResponse.json(
+      {
+        state: outcome.state,
+        ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
+        attempt: publicAttempt(recorded),
+      },
+      { status: STATUS_BY_STATE[outcome.state], headers: NO_STORE },
+    );
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}

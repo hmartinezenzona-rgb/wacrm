@@ -655,3 +655,25 @@ describe('WU15.7 - a phone glued to an amount on the same line', () => {
     ]);
   });
 });
+
+describe('WU15.8 - default vocabulary recognises card-variant services', () => {
+  it('emits exactly one palabra per card-variant service word', () => {
+    const casos: Array<[string, string]> = [
+      ['es Clásica', 'clasica'],
+      ['es tropical', 'tropical'],
+      ['pago en efectivo', 'efectivo'],
+      ['efectivo usd', 'efectivo usd'],
+      ['efectivo en dolares', 'efectivo en dolares'],
+    ];
+
+    for (const [frase, esperado] of casos) {
+      const palabras = itemsBorrador([texto(1, frase)]).filter(
+        (i) => i.tipo === 'palabra'
+      );
+      expect({ frase, palabras: palabras.map((i) => i.valor) }).toEqual({
+        frase,
+        palabras: [esperado],
+      });
+    }
+  });
+});

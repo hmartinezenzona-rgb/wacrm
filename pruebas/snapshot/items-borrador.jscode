@@ -30,6 +30,12 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     tarjeta: 'card_contact',
     'telefono de la tarjeta': 'card_contact',
     beneficiario: 'card_contact',
+    clasica: 'clasica_target',
+    'clásica': 'clasica_target',
+    tropical: 'tropical_target',
+    efectivo: 'efectivo_usd_target',
+    'efectivo usd': 'efectivo_usd_target',
+    'efectivo en dolares': 'efectivo_usd_target',
   };
 
   function sinTildes(s) {

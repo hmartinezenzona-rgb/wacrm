@@ -67,10 +67,10 @@ below the CRM).
 - [x] T3 `POST /api/remittance-operations/[operationId]/transferir`:
       admin, beta flag, create attempt → EnZona `/transferir` with `ref` →
       record result; `uncertain` path and a verify action. Vitest.
-- [ ] T4 Capture: after `sent`, fetch the EnZona capture, store it in a private
+- [x] T4 Capture: after `sent`, fetch the EnZona capture, store it in a private
       Storage bucket linked to the attempt; the complete-transfer section loads
       it as the proof draft. Vitest for capture-to-draft isolation.
-- [ ] T5 Panel UI: button per beneficiary, confirmation dialog, states
+- [x] T5 Panel UI: button per beneficiary, confirmation dialog, states
       (sending, sent, uncertain → Verificar, failed), hidden for non-admins and
       third-party payouts.
 - [ ] T6 Private link CRM host ↔ EnZona VPS (per-account loopback ports on the
@@ -99,7 +99,9 @@ below the CRM).
 | T2 | done | 16407a4e | RED: 4 test files failed (modules missing) before implementation; `npx vitest run src/lib/enzona` 46 passed; tsc and eslint clean. |
 | T3 | done | cadf429a | RED: transferir route tests failed (route missing), lock/rpc tests failed (modules missing); full `npx vitest run` 346 files / 4754 tests passed; `npx tsc --noEmit` clean; eslint on src/lib/enzona + src/app/api/remittance-operations clean. No network: fetch and Supabase mocked. |
 | T3 fix | done | 9aa9e15c | Review found a missing phone marked the attempt `failed` without sending; the API treats the phone as optional. RED 1 failed → GREEN transferir routes 29 passed; tsc clean. Parent spot check: enzona + remittance-operations 475 passed; staging assertion 450 re-run ALL PASS. |
+| T4 | done | d830a847 | RED: client tests (6 failed) and the capture route tests (20 failed, route missing) before implementation. Bucket `chat-media`, path `account-<account_id>/enzona/<attempt_id>.png`: existing member write policies (023) allow the admin session; no migration needed. Capture serialized per EnZona account (`capture:<account>` lock). |
+| T5 | done | 7fdd4cdc | RED: block tests failed (module missing); container integration tests failed 2/6 without the wiring. Full `npx vitest run` 350 files / 4819 tests passed; `npx tsc --noEmit` clean; eslint on src/lib/enzona + src/app/api/remittance-operations + src/components/inbox/operations 0 errors (1 pre-existing warning). Added GET `/transferir` (attempts list) and `messages/{en,es}.json` keys. |
 
 ## Next step
 
-T4: capture after `sent` (fetch EnZona capture, store in private bucket, load as proof draft). Env vars `ENZONA_API_<ACCOUNT>_URL/KEY` are documented in `.env.local.example`; not set anywhere yet (T6). Production apply of 450 waits for the owner's go-ahead.
+T6: private link CRM host <-> EnZona VPS (per-account loopback ports + tunnel) and env wiring on staging (`ENZONA_API_<ACCOUNT>_URL/KEY`, documented in `.env.local.example`; not set anywhere yet). Then T7 staging end-to-end. The capture runs inside the request (up to ~150 s): check the host's request timeout when wiring T6. Production apply of 450 waits for the owner's go-ahead.

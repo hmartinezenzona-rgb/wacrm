@@ -100,23 +100,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
       );
     }
 
-    let outcome: AttemptOutcome;
-    if (!phone) {
-      // Nothing was sent: safe to mark failed so the admin can fix the phone and retry.
-      outcome = { state: "failed", errorCode: "celular_faltante" };
-    } else {
-      const raw = await withCardLock(prepared.enzona_card_uuid!, () =>
-        enviarTransferencia({
-          account: prepared.enzona_account!,
-          tarjeta: prepared.destination_card!,
-          monto: amount,
-          celular: phone,
-          uuidOrigen: prepared.enzona_card_uuid!,
-          ref: prepared.ref!,
-        }),
-      );
-      outcome = mapOutcome(raw);
-    }
+    // The phone is optional: EnZona only uses it to notify the recipient, and
+    // the API ignores an empty or malformed one. A missing phone never blocks a payout.
+    const raw = await withCardLock(prepared.enzona_card_uuid!, () =>
+      enviarTransferencia({
+        account: prepared.enzona_account!,
+        tarjeta: prepared.destination_card!,
+        monto: amount,
+        celular: phone,
+        uuidOrigen: prepared.enzona_card_uuid!,
+        ref: prepared.ref!,
+      }),
+    );
+    const outcome: AttemptOutcome = mapOutcome(raw);
 
     const { data: recorded, error: recordError } = await ctx.supabase.rpc("crm_enzona_registrar_resultado", {
       p_attempt_id: prepared.attempt_id,

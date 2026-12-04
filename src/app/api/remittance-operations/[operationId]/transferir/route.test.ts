@@ -200,13 +200,16 @@ describe("POST transferir: send and outcome mapping", () => {
     expect(await res.json()).toMatchObject({ state: "failed", errorCode: "not_configured" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("missing phone -> failed without calling EnZona", async () => {
+  it("missing phone still sends (the phone is only EnZona's optional notice)", async () => {
     const { POST } = await import("./route");
     requireRole.mockResolvedValueOnce(makeCtx({ rpc: happyRpc(attempt({ phone: null })) }));
+    fetchMock.mockResolvedValue(jsonRes(200, { ok: true }));
     const res = await POST(request(VALID), params());
-    expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({ state: "failed", errorCode: "celular_faltante" });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ state: "sent" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.celular).toBe("");
   });
   it("recording failure after the EnZona call -> 500 flagged uncertain", async () => {
     const { POST } = await import("./route");

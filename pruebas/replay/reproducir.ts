@@ -829,10 +829,12 @@ export function mapearEstadoFinalAReal(
     const dato = comoObjeto(crudo);
     const valor = dato.valor == null ? '' : String(dato.valor);
     if (!valor) continue;
-    if (dato.campo === 'numero_recarga' || dato.servicio === 'recarga') {
-      numeros_recarga.push(valor);
-    } else if (dato.servicio === 'saldo') {
+    // The draft stores both top-up numbers under the generic `numero_recarga` field; the
+    // owning part's service is what decides which collection the number belongs to.
+    if (dato.servicio === 'saldo') {
       numeros_saldo.push(valor);
+    } else if (dato.campo === 'numero_recarga' || dato.servicio === 'recarga') {
+      numeros_recarga.push(valor);
     }
   }
 

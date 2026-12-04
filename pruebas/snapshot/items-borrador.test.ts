@@ -318,6 +318,56 @@ describe('WU7.3 - vision and audio', () => {
   });
 });
 
+describe('WU7.5 - Zelle holder name from customer text', () => {
+  it('emits zelle_nombre only next to an explicit Zelle cue', () => {
+    for (const frase of [
+      'zelle a nombre de Maria Perez',
+      'cuenta zelle Maria Perez',
+      'zelle: Maria Perez',
+    ]) {
+      const items = itemsBorrador([texto(1, frase)]);
+      expect(items.filter((i) => i.tipo === 'zelle_nombre')).toMatchObject([
+        { tipo: 'zelle_nombre', valor: 'Maria Perez', origen: 'text' },
+      ]);
+    }
+  });
+
+  it('does not emit a name without a Zelle cue', () => {
+    expect(
+      itemsBorrador([texto(1, 'me llamo Maria Perez')]).filter(
+        (i) => i.tipo === 'zelle_nombre'
+      )
+    ).toEqual([]);
+  });
+
+  it('keeps the vision-sourced holder name working', () => {
+    const items = itemsBorrador(
+      [imagen(2, 'w-img-2')],
+      [
+        {
+          tipo: 'cuenta_zelle',
+          correo: 'titular@example.com',
+          nombre: 'Maria Perez',
+          wamid: 'w-img-2',
+        },
+      ]
+    );
+    expect(items.filter((i) => i.tipo === 'zelle_nombre')).toMatchObject([
+      { tipo: 'zelle_nombre', valor: 'Maria Perez', origen: 'vision' },
+    ]);
+  });
+
+  it('does not capture a name next to a card without a Zelle cue', () => {
+    const items = itemsBorrador([
+      texto(1, 'mi tarjeta 9200000000000001 es de Maria Perez'),
+    ]);
+    expect(items.filter((i) => i.tipo === 'zelle_nombre')).toEqual([]);
+    expect(
+      items.filter((i) => i.tipo === 'tarjeta').map((i) => i.valor)
+    ).toEqual(['9200000000000001']);
+  });
+});
+
 describe('WU7.4 - signals', () => {
   it('reads an amount with thousands separators and an optional currency word', () => {
     const items = itemsBorrador([

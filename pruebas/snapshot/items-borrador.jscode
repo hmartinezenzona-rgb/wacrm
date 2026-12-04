@@ -213,6 +213,21 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
       marcarSpan(m.index, m.index + m[0].length);
     }
 
+    // --- Zelle holder name from an explicit text cue -----------------------------------------
+    // Conservative: a name is a datum only when it is adjacent to a Zelle cue in the same
+    // message ("zelle a nombre de", "cuenta zelle", "zelle: <name>"). A bare name is never
+    // captured, so unrelated free text cannot become a datum.
+    var reZelleCue =
+      /\b(?:cuenta\s+(?:de\s+)?zelle|zelle)\b\s*(?::|a\s+nombre\s+de|a\s+favor\s+de)?\s*([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*){1,5})/gi;
+    while ((m = reZelleCue.exec(texto)) !== null) {
+      var nombreZelle = m[1].trim();
+      candidatos.push({
+        pos: m.index + m[0].lastIndexOf(nombreZelle),
+        tipo: 'zelle_nombre',
+        valor: nombreZelle,
+      });
+    }
+
     // --- role / service words ----------------------------------------------------------------
     var usados = [];
     var entradas = vocab.slice().sort(function (a, b) {

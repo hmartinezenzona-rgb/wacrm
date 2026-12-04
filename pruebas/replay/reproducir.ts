@@ -102,7 +102,8 @@ export const SQL_ESTADO_FINAL = `SELECT
   COALESCE((
     SELECT jsonb_agg(jsonb_build_object('tipo', e.tipo, 'resultado', e.resultado) ORDER BY e.id)
       FROM cerebro_borrador_evento e
-     WHERE e.conversation_id = $1::uuid AND e.tipo = 'failure'
+     WHERE e.conversation_id = $1::uuid
+       AND e.tipo IN ('failure', 'signal', 'ingest', 'edit')
   ), '[]'::jsonb) AS eventos`;
 
 /** Cleanup statements, always run in a `finally`. Each receives (conversation, contact). */
@@ -691,18 +692,28 @@ function motivosDeResultado(valor: unknown): string[] {
   return salida;
 }
 
-/** Rejection codes from the render plus the logged failure events, verbatim. */
-function rechazosDe(estado: Record<string, unknown>): string[] {
-  const render = comoObjeto(estado.render);
-  const salida: string[] = [];
-  for (const item of comoArray(render.rechazados)) {
-    salida.push(...motivosDeResultado(item));
+function rechazosDeResultado(valor: unknown): string[] {
+  const objeto = comoObjeto(valor);
+  const salida = motivosDeResultado(objeto);
+  for (const rech of comoArray(objeto.rechazados)) {
+    salida.push(...motivosDeResultado(rech));
   }
+  const materializacion = comoObjeto(objeto.materializacion);
+  if (
+    materializacion.resultado != null &&
+    materializacion.resultado !== ''
+  ) {
+    salida.push(String(materializacion.resultado));
+  }
+  salida.push(...motivosDeResultado(materializacion.detalle));
+  return salida;
+}
+
+/** Rejection codes from the render and every logged ingest/edit/failure result, verbatim. */
+function rechazosDe(estado: Record<string, unknown>): string[] {
+  const salida = rechazosDeResultado(estado.render);
   for (const item of comoArray(estado.eventos)) {
-    const evento = comoObjeto(item);
-    if (String(evento.tipo) === 'failure') {
-      salida.push(...motivosDeResultado(evento.resultado));
-    }
+    salida.push(...rechazosDeResultado(comoObjeto(item).resultado));
   }
   return dedupeStrings(salida);
 }

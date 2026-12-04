@@ -121,3 +121,10 @@ Staging env `/etc/wacrm-hermes/wacrm.env` now has ENZONA_API_<ACC>_URL/KEY (12 l
 containers, never displayed; backup .bak-<timestamp>). nginx on oracle2: proxy_read_timeout 120s (UI polling covers it).
 The staging app still runs the old release: it picks the env up when T7 deploys this branch.
 Production (oracle) untouched.
+
+T7 (part 1) 2026-12-04 — branch deployed to STAGING (oracle2, crm.onlinefreedom.site), owner OK:
+- Brought back `infra/deployment/deploy-wacrm-staging.sh` and `rollback-wacrm-staging.sh` (only in the monorepo copy; build-wacrm.sh already pointed to them).
+- Build with the local Node 20 (`~/.local/share/wacrm-node20`) and `~/.config/wacrm/staging-build.env` (project kolppplawzdsjfydwejr = staging DB with migration 450): artifact c7f9fc26, money-path tests 114 passed.
+- First deploy rolled back by itself: the staging smoke test checked `/api/remesas/deliver` (remesas-core era, 404 in this repo) — fixed in 17864a48 to check POST `/api/remittance-operations/<id>/deliver` and `force-verify` (401 expected). Second deploy OK: login 200 (loopback and domain), both doors 401, build id served; previous release kept.
+- New routes without session: POST/GET transferir, POST transferir/verificar, POST transferir/captura → 401.
+- OPEN RISK before any e2e: staging and production share the same 6 EnZona APIs (real accounts). Once a payment password is set, the STAGING button can move real money. Needs a staging guard (e.g. validate-only mode) before e2e.

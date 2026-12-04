@@ -332,6 +332,21 @@ describe('WU7.5 - Zelle holder name from customer text', () => {
     }
   });
 
+  it('emits the holder name immediately after a Zelle account', () => {
+    const items = itemsBorrador([
+      texto(1, 'mi zelle 210 325 8809 Maria Perez'),
+    ]);
+    expect(items.filter((i) => i.tipo === 'zelle_nombre')).toMatchObject([
+      { tipo: 'zelle_nombre', valor: 'Maria Perez', origen: 'text' },
+    ]);
+    // A 16-digit card is not a Zelle account: the name is not captured.
+    expect(
+      itemsBorrador([texto(1, '9200000000000001 Maria Perez')]).filter(
+        (i) => i.tipo === 'zelle_nombre'
+      )
+    ).toEqual([]);
+  });
+
   it('does not emit a name without a Zelle cue', () => {
     expect(
       itemsBorrador([texto(1, 'me llamo Maria Perez')]).filter(

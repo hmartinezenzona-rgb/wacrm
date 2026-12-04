@@ -228,6 +228,24 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
       });
     }
 
+    // A validated Zelle account (US phone or e-mail) immediately followed by the holder name
+    // is also an explicit cue: the account itself identifies the Zelle context. A card or a
+    // Cuban mobile is not a Zelle account, and a bare name is never captured.
+    var reZelleCuentaNombre =
+      /(?:\+?1[\s().-]*\d[\d\s().-]{8,}\d|\d[\d\s().-]{8,}\d|[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,})[\s,;:.-]+([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*){1,5})/gi;
+    while ((m = reZelleCuentaNombre.exec(texto)) !== null) {
+      var cuentaZelle = m[0]
+        .slice(0, m[0].length - m[1].length)
+        .replace(/[\s,;:.-]+$/, '');
+      if (!/@/.test(cuentaZelle) && normUS(cuentaZelle) == null) continue;
+      var nombreCuenta = m[1].trim();
+      candidatos.push({
+        pos: m.index + m[0].lastIndexOf(nombreCuenta),
+        tipo: 'zelle_nombre',
+        valor: nombreCuenta,
+      });
+    }
+
     // --- role / service words ----------------------------------------------------------------
     var usados = [];
     var entradas = vocab.slice().sort(function (a, b) {

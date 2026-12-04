@@ -1,0 +1,102 @@
+# Feature: pay remittances through EnZona from the operations panel
+
+## Objective
+
+An admin presses "Transferir por EnZona" on a beneficiary of an operation that
+is ready to transfer (CUP, Clásica, Tropical). The panel sends the money through
+the EnZona API (one service per EnZona account on VPS `72.62.165.225`), fetches
+the EnZona capture and leaves it ready as the proof draft. The admin still sends
+the usual confirmation (photo + text), which closes the operation as today.
+Later: inventory reconciliation against real EnZona balances.
+
+## Problem
+
+Payouts are done by hand outside the CRM, then the admin uploads a screenshot.
+The CUP/USD inventory is filled by hand and is wrong (2026-12-04: Eliaba BPA
+6118 holds 252,072.50 CUP in EnZona and 0 in the CRM; Osmany BPA 2 9554 is 9,600
+below the CRM).
+
+## Scope (authorized 2026-12-04, staging first)
+
+- Branch `feat/enzona-payouts` from `feat/tema-neutro` @ 7fea266f (production
+  has migrations up to 436; 437–449 are reserved by other branches → this
+  feature starts at **450**).
+- Services: `cuban_card` (CUP), `clasica`, `tropical`. MLC is out of scope.
+- Admin only (`requireRole("admin")`, `is_account_member(…, 'admin')`).
+- EnZona API contract (repo `enzona-api`, branch `feat/crm-payouts`):
+  `POST /transferir/validar`, `POST /transferir` with `ref` (idempotent),
+  `GET /verificar-envio?ref=`, `GET /saldo`, `GET /tarjetas`,
+  `POST /captura/test` + `GET /captura/imagen`.
+
+## Constraints
+
+- Never move real money from tests or staging fixtures. Staging uses PRUEBA
+  data and validate-only calls; a real transfer happens only with the owner's
+  explicit OK, one per service.
+- A transfer is created as an attempt BEFORE calling EnZona (unique per
+  operation + beneficiary). Timeout/ambiguous = `uncertain`; never retried
+  blindly; resolved only through `/verificar-envio?ref=`.
+- Real send stops on any EnZona validation warning (no silent USD→CUP).
+- BIN guard: destination prefix must match the service (`9760` Clásica,
+  `9240` Tropical, `9225`/`9235` MLC blocked).
+- Hidden/blocked when the operation is marked "pagado por tercero".
+- Secrets server-side only; the browser never sees EnZona URLs or keys.
+- Migrations: staging first via `wacrm-migraciones`; production apply only with
+  the owner's go-ahead. Panel releases via `wacrm-publicar-panel`.
+- Advisory ~400 changed lines per task.
+
+## TDD
+
+- Mode: **strict, enabled** — source: owner's global agent configuration.
+- Runner: `npx vitest run` (baseline 2026-12-04: 338 files, 4673 tests, 0 failed).
+  SQL: self-reverting assertion per migration (`supabase/staging/assertions/`,
+  must end `ALL PASS (rolled back on purpose)`).
+
+## Tasks
+
+- [x] T1 Migration 450: link inventory cards to EnZona (`enzona_account`,
+      `enzona_card_uuid` on `cup_cards` / `usd_cards`) and table
+      `enzona_transfer_attempts` (operation, beneficiary, source card, ref,
+      amount, currency, service, state pending/sent/uncertain/failed, error,
+      capture state/path, actor, timestamps) with admin-only RLS, plus RPCs to
+      create an attempt (all guards) and record its result. ROLLBACK + assertion;
+      staging apply.
+- [ ] T2 `src/lib/enzona/`: pure BIN/service guard and the server client
+      (per-account URL + key from env, timeouts, error mapping, no secrets in
+      logs). Vitest.
+- [ ] T3 `POST /api/remittance-operations/[operationId]/transferir`:
+      admin, beta flag, create attempt → EnZona `/transferir` with `ref` →
+      record result; `uncertain` path and a verify action. Vitest.
+- [ ] T4 Capture: after `sent`, fetch the EnZona capture, store it in a private
+      Storage bucket linked to the attempt; the complete-transfer section loads
+      it as the proof draft. Vitest for capture-to-draft isolation.
+- [ ] T5 Panel UI: button per beneficiary, confirmation dialog, states
+      (sending, sent, uncertain → Verificar, failed), hidden for non-admins and
+      third-party payouts.
+- [ ] T6 Private link CRM host ↔ EnZona VPS (per-account loopback ports on the
+      VPS + tunnel from the CRM host); env wiring on staging.
+- [ ] T7 Staging end-to-end with PRUEBA fixtures (validate-only), then the
+      owner-approved first real transfer per service, then production.
+- [ ] T8 (later) Inventory reconciliation: compare `/saldo` with lots; alerts
+      for positive (unregistered top-up, needs rate) and negative gaps; never
+      overwrite silently.
+
+## Acceptance criteria
+
+- A beneficiary can be paid at most once: double click, two admins or a retry
+  never produce a second EnZona send.
+- Wrong service/BIN, MLC, non-admin, third-party, wrong operation state → no
+  EnZona call.
+- The capture reaches only its own operation.
+- vitest green; every migration has ROLLBACK + passing staging assertion.
+
+## Progress
+
+| Task | Status | Commit | Checks |
+|---|---|---|---|
+| — | started | — | baseline vitest 4673 passed |
+| T1 | done (staging) | d4013864 | `staging-migracion.sh aplicar` 450: dry-run OK, apply OK, assertion OK (ALL PASS), rollback OK; vitest 338 files / 4673 tests passed. Not applied to production. |
+
+## Next step
+
+T2: `src/lib/enzona/` (pure BIN/service guard + server client) with Vitest. Production apply of 450 waits for the owner's go-ahead.

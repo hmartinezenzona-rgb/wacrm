@@ -19,7 +19,7 @@ const ENABLED = { data: { beta_features: ["operations_panel"] }, error: null };
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
 const row = (over: Record<string, unknown> = {}) => ({
-  id: ATTEMPT_ID, state: "sent", enzona_account: "osmany", capture_state: "none", capture_path: null, ...over,
+  id: ATTEMPT_ID, state: "sent", created_at: "2026-12-04T10:00:00Z", enzona_account: "osmany", capture_state: "none", capture_path: null, ...over,
 });
 
 type Upload = (path: string, body: unknown, opts: unknown) => Promise<{ error: { message: string } | null }>;
@@ -29,6 +29,8 @@ function makeCtx(opts: {
   profile?: unknown;
   rpc?: (n: string, a: Record<string, unknown>) => unknown;
   upload?: Upload;
+  /** Other `sent` attempts of the same EnZona account (the staleness guard reads them). */
+  others?: { id: string; updated_at: string }[];
 }) {
   const rpc = vi.fn((n: string, a: Record<string, unknown>) =>
     Promise.resolve(opts.rpc ? opts.rpc(n, a) : { data: { attempt_id: ATTEMPT_ID, capture_state: a.p_state }, error: null }),
@@ -37,6 +39,8 @@ function makeCtx(opts: {
     const builder = {
       select: vi.fn(() => builder),
       eq: vi.fn(() => builder),
+      neq: vi.fn(() => builder),
+      then: (resolve: (v: unknown) => unknown) => resolve({ data: opts.others ?? [], error: null }),
       maybeSingle: vi.fn(() => {
         if (table === "profiles") return Promise.resolve(opts.profile ?? ENABLED);
         const a = opts.attempt ?? { data: null, error: null };
@@ -254,5 +258,49 @@ describe("POST transferir/captura: capture", () => {
     expect([r1.status, r2.status]).toEqual([200, 200]);
     expect(fetchMock).toHaveBeenCalledTimes(2); // one test + one image, not four
     expect(c2.upload).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST transferir/captura: staleness guard (manual retry only)", () => {
+  it("refuses with 409 captura_desactualizada, no EnZona call, nothing recorded, when another attempt of the account was sent later", async () => {
+    const { POST } = await import("./route");
+    const { ctx, rpc, upload } = makeCtx({
+      attempt: { data: row(), error: null },
+      others: [{ id: "other", updated_at: "2026-12-04T10:05:00Z" }],
+    });
+    requireRole.mockResolvedValueOnce(ctx);
+    const res = await POST(request(VALID), params());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "captura_desactualizada" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+  });
+  it("still captures when the other sent attempts of the account are older", async () => {
+    const { POST } = await import("./route");
+    enzonaFetch();
+    const { ctx } = makeCtx({
+      attempt: { data: row(), error: null },
+      others: [{ id: "older", updated_at: "2026-12-04T09:00:00Z" }],
+    });
+    requireRole.mockResolvedValueOnce(ctx);
+    expect((await POST(request(VALID), params())).status).toBe(200);
+  });
+  it("takes the same per-account lock as a send (waits for work already holding it)", async () => {
+    const { POST } = await import("./route");
+    const { withAccountLock } = await import("@/lib/enzona/lock");
+    enzonaFetch();
+    const order: string[] = [];
+    const { ctx } = makeCtx({ attempt: { data: row(), error: null } });
+    requireRole.mockResolvedValueOnce(ctx);
+    const send = withAccountLock("osmany", async () => {
+      order.push("send-start");
+      await new Promise((r) => setTimeout(r, 15));
+      order.push("send-end");
+    });
+    const capture = POST(request(VALID), params()).then(() => order.push("capture-done"));
+    await Promise.all([send, capture]);
+    expect(fetchMock.mock.calls.length).toBe(2);
+    expect(order).toEqual(["send-start", "send-end", "capture-done"]);
   });
 });

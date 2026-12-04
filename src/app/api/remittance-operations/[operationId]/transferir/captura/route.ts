@@ -6,24 +6,23 @@
 // in the chat-media bucket at account-<account_id>/enzona/<attempt_id>.png (the member-write policies
 // of migration 023 already allow it; no service role here). Admin only, session client.
 //
-// Captures are serialized per EnZona ACCOUNT because "capture" always shoots the latest operation of
-// that account. Any failure records capture_state 'failed' and returns 502; the admin then attaches a
+// MANUAL RETRY ONLY: the capture normally runs inside POST /transferir right after `sent`, under the same per-account
+// lock. This route takes that lock too and refuses (409 captura_desactualizada, no EnZona call) when another attempt of
+// the same account was sent after this one. Any failure records capture_state 'failed' and returns 502; the admin then attaches a
 // proof by hand exactly as before.
 // ============================================================
 
 import { NextResponse } from "next/server";
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
-import { tomarCaptura, traerImagenCaptura } from "@/lib/enzona/client";
-import { withCardLock } from "@/lib/enzona/lock";
+import { captureAttempt } from "@/lib/enzona/capture";
+import { withAccountLock } from "@/lib/enzona/lock";
 import { enzonaRpcErrorResponse } from "@/lib/enzona/rpc";
-import { CHAT_MEDIA_BUCKET } from "@/lib/storage/chat-media";
 import { UUID_RE, isOperationsPanelEnabled } from "@/lib/remittance-operations/route-helpers";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47];
 
 type SupabaseLike = Awaited<ReturnType<typeof requireRole>>["supabase"];
-type AttemptRow = { id: string; state: string; enzona_account: string; capture_state: string; capture_path: string | null };
+type AttemptRow = { id: string; created_at: string; state: string; enzona_account: string; capture_state: string; capture_path: string | null };
 
 const failedResponse = () => NextResponse.json({ captureState: "failed" }, { status: 502, headers: NO_STORE });
 const okResponse = (path: string) => NextResponse.json({ captureState: "ok", path }, { headers: NO_STORE });
@@ -32,16 +31,10 @@ async function readAttempt(supabase: SupabaseLike, operationId: string, benefici
   // RLS lets account admins SELECT attempts; the row never carries the full card or phone.
   return supabase
     .from("enzona_transfer_attempts")
-    .select("id, state, enzona_account, capture_state, capture_path")
+    .select("id, state, created_at, enzona_account, capture_state, capture_path")
     .eq("operation_id", operationId)
     .eq("beneficiary_id", beneficiaryId)
     .maybeSingle<AttemptRow>();
-}
-
-async function recordFailed(supabase: SupabaseLike, attemptId: string) {
-  const { error } = await supabase.rpc("crm_enzona_registrar_captura", { p_attempt_id: attemptId, p_state: "failed", p_path: null });
-  if (error) console.error("[enzona captura POST] could not record failed:", error.code);
-  return failedResponse();
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ operationId: string }> }) {
@@ -79,53 +72,39 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
     if (first.capture_state === "ok" && first.capture_path) return okResponse(first.capture_path);
 
     // One capture at a time per EnZona account: the capture is "the latest operation of the account".
-    return await withCardLock(`capture:${first.enzona_account}`, async () => {
+    return await withAccountLock(first.enzona_account, async () => {
       // A concurrent call for the same attempt may have finished while this one waited.
       const { data: current } = await readAttempt(ctx.supabase, operationId, beneficiaryId);
       const attempt = current ?? first;
       if (attempt.state !== "sent") return notApplicable(attempt);
       if (attempt.capture_state === "ok" && attempt.capture_path) return okResponse(attempt.capture_path);
 
-      const { error: pendingError } = await ctx.supabase.rpc("crm_enzona_registrar_captura", {
-        p_attempt_id: attempt.id,
-        p_state: "pending",
-        p_path: null,
-      });
-      if (pendingError) {
-        const errorResponse = enzonaRpcErrorResponse(pendingError);
+      // Another attempt of the SAME EnZona account sent after this one: "the latest operation" is no longer this
+      // transfer, so a capture could show another customer's payment. Refuse; the admin attaches the proof by hand.
+      const { data: others, error: othersError } = await ctx.supabase
+        .from("enzona_transfer_attempts")
+        .select("id, updated_at")
+        .eq("enzona_account", attempt.enzona_account)
+        .eq("state", "sent")
+        .neq("id", attempt.id);
+      if (othersError) {
+        console.error("[enzona captura POST] account attempts read error:", othersError.code);
+        throw new Error("enzona account attempts read failed");
+      }
+      const sentLater = (others ?? []).some((o: { updated_at: string }) => Date.parse(o.updated_at) > Date.parse(attempt.created_at));
+      if (sentLater) {
+        return NextResponse.json({ state: attempt.state, error: "captura_desactualizada" }, { status: 409, headers: NO_STORE });
+      }
+
+      const result = await captureAttempt(ctx.supabase, ctx.accountId, attempt);
+      if (result.state === "ok") return okResponse(result.path);
+      if (result.state === "refused") {
+        const errorResponse = enzonaRpcErrorResponse(result.error);
         if (errorResponse) return errorResponse;
-        console.error("[enzona captura POST] pending RPC error:", pendingError.code);
+        console.error("[enzona captura POST] pending RPC error:", result.error.code);
         throw new Error("enzona capture pending failed");
       }
-
-      const shot = await tomarCaptura({ account: attempt.enzona_account });
-      const shotBody = shot.kind === "http" && typeof shot.body === "object" && shot.body !== null ? (shot.body as { ok?: unknown }) : null;
-      if (shot.kind !== "http" || shot.status !== 200 || shotBody?.ok === false) return recordFailed(ctx.supabase, attempt.id);
-
-      const image = await traerImagenCaptura({ account: attempt.enzona_account });
-      if (image.kind !== "image" || image.bytes.byteLength === 0 || !PNG_SIGNATURE.every((b, i) => image.bytes[i] === b)) {
-        return recordFailed(ctx.supabase, attempt.id);
-      }
-
-      const path = `account-${ctx.accountId}/enzona/${attempt.id}.png`;
-      const { error: uploadError } = await ctx.supabase.storage
-        .from(CHAT_MEDIA_BUCKET)
-        .upload(path, image.bytes, { contentType: "image/png", cacheControl: "3600", upsert: true });
-      if (uploadError) {
-        console.error("[enzona captura POST] storage upload failed");
-        return recordFailed(ctx.supabase, attempt.id);
-      }
-
-      const { error: okError } = await ctx.supabase.rpc("crm_enzona_registrar_captura", {
-        p_attempt_id: attempt.id,
-        p_state: "ok",
-        p_path: path,
-      });
-      if (okError) {
-        console.error("[enzona captura POST] ok RPC error:", okError.code);
-        return recordFailed(ctx.supabase, attempt.id);
-      }
-      return okResponse(path);
+      return failedResponse();
     });
   } catch (error) {
     return toErrorResponse(error);

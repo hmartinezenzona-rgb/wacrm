@@ -35,7 +35,8 @@ function makeCtx(opts: { profile?: unknown; rpc: (name: string, args: Record<str
     eq: vi.fn(() => builder),
     maybeSingle: vi.fn(() => Promise.resolve(opts.profile ?? ENABLED)),
   };
-  return { supabase: { from: vi.fn(() => builder), rpc }, userId: "u", accountId: "a", role: "admin" as const, account: { id: "a", name: "A" } };
+  const upload = vi.fn(() => Promise.resolve({ error: null }));
+  return { supabase: { from: vi.fn(() => builder), rpc, storage: { from: vi.fn(() => ({ upload })) } }, userId: "u", accountId: "a", role: "admin" as const, account: { id: "a", name: "A" } };
 }
 
 const fetchMock = vi.fn();
@@ -53,8 +54,26 @@ function happyRpc(prepared: Record<string, unknown>, registrar?: (args: Record<s
     if (name === "crm_enzona_registrar_resultado") {
       return registrar ? registrar(args) : { data: attempt({ decision: "registrado", state: args.p_state, error_code: args.p_error_code ?? null, destination_card: undefined, phone: undefined }), error: null };
     }
+    if (name === "crm_enzona_registrar_captura") return { data: { attempt_id: ATTEMPT_ID, capture_state: args.p_state }, error: null };
     throw new Error(`unexpected rpc ${name}`);
   };
+}
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+/** Routes fetch by endpoint, logging the order of calls ("send:<ref>", "captura/test", "captura/imagen"). */
+function enzonaFetch(log: string[], over: { send?: () => Response; test?: () => Response; image?: () => Response; sendDelayMs?: number } = {}) {
+  fetchMock.mockImplementation(async (url: string, init?: { body?: string }) => {
+    const u = String(url);
+    if (u.endsWith("/transferir")) {
+      log.push(`send-start:${JSON.parse(init!.body!).ref}`);
+      if (over.sendDelayMs) await new Promise((r) => setTimeout(r, over.sendDelayMs));
+      log.push(`send-end:${JSON.parse(init!.body!).ref}`);
+      return over.send ? over.send() : jsonRes(200, { ok: true });
+    }
+    if (u.endsWith("/captura/test")) { log.push("captura/test"); return over.test ? over.test() : jsonRes(200, { ok: true }); }
+    if (u.endsWith("/captura/imagen")) { log.push("captura/imagen"); return over.image ? over.image() : new Response(PNG, { status: 200 }); }
+    throw new Error(`unexpected fetch ${u}`);
+  });
 }
 
 beforeEach(() => {
@@ -152,7 +171,6 @@ describe("POST transferir: send and outcome mapping", () => {
     expect(body.state).toBe("sent");
     expect(JSON.stringify(body)).not.toContain(FULL_CARD);
     expect(JSON.stringify(body)).not.toContain("5355555555");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("http://127.0.0.1:9001/transferir");
     expect(JSON.parse(init.body)).toEqual({ tarjeta: FULL_CARD, monto: 25.5, celular: "5355555555", uuid_origen: CARD_UUID, ref: "wcref1234567", descripcion: "" });
@@ -207,7 +225,7 @@ describe("POST transferir: send and outcome mapping", () => {
     const res = await POST(request(VALID), params());
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ state: "sent" });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe("http://127.0.0.1:9001/transferir");
     const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     expect(body.celular).toBe("");
   });
@@ -222,22 +240,112 @@ describe("POST transferir: send and outcome mapping", () => {
   });
 });
 
-describe("POST transferir: per-card serialization", () => {
-  it("two sends on the same EnZona card never overlap", async () => {
+describe("POST transferir: send + capture under one per-account lock", () => {
+  const OTHER_CARD = "b".repeat(32);
+
+  it("a concurrent send on the same EnZona account (another card) waits for the first send AND its capture", async () => {
     const { POST } = await import("./route");
-    requireRole.mockResolvedValue(makeCtx({ rpc: happyRpc(attempt()) }));
-    let inFlight = 0;
-    let maxInFlight = 0;
-    fetchMock.mockImplementation(async () => {
-      inFlight++;
-      maxInFlight = Math.max(maxInFlight, inFlight);
-      await new Promise((r) => setTimeout(r, 10));
-      inFlight--;
-      return jsonRes(200, { ok: true });
-    });
+    const log: string[] = [];
+    enzonaFetch(log, { sendDelayMs: 10 });
+    requireRole.mockResolvedValueOnce(makeCtx({ rpc: happyRpc(attempt({ ref: "wcrefAAAAAA" })) }));
+    requireRole.mockResolvedValueOnce(makeCtx({ rpc: happyRpc(attempt({ ref: "wcrefBBBBBB", enzona_card_uuid: OTHER_CARD })) }));
+    const [r1, r2] = await Promise.all([POST(request(VALID), params()), POST(request(VALID), params())]);
+    expect([r1.status, r2.status]).toEqual([200, 200]);
+    expect(log).toEqual([
+      "send-start:wcrefAAAAAA", "send-end:wcrefAAAAAA", "captura/test", "captura/imagen",
+      "send-start:wcrefBBBBBB", "send-end:wcrefBBBBBB", "captura/test", "captura/imagen",
+    ]);
+  });
+  it("sends on different EnZona accounts do not wait for each other", async () => {
+    const { POST } = await import("./route");
+    process.env.ENZONA_API_ELIABA_URL = "http://127.0.0.1:9002";
+    process.env.ENZONA_API_ELIABA_KEY = "k2";
+    const log: string[] = [];
+    enzonaFetch(log, { sendDelayMs: 10 });
+    requireRole.mockResolvedValueOnce(makeCtx({ rpc: happyRpc(attempt({ ref: "wcrefAAAAAA" })) }));
+    requireRole.mockResolvedValueOnce(makeCtx({ rpc: happyRpc(attempt({ ref: "wcrefBBBBBB", enzona_account: "eliaba" })) }));
     await Promise.all([POST(request(VALID), params()), POST(request(VALID), params())]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(maxInFlight).toBe(1);
+    expect(log.slice(0, 2)).toEqual(["send-start:wcrefAAAAAA", "send-start:wcrefBBBBBB"]);
+    delete process.env.ENZONA_API_ELIABA_URL;
+    delete process.env.ENZONA_API_ELIABA_KEY;
+  });
+  it("sent: captures right after, stores the PNG and answers 200 with captureState ok", async () => {
+    const { POST } = await import("./route");
+    const log: string[] = [];
+    enzonaFetch(log);
+    const ctx = makeCtx({ rpc: happyRpc(attempt()) });
+    requireRole.mockResolvedValueOnce(ctx);
+    const res = await POST(request(VALID), params());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ state: "sent", captureState: "ok", capturePath: `account-a/enzona/${ATTEMPT_ID}.png` });
+    expect(log).toEqual(["send-start:wcref1234567", "send-end:wcref1234567", "captura/test", "captura/imagen"]);
+    const names = ctx.supabase.rpc.mock.calls.map((c) => `${c[0]}:${c[1].p_state}`);
+    expect(names).toEqual(["crm_enzona_preparar_intento:undefined", "crm_enzona_registrar_resultado:sent", "crm_enzona_registrar_captura:pending", "crm_enzona_registrar_captura:ok"]);
+  });
+  it("capture failure never changes the transfer: still 200 sent, capture recorded failed", async () => {
+    const { POST } = await import("./route");
+    const log: string[] = [];
+    enzonaFetch(log, { test: () => jsonRes(500, { ok: false }) });
+    const ctx = makeCtx({ rpc: happyRpc(attempt()) });
+    requireRole.mockResolvedValueOnce(ctx);
+    const res = await POST(request(VALID), params());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ state: "sent", captureState: "failed" });
+    const calls = ctx.supabase.rpc.mock.calls.map((c) => `${c[0]}:${c[1].p_state}`);
+    expect(calls).toContain("crm_enzona_registrar_captura:failed");
+    expect(calls.filter((c) => c.startsWith("crm_enzona_registrar_resultado"))).toEqual(["crm_enzona_registrar_resultado:sent"]);
+  });
+  it("a throwing capture step (storage blows up) still answers sent", async () => {
+    const { POST } = await import("./route");
+    enzonaFetch([]);
+    const ctx = makeCtx({ rpc: happyRpc(attempt()) });
+    ctx.supabase.storage.from = vi.fn(() => ({ upload: vi.fn(() => { throw new Error("boom"); }) })) as never;
+    requireRole.mockResolvedValueOnce(ctx);
+    const res = await POST(request(VALID), params());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ state: "sent", captureState: "failed" });
+  });
+  it.each([
+    ["failed", () => jsonRes(422, { ok: false, error: "rechazada_por_enzona" })],
+    ["uncertain", () => jsonRes(500, { ok: false, error: "envio_incierto" })],
+  ])("a %s send never triggers a capture", async (_n, send) => {
+    const { POST } = await import("./route");
+    const log: string[] = [];
+    enzonaFetch(log, { send });
+    const ctx = makeCtx({ rpc: happyRpc(attempt()) });
+    requireRole.mockResolvedValueOnce(ctx);
+    await POST(request(VALID), params());
+    expect(log.filter((l) => l.startsWith("captura"))).toEqual([]);
+    expect(ctx.supabase.rpc.mock.calls.some((c) => c[0] === "crm_enzona_registrar_captura")).toBe(false);
+  });
+  it("a failure recording the result never captures", async () => {
+    const { POST } = await import("./route");
+    const log: string[] = [];
+    enzonaFetch(log);
+    requireRole.mockResolvedValueOnce(makeCtx({ rpc: happyRpc(attempt(), () => ({ data: null, error: { code: "XX000", message: "boom" } })) }));
+    expect((await POST(request(VALID), params())).status).toBe(500);
+    expect(log.filter((l) => l.startsWith("captura"))).toEqual([]);
+  });
+  it("ya_enviado does not capture (a retry is the manual captura route)", async () => {
+    const { POST } = await import("./route");
+    const log: string[] = [];
+    enzonaFetch(log);
+    requireRole.mockResolvedValueOnce(makeCtx({ rpc: happyRpc(attempt({ decision: "ya_enviado", state: "sent" })) }));
+    await POST(request(VALID), params());
+    expect(log).toEqual([]);
+  });
+  it("keeps working when the client has already disconnected (the request signal is not used)", async () => {
+    const { POST } = await import("./route");
+    const log: string[] = [];
+    enzonaFetch(log);
+    requireRole.mockResolvedValueOnce(makeCtx({ rpc: happyRpc(attempt()) }));
+    const controller = new AbortController();
+    controller.abort();
+    const req = new Request("http://local/x", { method: "POST", body: JSON.stringify(VALID), signal: controller.signal });
+    const res = await POST(req, params());
+    expect(res.status).toBe(200);
+    expect(log).toContain("captura/imagen");
+    for (const call of fetchMock.mock.calls) expect(call[1].signal).not.toBe(controller.signal);
   });
 });
 

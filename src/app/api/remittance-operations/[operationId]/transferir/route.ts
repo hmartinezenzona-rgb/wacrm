@@ -5,14 +5,15 @@
 // Admin only, behind the operations_panel beta flag, with the caller's SESSION client (never service role).
 //   1. crm_enzona_preparar_intento: all guards + the attempt row, BEFORE EnZona is called.
 //      ya_enviado -> 200; bloqueado (pending / uncertain) -> 409 and NO EnZona call.
-//   2. enviar -> EnZona POST /transferir (idempotent by ref), serialized per source card inside this process.
+//   2. enviar -> EnZona POST /transferir (idempotent by ref), then, if `sent`, the capture, all under ONE per-account lock.
 //   3. mapOutcome -> crm_enzona_registrar_resultado. If recording fails the attempt stays pending, which blocks a retry.
 // ============================================================
 
 import { NextResponse } from "next/server";
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { enviarTransferencia } from "@/lib/enzona/client";
-import { withCardLock } from "@/lib/enzona/lock";
+import { captureAttempt } from "@/lib/enzona/capture";
+import { withAccountLock } from "@/lib/enzona/lock";
 import { mapOutcome, type AttemptOutcome } from "@/lib/enzona/outcome";
 import { enzonaRpcErrorResponse, publicAttempt } from "@/lib/enzona/rpc";
 import { UUID_RE, isOperationsPanelEnabled } from "@/lib/remittance-operations/route-helpers";
@@ -130,24 +131,35 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
 
     // The phone is optional: EnZona only uses it to notify the recipient, and
     // the API ignores an empty or malformed one. A missing phone never blocks a payout.
-    const raw = await withCardLock(prepared.enzona_card_uuid!, () =>
-      enviarTransferencia({
-        account: prepared.enzona_account!,
+    //
+    // ONE lock per EnZona ACCOUNT for the send AND its capture: the capture shoots the LATEST operation of the account,
+    // so no send from another card of the same account may land between this send and its capture. Nothing here uses
+    // `request.signal`: the work keeps going if the browser (or a proxy) drops the connection.
+    const account = prepared.enzona_account!;
+    const done = await withAccountLock(account, async () => {
+      const raw = await enviarTransferencia({
+        account,
         tarjeta: prepared.destination_card!,
         monto: amount,
         celular: phone,
         uuidOrigen: prepared.enzona_card_uuid!,
         ref: prepared.ref!,
-      }),
-    );
-    const outcome: AttemptOutcome = mapOutcome(raw);
-
-    const { data: recorded, error: recordError } = await ctx.supabase.rpc("crm_enzona_registrar_resultado", {
-      p_attempt_id: prepared.attempt_id,
-      p_state: outcome.state,
-      p_error_code: outcome.errorCode ?? null,
-      p_detail: outcome.detail ?? null,
+      });
+      const outcome: AttemptOutcome = mapOutcome(raw);
+      const { data: recorded, error: recordError } = await ctx.supabase.rpc("crm_enzona_registrar_resultado", {
+        p_attempt_id: prepared.attempt_id,
+        p_state: outcome.state,
+        p_error_code: outcome.errorCode ?? null,
+        p_detail: outcome.detail ?? null,
+      });
+      // Only a recorded `sent` is captured; a capture failure never changes the transfer state.
+      const capture =
+        !recordError && outcome.state === "sent"
+          ? await captureAttempt(ctx.supabase, ctx.accountId, { id: prepared.attempt_id!, enzona_account: account })
+          : null;
+      return { outcome, recorded, recordError, capture };
     });
+    const { outcome, recorded, recordError, capture } = done;
     if (recordError) {
       // The attempt stays pending, which blocks a retry; treat it as uncertain until verified.
       console.error("[enzona transferir POST] record RPC error:", recordError.code);
@@ -161,6 +173,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
       {
         state: outcome.state,
         ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
+        ...(capture ? { captureState: capture.state === "refused" ? "failed" : capture.state } : {}),
+        ...(capture?.state === "ok" ? { capturePath: capture.path } : {}),
         attempt: publicAttempt(recorded),
       },
       { status: STATUS_BY_STATE[outcome.state], headers: NO_STORE },

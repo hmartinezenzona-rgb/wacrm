@@ -1,0 +1,123 @@
+-- ROLLBACK for 459_pedido_borrador_total_coherente.sql
+-- Restores _cerebro_borrador_asignar_total to the body captured with
+-- pg_get_functiondef on staging BEFORE 459 (2026-12-04) and drops the
+-- coherence helper.
+SET search_path TO 'public';
+
+DROP FUNCTION IF EXISTS public._cerebro_borrador_limpiar_total_coherente(uuid);
+
+-- ── _cerebro_borrador_asignar_total (pre-459) ───────────────────────────────
+CREATE OR REPLACE FUNCTION public._cerebro_borrador_asignar_total(p_borrador uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_conv     uuid;
+  v_parte    uuid;
+  v_serv     text;
+  v_personas int;
+  v_dep      jsonb;
+  v_dep_gyd  numeric;
+  v_otros    numeric := 0;
+  v_restante numeric;
+  v_min      numeric;
+  v_n        int;
+  v_tot_gyd  numeric;
+  v_tot_orig numeric;
+  v_tot_mon  text;
+  v_tot_tasa numeric;
+  v_tot_ev   bigint;
+BEGIN
+  IF p_borrador IS NULL THEN
+    RETURN jsonb_build_object('asignado', false, 'motivo', 'sin_borrador');
+  END IF;
+
+  -- Only an OPEN draft can receive a derived amount.
+  SELECT b.conversation_id INTO v_conv
+    FROM public.cerebro_borrador b
+   WHERE b.id = p_borrador AND b.estado = 'open';
+  IF v_conv IS NULL THEN
+    RETURN jsonb_build_object('asignado', false, 'motivo', 'sin_borrador');
+  END IF;
+
+  -- (448) A pending doubt blocks any derived amount: a doubtful amount is never
+  -- money by itself, so the customer resolves it first.
+  IF EXISTS (SELECT 1 FROM public.cerebro_borrador_dato d
+              WHERE d.borrador_id = p_borrador
+                AND d.reemplazado_en IS NULL AND d.estado = 'doubtful') THEN
+    RETURN jsonb_build_object('asignado', false, 'motivo', 'dudas_pendientes');
+  END IF;
+
+  -- The single active part with a known service and no amount. A split with two
+  -- or more such parts is genuinely ambiguous: never guess which one takes it.
+  SELECT count(*) INTO v_n
+    FROM public.cerebro_borrador_parte p
+   WHERE p.borrador_id = p_borrador AND p.estado = 'active'
+     AND p.monto_gyd IS NULL AND p.servicio IS NOT NULL;
+  IF v_n = 0 THEN
+    RETURN jsonb_build_object('asignado', false, 'motivo', 'nada_pendiente');
+  ELSIF v_n > 1 THEN
+    RETURN jsonb_build_object('asignado', false, 'motivo', 'varias_partes_sin_monto');
+  END IF;
+
+  SELECT p.id, p.servicio, p.personas INTO v_parte, v_serv, v_personas
+    FROM public.cerebro_borrador_parte p
+   WHERE p.borrador_id = p_borrador AND p.estado = 'active'
+     AND p.monto_gyd IS NULL AND p.servicio IS NOT NULL
+   ORDER BY p.posicion
+   LIMIT 1;
+
+  -- (447) Pool: the verified deposit when there is one; otherwise the draft total
+  -- the customer stated. When both exist the deposit wins.
+  v_dep := public._cerebro_borrador_tiene_deposito(v_conv);
+  IF coalesce((v_dep ->> 'verificado')::boolean, false)
+     AND (v_dep ->> 'monto_gyd') IS NOT NULL THEN
+    v_dep_gyd := (v_dep ->> 'monto_gyd')::numeric;
+  ELSE
+    SELECT b.total_gyd INTO v_dep_gyd
+      FROM public.cerebro_borrador b
+     WHERE b.id = p_borrador;
+  END IF;
+  IF v_dep_gyd IS NULL THEN
+    RETURN jsonb_build_object('asignado', false, 'motivo', 'sin_deposito');
+  END IF;
+
+  -- What is left of the pool after every other active part.
+  SELECT coalesce(sum(p.monto_gyd), 0) INTO v_otros
+    FROM public.cerebro_borrador_parte p
+   WHERE p.borrador_id = p_borrador AND p.estado = 'active'
+     AND p.id <> v_parte;
+  v_restante := v_dep_gyd - v_otros;
+
+  v_min := public._cerebro_minimo_servicio(v_serv, v_personas);
+  IF v_restante <= 0 OR (v_min IS NOT NULL AND v_restante < v_min) THEN
+    RETURN jsonb_build_object('asignado', false, 'motivo', 'below_service_minimum');
+  END IF;
+
+  -- (457) When the assigned remainder is the draft total, keep the total's
+  -- original figure and currency (the customer stated it), not just GYD.
+  SELECT b.total_gyd, b.total_original, b.total_moneda, b.total_tasa, b.total_evento_id
+    INTO v_tot_gyd, v_tot_orig, v_tot_mon, v_tot_tasa, v_tot_ev
+    FROM public.cerebro_borrador b WHERE b.id = p_borrador;
+
+  UPDATE public.cerebro_borrador_parte
+     SET monto_gyd = v_restante,
+         monto_origen = 'total',
+         monto_original = CASE WHEN v_tot_gyd IS NOT NULL AND v_restante = v_tot_gyd THEN v_tot_orig ELSE v_restante END,
+         moneda_original = CASE WHEN v_tot_gyd IS NOT NULL AND v_restante = v_tot_gyd THEN v_tot_mon ELSE 'GYD' END,
+         tasa = CASE WHEN v_tot_gyd IS NOT NULL AND v_restante = v_tot_gyd THEN v_tot_tasa ELSE 1 END,
+         monto_evento_id = CASE WHEN v_tot_gyd IS NOT NULL AND v_restante = v_tot_gyd THEN v_tot_ev ELSE NULL END,
+         actualizada_at = now()
+   WHERE id = v_parte AND estado = 'active' AND monto_gyd IS NULL;
+
+  -- (458) If the assigned remainder was the draft total, the total is consumed.
+  PERFORM public._cerebro_borrador_limpiar_total(p_borrador, v_restante);
+
+  RETURN jsonb_build_object('asignado', true, 'monto_gyd', v_restante, 'parte_id', v_parte);
+END $function$
+
+;
+REVOKE ALL ON FUNCTION public._cerebro_borrador_asignar_total(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._cerebro_borrador_asignar_total(uuid) TO service_role;

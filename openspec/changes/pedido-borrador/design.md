@@ -14,6 +14,8 @@ Revision 5 (owner amendment, 2026-12-04): an amount with no service is the draft
 
 Revision 6 (owner amendment, 2026-12-04): a doubtful amount is never the draft total; an amount that resolves to one or more candidate service parts (or still spans more than one currency) stays doubtful, and only an amount no active service part can take, in a single currency, becomes the draft total. The remaining-deposit assigner waits while the draft has pending doubts (`{asignado:false, motivo:'dudas_pendientes'}`) and writes nothing (new F1 migration 448). Retirement shifts from 448+ to 449+.
 
+Revision 7 (owner amendment, 2026-12-04): an explicit edit that sets a part's amount (`fijar_monto`, or `agregar_parte` with an amount) resolves the current doubtful `monto` whose `candidatos` name that part: the datum takes the model's resolved state `confirmed` (`cerebro_borrador_dato_estado_check` allows `given`/`confirmed`/`doubtful`), records `pareo='edit'`, and is superseded with `reemplazado_en` while keeping its value, candidates and `duda_motivo` as the audit trail. Doubts naming other parts stay active, and the 448 wait rule is unchanged for any unresolved doubt. New F1 migration 449, helper `_cerebro_borrador_resolver_duda_monto`. Retirement shifts from 449+ to 450+.
+
 ## Technical Approach
 
 The draft lives in Postgres and owns every rule. n8n and the agent only PROPOSE edits; the database validates, logs and applies them, then renders the result.
@@ -497,7 +499,7 @@ N/A — no routing, shell, subprocess, VCS/PR automation, executable-file classi
 
 ## Migration / Rollout
 
-Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 panel hook, 443 single-writer guard (F1); 444 (F2); 445 (F3); 446 amount provenance `total` (Revision 4, F1); 447 draft total and surplus line (Revision 5, F1); 448 doubtful amount and pending-doubt assigner (Revision 6, F1); 449+ retirement. 437 is the next free number in this repo (highest present 436; 431-434 used in other worktrees). Re-check branches and production `schema_migrations` before writing and reserve the seven F1 names in the first commit.
+Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 panel hook, 443 single-writer guard (F1); 444 (F2); 445 (F3); 446 amount provenance `total` (Revision 4, F1); 447 draft total and surplus line (Revision 5, F1); 448 doubtful amount and pending-doubt assigner (Revision 6, F1); 449 an explicit part amount resolves the doubtful monto naming it (Revision 7, F1); 450+ retirement. 437 is the next free number in this repo (highest present 436; 431-434 used in other worktrees). Re-check branches and production `schema_migrations` before writing and reserve the seven F1 names in the first commit.
 
 | Step | Environment | Action | Gate | Rollback |
 |---|---|---|---|---|

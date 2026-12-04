@@ -53,8 +53,8 @@ SET valor = btrim(regexp_replace(',' || valor || ',', ',' || $1 || ',', ',', 'g'
 WHERE clave = 'pedido_borrador_canario'`;
 
 export const SQL_EVENTO = `INSERT INTO session_events
-  (conversation_id, contact_phone, tipo, contenido, whatsapp_message_id, creado_at, procesado)
-VALUES ($1::uuid, $2, $3, $4, $5, $6::timestamptz, true)`;
+  (id, conversation_id, contact_phone, tipo, contenido, whatsapp_message_id, creado_at, procesado)
+VALUES ($1::bigint, $2::uuid, $3, $4, $5, $6, $7::timestamptz, true)`;
 
 export const SQL_OPERACION_DEPOSITO = `INSERT INTO remittance_operations
   (id, account_id, conversation_id, contact_id, status, service_type, delivery_method,
@@ -335,6 +335,20 @@ function uuidDeterminista(texto: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+/**
+ * Maps a synthetic event id to a deterministic negative bigint, so `session_events.id` and
+ * the ingest items (`evento_id bigint`) reference the same row. Production ids are positive,
+ * so there is no collision, and the cleanup removes the replay rows.
+ */
+export function idEventoBigint(
+  syntheticId: string | null | undefined
+): string | null {
+  if (syntheticId == null || syntheticId === '') return null;
+  const hex = createHash('sha1').update(String(syntheticId)).digest('hex');
+  const valor = BigInt(`0x${hex.slice(0, 15)}`);
+  return `-${valor.toString()}`;
+}
+
 function digitosDeterministas(texto: string, largo: number): string {
   const h = createHash('sha1').update(texto).digest('hex');
   let salida = '';
@@ -433,6 +447,7 @@ export function construirPlanCaso(
         descripcion: `session_event ${evento.id}`,
         sql: SQL_EVENTO,
         parametros: [
+          idEventoBigint(evento.id),
           caso.conversacion,
           telefono,
           evento.tipo,
@@ -449,7 +464,10 @@ export function construirPlanCaso(
       sql: SQL_INGESTA,
       parametros: [
         caso.conversacion,
-        burst.items,
+        burst.items.map((item) => ({
+          ...item,
+          evento_id: idEventoBigint(item.evento_id),
+        })),
         `replay:${caso.id}:${indice}`,
       ],
     });

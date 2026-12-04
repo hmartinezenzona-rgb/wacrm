@@ -31,10 +31,12 @@ import {
   type DatosConversacion,
 } from './exportar';
 import {
+  SQL_EVENTO,
   construirInforme,
   construirPlanCaso,
   ejecutarReplay,
   exigirAutorizacionStaging,
+  idEventoBigint,
   mapearEstadoFinalAReal,
   validarInforme,
   type CasoReplay,
@@ -808,6 +810,18 @@ describe('reproducir: plan de staging', () => {
       /cerebro_borrador_ingerir/.test(p.sql)
     );
     expect(ingestas).toHaveLength(2);
+  });
+
+  it('binds synthetic event ids to the inserted session_events.id bigint', () => {
+    const caso = casoMinimo();
+    const plan = construirPlanCaso(caso, { ahora: 0 });
+    const evento = plan.pasos.find((p) => p.sql === SQL_EVENTO);
+    const ingesta = plan.pasos.find((p) => /cerebro_borrador_ingerir/.test(p.sql));
+    const derivado = idEventoBigint(caso.burst[0].eventos[0].id);
+    expect(derivado).toMatch(/^-\d+$/);
+    expect(evento?.parametros[0]).toBe(derivado);
+    const items = ingesta?.parametros[1] as Array<{ evento_id: string | null }>;
+    expect(items[0].evento_id).toBe(derivado);
   });
 
   it('refuses to run on staging without the orchestrator and owner go-ahead', () => {

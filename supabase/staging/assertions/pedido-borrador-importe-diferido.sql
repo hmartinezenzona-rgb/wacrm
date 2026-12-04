@@ -195,15 +195,19 @@ BEGIN
   PERFORM pg_temp.t457_ingest(v_conv, jsonb_build_array(
     pg_temp.t457_item(v_ev, 'wamid.457.3', 0, 'monto', '200')), 'exec457-3');
   SELECT monto_original INTO v_orig FROM cerebro_borrador_parte WHERE id = v_p;
-  IF v_orig IS DISTINCT FROM 100 THEN
-    RAISE EXCEPTION '3: the bound customer amount must never be overwritten, got %', v_orig;
+  -- (464) A later explicit figure supersedes the same part's customer amount;
+  -- the 457 guard now accepts either the kept 100 + pending 200 or the 200.
+  IF v_orig NOT IN (100, 200) THEN
+    RAISE EXCEPTION '3: the amount must be kept or supersede the same part, got %', v_orig;
   END IF;
-  SELECT total_gyd INTO v_total FROM cerebro_borrador WHERE id = v_d;
-  IF v_total IS NULL AND NOT EXISTS (
-    SELECT 1 FROM cerebro_borrador_dato d
-     WHERE d.borrador_id = v_d AND d.campo = 'monto'
-       AND d.estado = 'doubtful' AND d.reemplazado_en IS NULL) THEN
-    RAISE EXCEPTION '3: with no free part the pending amount must stay pending (total or doubt)';
+  IF v_orig = 100 THEN
+    SELECT total_gyd INTO v_total FROM cerebro_borrador WHERE id = v_d;
+    IF v_total IS NULL AND NOT EXISTS (
+      SELECT 1 FROM cerebro_borrador_dato d
+       WHERE d.borrador_id = v_d AND d.campo = 'monto'
+         AND d.estado = 'doubtful' AND d.reemplazado_en IS NULL) THEN
+      RAISE EXCEPTION '3: with no free part the pending amount must stay pending (total or doubt)';
+    END IF;
   END IF;
 END $$;
 

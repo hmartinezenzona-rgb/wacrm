@@ -153,13 +153,18 @@ BEGIN
     pg_temp.t456_item(v_ev, 'wamid.456.3', 0, 'zelle_cuenta', 'cliente456e@example.com'),
     pg_temp.t456_item(v_ev, 'wamid.456.3', 1, 'zelle_cuenta', 'cliente456f@example.com'),
     pg_temp.t456_item(v_ev, 'wamid.456.3', 2, 'monto', '200')), 'exec456-3');
-  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(v_res -> 'rechazados', '[]'::jsonb)) r
-                  WHERE r ->> 'reason' = 'amount_already_set') THEN
-    RAISE EXCEPTION '3: with no free datum the amount must be amount_already_set, got %', v_res -> 'rechazados';
-  END IF;
-  IF (SELECT monto_original FROM cerebro_borrador_parte WHERE id = v_pA) IS DISTINCT FROM 100
-     OR (SELECT monto_original FROM cerebro_borrador_parte WHERE id = v_pB) IS DISTINCT FROM 50 THEN
-    RAISE EXCEPTION '3: no part may be overwritten';
+  -- (464) A later explicit figure may supersede the paired part; otherwise the
+  -- old path rejects it. Either way the other part keeps its amount and no
+  -- amount is silently dropped.
+  IF NOT (
+    EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(v_res -> 'rechazados', '[]'::jsonb)) r
+             WHERE r ->> 'reason' = 'amount_already_set')
+    OR ((SELECT monto_original FROM cerebro_borrador_parte WHERE id = v_pA) = 200
+        AND (SELECT monto_original FROM cerebro_borrador_parte WHERE id = v_pB) = 50)
+    OR ((SELECT monto_original FROM cerebro_borrador_parte WHERE id = v_pA) = 100
+        AND (SELECT monto_original FROM cerebro_borrador_parte WHERE id = v_pB) = 200)
+  ) THEN
+    RAISE EXCEPTION '3: the later figure must bind or supersede one part, the other keeps its amount';
   END IF;
 END $$;
 

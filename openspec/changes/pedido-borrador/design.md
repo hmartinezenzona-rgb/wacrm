@@ -16,6 +16,8 @@ Revision 6 (owner amendment, 2026-12-04): a doubtful amount is never the draft t
 
 Revision 7 (owner amendment, 2026-12-04): an explicit edit that sets a part's amount (`fijar_monto`, or `agregar_parte` with an amount) resolves the current doubtful `monto` whose `candidatos` name that part: the datum takes the model's resolved state `confirmed` (`cerebro_borrador_dato_estado_check` allows `given`/`confirmed`/`doubtful`), records `pareo='edit'`, and is superseded with `reemplazado_en` while keeping its value, candidates and `duda_motivo` as the audit trail. Doubts naming other parts stay active, and the 448 wait rule is unchanged for any unresolved doubt. New F1 migration 449, helper `_cerebro_borrador_resolver_duda_monto`. Retirement shifts from 449+ to 450+.
 
+Revision 8 (owner amendment, 2026-12-04): amounts bind to the part of the card, Zelle account or phone they arrive next to; one amount never splits; no part is ever created from an amount (no candidate -> the draft total or a doubt); amounts and datums of one burst pair in the customer's order and the `monto` datum records `pareo` (`same_message` for a paired datum, `later_single` for the single/ordered candidate); an amount on a part that already carries one is rejected `amount_already_set`, and an amount whose candidate parts are all claimed by other amounts of the burst is rejected `amount_not_bound`. New F1 migration 450. Retirement shifts from 450+ to 451+.
+
 ## Technical Approach
 
 The draft lives in Postgres and owns every rule. n8n and the agent only PROPOSE edits; the database validates, logs and applies them, then renders the result.
@@ -124,6 +126,11 @@ Frozen per amount: `monto_original`, `moneda_original`, `tasa` (NULL for GYD), `
 
 **Choice**: an ingestion amount item that binds to no service (no service part to fill) writes the DRAFT total — `total_gyd`, `total_original`, `total_moneda`, `total_tasa`, `total_evento_id` — instead of creating a `cerebro_borrador_parte` with `servicio NULL`. An amount that binds to a part (the reading resolves to a service or updates an existing part) keeps the pre-447 behaviour byte for byte. `_cerebro_borrador_asignar_total` takes its pool from the verified deposit when there is one, otherwise from the draft total; when both exist the deposit wins for the assignment, and the disagreement follows today's rules — bound parts still pass through the existing surplus / `sum_exceeds_deposit` checks and no new reason code is introduced. The render (`cerebro_borrador_ver`) no longer prints `sobrante ...: destino pendiente` when the gap exists because an active service part is still waiting for its amount: it prints `parte N: monto pendiente, minimo <GYD>` (the service minimum) when the available amount does not reach that minimum, and keeps the existing `parte N: monto` line. It keeps the surplus line when no service part awaits an amount (the client stated the figures, the parts are complete, and money is genuinely unassigned).
 **Rationale**: completes the owner's rule — the amount-first order ("15,000 GYD, then the Zelle account") ends as one part of 15,000 with nothing to ask, and a deposit that does not reach the service minimum asks for the missing amount, not for a surplus that belongs to a part waiting for its figure.
+
+### Decision: Amounts bind to the part of the adjacent datum, in the customer's order (Revision 8)
+
+**Choice**: `cerebro_borrador_ingerir` defers the amount items until every datum of the burst has its part. The part of an amount is chosen in this order: (1) when the burst has the same number of amounts and datum parts (a card, a Zelle account or a phone attached to a part), the i-th amount pairs with the i-th datum part in the order the customer wrote them; (2) otherwise each datum claims the first amount after it, else the nearest amount before it; (3) an amount with no datum of its own takes the nearest datum before it in the burst, and a datum with no part (a loose phone) blocks that scan. The amount then takes the first valid reading for that part's service, so the x1000 GYD reading next to a USD Zelle amount no longer forces a doubt. With no datum at all: one amount and one active part binds; several amounts with the same number of amount-less candidates bind in position order; otherwise the 448 rule applies (doubt when a candidate service part exists, draft total only when no active service part can take it in one currency). A bound amount writes the part (`monto_origen='customer'`) and a current `monto` datum with `pareo='same_message'` (paired datum) or `'later_single'` (single/ordered candidate without a datum). An amount that reaches a part already carrying an amount is rejected `amount_already_set`; an amount whose candidate parts are all claimed by other amounts of the burst is rejected `amount_not_bound`. No part is ever created from an amount.
+**Rationale**: gate run 4 (`4e045d94`, `3a3dff61`, `f6e97f28`, `286ade26`, `cdfd8e18`): amounts next to an account or card must bind there, a single amount must never fill one part while the split stays doubtful, and an amount with no candidate must not create a phantom part. Doubtful amounts still block the assigner (448/449).
 
 ### Decision: Provenance validated against stored customer events
 
@@ -285,7 +292,7 @@ remittance_operations status -> trg_borrador_cerrar -> draft closed (completed/c
 | `~/cerebro-fase1/pruebas/evals` (local, not pushed) | Modify | New cases (below) |
 | Agent prompt (via `desplegar_prompt.py`) | Modify | Section "PEDIDO EN BORRADOR" naming `editar_pedido`, `registrar_envio`, `derivar_humano` |
 
-Not touched in F1: `cerebro_minimo_gyd`; the `Merge beneficiario` node SQL and the `cerebro_beneficiario_parcial` table structure (both retired after the rollback window, migration 449+). The legacy writers listed in 443 only gain the single-writer guard statement; their logic is unchanged.
+Not touched in F1: `cerebro_minimo_gyd`; the `Merge beneficiario` node SQL and the `cerebro_beneficiario_parcial` table structure (both retired after the rollback window, migration 451+). The legacy writers listed in 443 only gain the single-writer guard statement; their logic is unchanged.
 
 ## Interfaces / Contracts
 
@@ -499,7 +506,7 @@ N/A — no routing, shell, subprocess, VCS/PR automation, executable-file classi
 
 ## Migration / Rollout
 
-Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 panel hook, 443 single-writer guard (F1); 444 (F2); 445 (F3); 446 amount provenance `total` (Revision 4, F1); 447 draft total and surplus line (Revision 5, F1); 448 doubtful amount and pending-doubt assigner (Revision 6, F1); 449 an explicit part amount resolves the doubtful monto naming it (Revision 7, F1); 450+ retirement. 437 is the next free number in this repo (highest present 436; 431-434 used in other worktrees). Re-check branches and production `schema_migrations` before writing and reserve the seven F1 names in the first commit.
+Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 panel hook, 443 single-writer guard (F1); 444 (F2); 445 (F3); 446 amount provenance `total` (Revision 4, F1); 447 draft total and surplus line (Revision 5, F1); 448 doubtful amount and pending-doubt assigner (Revision 6, F1); 449 an explicit part amount resolves the doubtful monto naming it (Revision 7, F1); 450 amounts bind to the adjacent datum (Revision 8, F1); 451+ retirement. 437 is the next free number in this repo (highest present 436; 431-434 used in other worktrees). Re-check branches and production `schema_migrations` before writing and reserve the seven F1 names in the first commit.
 
 | Step | Environment | Action | Gate | Rollback |
 |---|---|---|---|---|
@@ -513,7 +520,7 @@ Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 pan
 | 8 | production | `activo` for all | owner go-ahead | mode `sombra` (instant) |
 | 9 | F2 | 444 (materialization while silent, no flag) | same cycle | ROLLBACK-444 |
 | 10 | F3 | 445 + Decisor stale-quote edit + evals | same cycle | ROLLBACK-445 |
-| 11 | retirement | remove legacy nodes; migration 448+ dropping `cerebro_beneficiario_parcial` (export first) | owner go-ahead | backup + ROLLBACK recreates the table empty |
+| 11 | retirement | remove legacy nodes; migration 451+ dropping `cerebro_beneficiario_parcial` (export first) | owner go-ahead | backup + ROLLBACK recreates the table empty |
 
 **Activation gate: stratified historical replay (owner decision round 3 (3); replaces the 7-day / 50-conversation shadow window).**
 - Sample (read-only selection on production, settled against the live schema in WU15): for each operation type `cuban_card`, `clasica`, `tropical`, `zelle`, `mexico`, `recarga`, `saldo`, `efectivo_usd`, `combo`, `visa` and `mixed` (operations sharing a `mixed_group_id`), at least 1 historically WRONG conversation if one exists and at least 1 historically RIGHT one, plus c4606f95 and 4afda26a (always included). WRONG = a completed operation whose recipients (card/phone/Zelle/recarga/saldo number) were changed by a human or admin after the bot's first write (`remittance_admin_audit` human actions on recipients, or a later recipient generation not written by the bot). RIGHT = a completed operation whose bot-written recipients were never changed. A type with no WRONG case in history is reported as "no wrong case found" (not silently skipped). Prefer the most recent cases (current rates, promo and vocabulary).

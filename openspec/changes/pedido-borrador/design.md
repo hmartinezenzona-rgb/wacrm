@@ -10,6 +10,8 @@ Revision 3 (owner decisions round 3, Engram `sdd/pedido-borrador/owner-decisions
 
 Revision 4 (owner amendment, 2026-12-04): a service part with no declared amount takes the remaining verified deposit (`monto_origen='total'`, new F1 migration 446); the surplus question is reserved for a customer-stated figure that leaves money over, or a deposit below the service minimum. Retirement shifts from 446+ to 447+.
 
+Revision 5 (owner amendment, 2026-12-04): an amount with no service is the draft total, not a part; `_cerebro_borrador_asignar_total` pools the verified deposit when one exists (the deposit wins over the draft total), else the draft total; the render prints a pending amount line instead of the surplus line while a service part awaits its amount (new F1 migration 447). Retirement shifts from 447+ to 448+.
+
 ## Technical Approach
 
 The draft lives in Postgres and owns every rule. n8n and the agent only PROPOSE edits; the database validates, logs and applies them, then renders the result.
@@ -113,6 +115,11 @@ Frozen per amount: `monto_original`, `moneda_original`, `tasa` (NULL for GYD), `
 
 **Choice**: `_cerebro_borrador_asignar_total(borrador)` (migration 446) fills the amount of the single active part that has a known service and no `monto_gyd` with the remaining verified deposit: `deposito_gyd - sum(monto_gyd of the other active parts)`, read through `_cerebro_borrador_tiene_deposito`. It writes `monto_origen='total'`, `monto_original`, `moneda_original='GYD'`, `tasa=1` and `monto_evento_id=NULL`, and only when the remainder is positive and reaches `_cerebro_minimo_servicio(servicio, personas)`. Otherwise it writes nothing and reports `sin_borrador` (no open draft), `nada_pendiente` (no amountless service part), `varias_partes_sin_monto` (a split with two or more amountless parts is genuinely ambiguous and is never guessed), `sin_deposito` (no verified deposit), or `below_service_minimum` (the deposit does not reach that service minimum). It is idempotent: a part carrying any amount, including `'customer'`, is never touched, so a second call changes nothing. `cerebro_borrador_ingerir`, `cerebro_borrador_editar` and the materializer entry (`cerebro_registrar_envio`, the panel/deposit path) call it once, after their item/edit loop and before the render / the materializable-parts list, in the same transaction. It never creates or closes a draft and never touches a part whose `estado <> 'active'`.
 **Rationale**: owner's rule — "if the client sends 15,000 GYD and then a Zelle account, the whole 15,000 goes to that account: there is nothing to ask. The error case is when the deposit does not reach that service's minimum. The surplus question only exists when the client himself said a figure and money is left over." Asking is reserved for a stated figure that leaves money over, or a deposit below the service minimum.
+
+### Decision: An amount with no service is the draft total; a pending amount is not a surplus (Revision 5)
+
+**Choice**: an ingestion amount item that binds to no service (no service part to fill) writes the DRAFT total — `total_gyd`, `total_original`, `total_moneda`, `total_tasa`, `total_evento_id` — instead of creating a `cerebro_borrador_parte` with `servicio NULL`. An amount that binds to a part (the reading resolves to a service or updates an existing part) keeps the pre-447 behaviour byte for byte. `_cerebro_borrador_asignar_total` takes its pool from the verified deposit when there is one, otherwise from the draft total; when both exist the deposit wins for the assignment, and the disagreement follows today's rules — bound parts still pass through the existing surplus / `sum_exceeds_deposit` checks and no new reason code is introduced. The render (`cerebro_borrador_ver`) no longer prints `sobrante ...: destino pendiente` when the gap exists because an active service part is still waiting for its amount: it prints `parte N: monto pendiente, minimo <GYD>` (the service minimum) when the available amount does not reach that minimum, and keeps the existing `parte N: monto` line. It keeps the surplus line when no service part awaits an amount (the client stated the figures, the parts are complete, and money is genuinely unassigned).
+**Rationale**: completes the owner's rule — the amount-first order ("15,000 GYD, then the Zelle account") ends as one part of 15,000 with nothing to ask, and a deposit that does not reach the service minimum asks for the missing amount, not for a surplus that belongs to a part waiting for its figure.
 
 ### Decision: Provenance validated against stored customer events
 
@@ -274,7 +281,7 @@ remittance_operations status -> trg_borrador_cerrar -> draft closed (completed/c
 | `~/cerebro-fase1/pruebas/evals` (local, not pushed) | Modify | New cases (below) |
 | Agent prompt (via `desplegar_prompt.py`) | Modify | Section "PEDIDO EN BORRADOR" naming `editar_pedido`, `registrar_envio`, `derivar_humano` |
 
-Not touched in F1: `cerebro_minimo_gyd`; the `Merge beneficiario` node SQL and the `cerebro_beneficiario_parcial` table structure (both retired after the rollback window, migration 447+). The legacy writers listed in 443 only gain the single-writer guard statement; their logic is unchanged.
+Not touched in F1: `cerebro_minimo_gyd`; the `Merge beneficiario` node SQL and the `cerebro_beneficiario_parcial` table structure (both retired after the rollback window, migration 448+). The legacy writers listed in 443 only gain the single-writer guard statement; their logic is unchanged.
 
 ## Interfaces / Contracts
 
@@ -488,7 +495,7 @@ N/A — no routing, shell, subprocess, VCS/PR automation, executable-file classi
 
 ## Migration / Rollout
 
-Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 panel hook, 443 single-writer guard (F1); 444 (F2); 445 (F3); 446 amount provenance `total` (Revision 4, F1); 447+ retirement. 437 is the next free number in this repo (highest present 436; 431-434 used in other worktrees). Re-check branches and production `schema_migrations` before writing and reserve the seven F1 names in the first commit.
+Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 panel hook, 443 single-writer guard (F1); 444 (F2); 445 (F3); 446 amount provenance `total` (Revision 4, F1); 447 draft total and surplus line (Revision 5, F1); 448+ retirement. 437 is the next free number in this repo (highest present 436; 431-434 used in other worktrees). Re-check branches and production `schema_migrations` before writing and reserve the seven F1 names in the first commit.
 
 | Step | Environment | Action | Gate | Rollback |
 |---|---|---|---|---|
@@ -502,7 +509,7 @@ Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 pan
 | 8 | production | `activo` for all | owner go-ahead | mode `sombra` (instant) |
 | 9 | F2 | 444 (materialization while silent, no flag) | same cycle | ROLLBACK-444 |
 | 10 | F3 | 445 + Decisor stale-quote edit + evals | same cycle | ROLLBACK-445 |
-| 11 | retirement | remove legacy nodes; migration 447+ dropping `cerebro_beneficiario_parcial` (export first) | owner go-ahead | backup + ROLLBACK recreates the table empty |
+| 11 | retirement | remove legacy nodes; migration 448+ dropping `cerebro_beneficiario_parcial` (export first) | owner go-ahead | backup + ROLLBACK recreates the table empty |
 
 **Activation gate: stratified historical replay (owner decision round 3 (3); replaces the 7-day / 50-conversation shadow window).**
 - Sample (read-only selection on production, settled against the live schema in WU15): for each operation type `cuban_card`, `clasica`, `tropical`, `zelle`, `mexico`, `recarga`, `saldo`, `efectivo_usd`, `combo`, `visa` and `mixed` (operations sharing a `mixed_group_id`), at least 1 historically WRONG conversation if one exists and at least 1 historically RIGHT one, plus c4606f95 and 4afda26a (always included). WRONG = a completed operation whose recipients (card/phone/Zelle/recarga/saldo number) were changed by a human or admin after the bot's first write (`remittance_admin_audit` human actions on recipients, or a later recipient generation not written by the bot). RIGHT = a completed operation whose bot-written recipients were never changed. A type with no WRONG case in history is reported as "no wrong case found" (not silently skipped). Prefer the most recent cases (current rates, promo and vocabulary).

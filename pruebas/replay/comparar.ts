@@ -86,7 +86,9 @@ export interface ResultadoComparado {
 // money fields are additive and nullable. validarCaso does not reject unknown/absent part
 // fields, and the reader treats an absent pair as "not comparable", so no version bump.
 export const CASO_SCHEMA = 'pedido-borrador/replay-caso/v1' as const;
-export const INFORME_SCHEMA = 'pedido-borrador/replay-informe/v1' as const;
+// v2 adds reviewable per-case detail: comparison motives, expected vs produced parts, the
+// ingest results, the draft state and counts. The case schema is unchanged.
+export const INFORME_SCHEMA = 'pedido-borrador/replay-informe/v2' as const;
 export const LLAVE_SCHEMA = 'pedido-borrador/replay-llave/v1' as const;
 
 /** One customer event of a replayed burst: pseudonymised text, synthetic id, offset from the first event. */

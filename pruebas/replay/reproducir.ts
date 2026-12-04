@@ -21,7 +21,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   CASO_SCHEMA,
   INFORME_SCHEMA,
-  clasificarCaso,
+  compararCaso,
   type CasoReplay,
   type Clasificacion,
   type ParteComparada,
@@ -668,14 +668,56 @@ export function mapearEstadoFinalAReal(
   };
 }
 
+export interface IngestaResumen {
+  ok: boolean | null;
+  materializacion: string | null;
+  resultado: string | null;
+  rechazados: string[];
+  cambio: boolean | null;
+  duplicados: number | null;
+}
+
+export interface ParteDraftResumen {
+  n: unknown;
+  servicio: unknown;
+  monto_gyd: number | null;
+  monto_original: unknown;
+  datos: Record<string, unknown>;
+}
+
+export interface DraftResumen {
+  partes: ParteDraftResumen[];
+  total: Record<string, unknown>;
+  deposito: Record<string, unknown>;
+  faltantes: unknown[];
+  dudas: unknown[];
+  materializacion: Record<string, unknown>;
+  rechazados: unknown[];
+}
+
+export interface ConteosCaso {
+  bursts: number;
+  ingestas: number;
+  eventos: number;
+  items: number;
+  fallos: number;
+}
+
 export interface ResultadoCaso {
   caso: string;
   clasificacion: Clasificacion;
   fallos: number;
   historica?: string;
   error?: string;
-  /** Writer rejection / failure reason codes, verbatim from the render and failure events. */
+  /** Writer rejection / failure reason codes, verbatim from the render and events. */
   rechazos?: string[];
+  /** Comparison motives, verbatim (part position and both amounts when they diverge). */
+  motivos?: string[];
+  esperado?: ResultadoComparado;
+  real?: ResultadoComparado;
+  ingestas?: IngestaResumen[];
+  draft?: DraftResumen;
+  conteos?: ConteosCaso;
 }
 
 function motivosDeResultado(valor: unknown): string[] {
@@ -716,6 +758,64 @@ function rechazosDe(estado: Record<string, unknown>): string[] {
     salida.push(...rechazosDeResultado(comoObjeto(item).resultado));
   }
   return dedupeStrings(salida);
+}
+
+/** Expected side for the comparison, with the historical deposit attached. */
+function esperadoConDeposito(caso: CasoReplay): ResultadoComparado {
+  return caso.esperado.deposito_gyd === undefined
+    ? { ...caso.esperado, deposito_gyd: caso.deposito?.monto_gyd ?? null }
+    : caso.esperado;
+}
+
+/** One row per ingest call: ok, materialization status and the call's rejection codes. */
+function ingestasDe(estado: Record<string, unknown>): IngestaResumen[] {
+  const salida: IngestaResumen[] = [];
+  for (const item of comoArray(estado.eventos)) {
+    const evento = comoObjeto(item);
+    if (String(evento.tipo) !== 'ingest') continue;
+    const resultado = comoObjeto(evento.resultado);
+    const materializacion = comoObjeto(resultado.materializacion);
+    const rechazados: string[] = [];
+    for (const rech of comoArray(resultado.rechazados)) {
+      rechazados.push(...motivosDeResultado(rech));
+    }
+    salida.push({
+      ok: resultado.ok == null ? null : Boolean(resultado.ok),
+      materializacion:
+        materializacion.resultado == null
+          ? null
+          : String(materializacion.resultado),
+      resultado:
+        resultado.resultado == null ? null : String(resultado.resultado),
+      rechazados: dedupeStrings(rechazados),
+      cambio: resultado.cambio == null ? null : Boolean(resultado.cambio),
+      duplicados: numeroDe(resultado.duplicados),
+    });
+  }
+  return salida;
+}
+
+/** The draft state at the end of the run, limited to what a reviewer needs. */
+function resumenRender(render: unknown): DraftResumen {
+  const r = comoObjeto(render);
+  return {
+    partes: comoArray(r.partes).map((crudo) => {
+      const parte = comoObjeto(crudo);
+      return {
+        n: parte.n ?? null,
+        servicio: parte.servicio ?? null,
+        monto_gyd: numeroDe(parte.monto_gyd),
+        monto_original: parte.monto_original ?? null,
+        datos: comoObjeto(parte.datos),
+      };
+    }),
+    total: comoObjeto(r.total),
+    deposito: comoObjeto(r.deposito),
+    faltantes: comoArray(r.faltantes),
+    dudas: comoArray(r.dudas),
+    materializacion: comoObjeto(r.materializacion),
+    rechazados: comoArray(r.rechazados),
+  };
 }
 
 export interface InformeReplay {
@@ -809,9 +909,18 @@ export async function ejecutarReplay(
       resultados.push({
         caso: caso.id,
         clasificacion: 'WRONG',
+        motivos: [],
         fallos: 0,
         historica: caso.clasificacion_historica,
         error: mensajeDe(error),
+        esperado: esperadoConDeposito(caso),
+        conteos: {
+          bursts: caso.burst.length,
+          ingestas: caso.burst.length,
+          eventos: caso.burst.reduce((n, b) => n + b.eventos.length, 0),
+          items: caso.burst.reduce((n, b) => n + b.items.length, 0),
+          fallos: 0,
+        },
       });
       continue;
     }
@@ -822,24 +931,44 @@ export async function ejecutarReplay(
       }
       const estado = await leerEstado(ejecutor, caso.conversacion);
       const real = mapearEstadoFinalAReal(estado);
-      const esperado =
-        caso.esperado.deposito_gyd === undefined
-          ? { ...caso.esperado, deposito_gyd: caso.deposito?.monto_gyd ?? null }
-          : caso.esperado;
+      const esperado = esperadoConDeposito(caso);
+      const comparacion = compararCaso(esperado, real);
+      const fallos = Number(estado.fallos ?? 0);
       resultados.push({
         caso: caso.id,
-        clasificacion: clasificarCaso(esperado, real),
-        fallos: Number(estado.fallos ?? 0),
+        clasificacion: comparacion.clasificacion,
+        motivos: comparacion.motivos,
+        fallos,
         historica: caso.clasificacion_historica,
         rechazos: rechazosDe(estado),
+        esperado,
+        real,
+        ingestas: ingestasDe(estado),
+        draft: resumenRender(estado.render),
+        conteos: {
+          bursts: caso.burst.length,
+          ingestas: plan.pasos.filter((p) => p.sql === SQL_INGESTA).length,
+          eventos: caso.burst.reduce((n, b) => n + b.eventos.length, 0),
+          items: caso.burst.reduce((n, b) => n + b.items.length, 0),
+          fallos,
+        },
       });
     } catch (error) {
       resultados.push({
         caso: caso.id,
         clasificacion: 'WRONG',
+        motivos: [],
         fallos: 0,
         historica: caso.clasificacion_historica,
         error: mensajeDe(error),
+        esperado: esperadoConDeposito(caso),
+        conteos: {
+          bursts: caso.burst.length,
+          ingestas: plan.pasos.filter((p) => p.sql === SQL_INGESTA).length,
+          eventos: caso.burst.reduce((n, b) => n + b.eventos.length, 0),
+          items: caso.burst.reduce((n, b) => n + b.items.length, 0),
+          fallos: 0,
+        },
       });
     } finally {
       for (const paso of plan.limpieza) {

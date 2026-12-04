@@ -927,6 +927,80 @@ describe('reproducir: ejecucion con ejecutor inyectado', () => {
     );
   });
 
+  it('carries motives, expected vs produced parts, ingest results, draft state and counts', async () => {
+    const filaCompleta = fila({
+      render: {
+        ok: true,
+        modo: 'activo',
+        deposito: { adjunto: true, verificado: true, monto_gyd: 5000 },
+        total: { total_gyd: 5000, suma_partes_gyd: 5000, sobrante_gyd: null },
+        materializacion: { resultado: 'unchanged', detalle: {} },
+        faltantes: ['parte 1: celular'],
+        partes: [
+          {
+            n: 1,
+            servicio: 'cuban_card',
+            monto_gyd: 5000,
+            monto_original: '5000 CUP',
+            datos: {
+              tarjeta: { ult4: '0001', estado: 'given' },
+              celular: { valor: '59900009', estado: 'given' },
+            },
+          },
+        ],
+      },
+      eventos: [
+        {
+          tipo: 'ingest',
+          resultado: {
+            ok: true,
+            materializacion: { resultado: 'unchanged' },
+            rechazados: [],
+          },
+        },
+      ],
+    });
+    const ejecutor: EjecutorSql = {
+      async consultar(sql) {
+        if (
+          /cerebro_borrador_ver/.test(sql) ||
+          /FROM cerebro_borrador_dato/.test(sql)
+        ) {
+          return [filaCompleta] as never;
+        }
+        return [] as never;
+      },
+    };
+
+    const informe = await ejecutarReplay(ejecutor, [casoMinimo()], { ahora: 0 });
+    const caso = informe.casos[0];
+
+    expect(informe.schema).toBe('pedido-borrador/replay-informe/v2');
+    expect(caso.clasificacion).toBe('WRONG');
+    expect(caso.motivos?.length).toBeGreaterThan(0);
+    expect(caso.motivos?.join(' ')).toMatch(/celular/);
+    expect(caso.esperado?.deposito_gyd).toBe(5000);
+    expect(caso.real?.partes[0].celular).toBe('59900009');
+    expect(caso.real?.partes[0].monto_original).toBe(5000);
+    expect(caso.ingestas).toEqual([
+      expect.objectContaining({ ok: true, materializacion: 'unchanged' }),
+    ]);
+    expect(caso.draft?.partes[0].datos).toEqual(
+      expect.objectContaining({ celular: expect.anything() })
+    );
+    expect(caso.draft?.materializacion).toEqual(
+      expect.objectContaining({ resultado: 'unchanged' })
+    );
+    expect(caso.draft?.faltantes).toContain('parte 1: celular');
+    expect(caso.conteos).toEqual({
+      bursts: 1,
+      ingestas: 1,
+      eventos: 1,
+      items: 1,
+      fallos: 0,
+    });
+  });
+
   it('records a harness error and still cleans up', async () => {
     const llamadas: string[] = [];
     const ejecutor: EjecutorSql = {

@@ -62,6 +62,7 @@ const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.
 const btn = (label: string, scope: ParentNode = document) =>
   Array.from(scope.querySelectorAll("button")).find((b) => (b.textContent?.trim() || b.getAttribute("aria-label")) === label) as HTMLButtonElement | undefined;
 const click = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); await Promise.resolve(); });
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const dialog = () => document.querySelector('[role="dialog"]');
 
 beforeEach(() => {
@@ -155,24 +156,6 @@ describe("EnzonaTransferBlock sending", () => {
 });
 
 describe("EnzonaTransferBlock sent + capture", () => {
-  it("sent without capture: calls capture once, shows the capturing state, then hands the PNG to the draft", async () => {
-    let release: (v: unknown) => void = () => {};
-    captureOperation.mockReturnValue(new Promise((r) => (release = r)));
-    listAttempts.mockResolvedValueOnce([attempt()]).mockResolvedValue([attempt({ capture_state: "ok", capture_path: "account-a/enzona/x.png" })]);
-    const onProofReady = vi.fn();
-    const { node, root } = await renderBlock(onProofReady);
-    expect(captureOperation).toHaveBeenCalledTimes(1);
-    expect(captureOperation).toHaveBeenCalledWith(OP, BEN);
-    expect(node.textContent).toContain(T.sent);
-    expect(node.textContent).toContain(T.capturing);
-    await act(async () => release({ status: 200, body: { captureState: "ok", path: "account-a/enzona/x.png" } }));
-    await flush();
-    expect(fetchCaptureFile).toHaveBeenCalledWith("account-a/enzona/x.png");
-    expect(onProofReady).toHaveBeenCalledTimes(1);
-    expect(onProofReady.mock.calls[0][0]).toBe(BEN);
-    expect(captureOperation).toHaveBeenCalledTimes(1);
-    await act(async () => root.unmount());
-  });
   it("capture already ok on mount: loads the image as the draft without calling capture", async () => {
     listAttempts.mockResolvedValue([attempt({ capture_state: "ok", capture_path: "account-a/enzona/x.png" })]);
     const { root, onProofReady } = await renderBlock();
@@ -186,14 +169,23 @@ describe("EnzonaTransferBlock sent + capture", () => {
     expect(node.textContent).toContain(T.captureFailed);
     expect(captureOperation).not.toHaveBeenCalled();
     expect(onProofReady).not.toHaveBeenCalled();
+    expect(btn(T.retryCapture, node)).toBeDefined();
     await act(async () => root.unmount());
   });
-  it("capture call failing shows the manual message and leaves the draft untouched", async () => {
-    captureOperation.mockResolvedValue({ status: 502, body: { captureState: "failed" } });
-    listAttempts.mockResolvedValueOnce([attempt()]).mockResolvedValue([attempt({ capture_state: "failed" })]);
-    const { node, root, onProofReady } = await renderBlock();
-    expect(node.textContent).toContain(T.captureFailed);
-    expect(onProofReady).not.toHaveBeenCalled();
+  it("sent with no capture recorded never auto-calls the capture route (the server captured right after sending)", async () => {
+    listAttempts.mockResolvedValue([attempt({ capture_state: "none" })]);
+    const { node, root } = await renderBlock();
+    expect(captureOperation).not.toHaveBeenCalled();
+    expect(btn(T.retryCapture, node)).toBeDefined();
+    await act(async () => root.unmount());
+  });
+  it("a stale capture refusal tells the admin to attach by hand", async () => {
+    listAttempts.mockResolvedValue([attempt({ capture_state: "failed" })]);
+    captureOperation.mockResolvedValue({ status: 409, body: { error: "captura_desactualizada" } });
+    const { node, root } = await renderBlock();
+    await click(btn(T.retryCapture, node)!);
+    await flush();
+    expect(node.textContent).toContain(T.captureStale);
     await act(async () => root.unmount());
   });
   it("an unreadable stored image leaves the manual flow alone", async () => {
@@ -273,5 +265,136 @@ describe("enzonaInfoOf", () => {
     expect(enzonaInfoOf({ ...ok, currency: null })).toBeUndefined();
     expect(enzonaInfoOf({ ...ok, cardNumber: null })).toBeUndefined();
     expect(enzonaInfoOf({ ...ok, cardNumber: "12" })).toBeUndefined();
+  });
+});
+
+describe("EnzonaTransferBlock long requests: polling instead of trusting the HTTP result", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function startSend(node: Element) {
+    await click(btn(T.button, node)!);
+    await click(btn(T.confirm)!);
+    await flush();
+  }
+
+  it("a 504 on the POST shows the waiting state, polls every 5 s without re-POSTing, then shows the final state", async () => {
+    transferBeneficiary.mockResolvedValue({ status: 504, body: null });
+    listAttempts
+      .mockResolvedValueOnce([]) // mount
+      .mockResolvedValueOnce([]) // right after the POST: the row may not be visible yet
+      .mockResolvedValueOnce([attempt({ state: "pending" })])
+      .mockResolvedValueOnce([attempt({ state: "sent", capture_state: "pending" })])
+      .mockResolvedValue([attempt({ state: "sent", capture_state: "ok", capture_path: "p" })]);
+    const { node, root } = await renderBlock();
+    await startSend(node);
+    expect(node.textContent).toContain(T.sending);
+    await advance(5000);
+    expect(node.textContent).toContain(T.sending);
+    await advance(5000);
+    expect(node.textContent).toContain(T.sending); // capture still running
+    expect(btn(T.button, node)).toBeUndefined();
+    await advance(5000);
+    expect(node.textContent).not.toContain(T.sending);
+    expect(node.textContent).toContain(T.sent);
+    expect(transferBeneficiary).toHaveBeenCalledTimes(1);
+    expect(captureOperation).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
+  it("a network error on the POST also polls, with no second POST and no resend button while waiting", async () => {
+    transferBeneficiary.mockResolvedValue({ status: 0, body: null });
+    listAttempts.mockResolvedValueOnce([]).mockResolvedValue([attempt({ state: "pending" })]);
+    const { node, root } = await renderBlock();
+    await startSend(node);
+    await advance(5000);
+    await advance(5000);
+    expect(transferBeneficiary).toHaveBeenCalledTimes(1);
+    expect(btn(T.button, node)).toBeUndefined();
+    expect(btn(T.retry, node)).toBeUndefined();
+    await act(async () => root.unmount());
+  });
+
+  it("polling that never resolves ends in the uncertain message with Verificar (about 8 minutes)", async () => {
+    transferBeneficiary.mockResolvedValue({ status: 504, body: null });
+    listAttempts.mockResolvedValueOnce([]).mockResolvedValue([attempt({ state: "pending" })]);
+    const { node, root } = await renderBlock();
+    await startSend(node);
+    await advance(7 * 60_000);
+    expect(node.textContent).toContain(T.sending);
+    await advance(2 * 60_000);
+    expect(node.textContent).not.toContain(T.sending);
+    expect(node.textContent).toContain(T.uncertain);
+    expect(btn(T.verify, node)).toBeDefined();
+    expect(btn(T.button, node)).toBeUndefined();
+    expect(transferBeneficiary).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it("an unreachable POST that never created an attempt also ends in uncertain + Verificar", async () => {
+    transferBeneficiary.mockResolvedValue({ status: 0, body: null });
+    listAttempts.mockResolvedValue([]);
+    const { node, root } = await renderBlock();
+    await startSend(node);
+    await advance(9 * 60_000);
+    expect(node.textContent).toContain(T.uncertain);
+    expect(btn(T.verify, node)).toBeDefined();
+    await act(async () => root.unmount());
+  });
+
+  it("a definitive answer does not poll (one reload after the POST)", async () => {
+    transferBeneficiary.mockResolvedValue({ status: 200, body: { state: "sent", captureState: "ok" } });
+    listAttempts.mockResolvedValueOnce([]).mockResolvedValue([attempt({ capture_state: "ok", capture_path: "p" })]);
+    const { node, root } = await renderBlock();
+    await startSend(node);
+    await advance(30_000);
+    expect(listAttempts).toHaveBeenCalledTimes(2);
+    expect(node.textContent).toContain(T.sent);
+    await act(async () => root.unmount());
+  });
+
+  it("Verificar polls until the attempt stops being pending", async () => {
+    verifyBeneficiary.mockResolvedValue({ status: 504, body: null });
+    listAttempts
+      .mockResolvedValueOnce([attempt({ state: "uncertain" })])
+      .mockResolvedValueOnce([attempt({ state: "pending" })])
+      .mockResolvedValue([attempt({ state: "sent", capture_state: "none" })]);
+    const { node, root } = await renderBlock();
+    await click(btn(T.verify, node)!);
+    await flush();
+    expect(node.textContent).toContain(T.verifying);
+    await advance(5000);
+    expect(node.textContent).toContain(T.sent);
+    expect(verifyBeneficiary).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it("Reintentar captura polls while the capture is pending, never touches the transfer", async () => {
+    captureOperation.mockResolvedValue({ status: 504, body: null });
+    listAttempts
+      .mockResolvedValueOnce([attempt({ capture_state: "failed" })])
+      .mockResolvedValueOnce([attempt({ capture_state: "pending" })])
+      .mockResolvedValue([attempt({ capture_state: "ok", capture_path: "account-a/enzona/x.png" })]);
+    const onProofReady = vi.fn();
+    const { node, root } = await renderBlock(onProofReady);
+    await click(btn(T.retryCapture, node)!);
+    await flush();
+    await advance(5000);
+    expect(node.textContent).toContain(T.captureOk);
+    expect(captureOperation).toHaveBeenCalledWith(OP, BEN);
+    expect(transferBeneficiary).not.toHaveBeenCalled();
+    expect(onProofReady).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it("stops polling when the block unmounts", async () => {
+    transferBeneficiary.mockResolvedValue({ status: 504, body: null });
+    listAttempts.mockResolvedValueOnce([]).mockResolvedValue([attempt({ state: "pending" })]);
+    const { node, root } = await renderBlock();
+    await startSend(node);
+    await act(async () => root.unmount());
+    const calls = listAttempts.mock.calls.length;
+    await advance(60_000);
+    expect(listAttempts.mock.calls.length).toBe(calls);
   });
 });

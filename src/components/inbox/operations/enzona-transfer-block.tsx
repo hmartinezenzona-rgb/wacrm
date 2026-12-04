@@ -63,6 +63,10 @@ export interface EnzonaTransferBlockProps {
   onProofReady: (beneficiaryId: string, file: File) => void;
 }
 
+type Flow = "send" | "verify" | "capture";
+const POLL_MS = 5000;
+const MAX_POLLS = 96; // ~8 minutes
+
 const SERVICE_KEY = { cuban_card: "serviceCup", clasica: "serviceClasica", tropical: "serviceTropical" } as const;
 
 export function EnzonaTransferBlock({ operationId, items, onProofReady }: EnzonaTransferBlockProps) {
@@ -71,14 +75,14 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
   const isAdmin = !profileLoading && !!accountRole && hasMinRole(accountRole, "admin");
 
   const [attempts, setAttempts] = useState<Record<string, EnzonaAttemptView>>({});
-  const [busy, setBusy] = useState<Set<string>>(new Set());
-  const [capturing, setCapturing] = useState<Set<string>>(new Set());
+  // A request in flight (or being polled) per beneficiary, by kind.
+  const [busy, setBusy] = useState<Record<string, Flow>>({});
+  const [timedOut, setTimedOut] = useState<Set<string>>(new Set());
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [confirmFor, setConfirmFor] = useState<string | null>(null);
 
   // Synchronous guards: a double click lands before React re-renders.
   const busyRef = useRef(new Set<string>());
-  const captureTriedRef = useRef(new Set<string>());
   const loadedPathRef = useRef(new Set<string>());
   const mountedRef = useRef(true);
   const onProofReadyRef = useRef(onProofReady);
@@ -92,46 +96,27 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
     };
   }, []);
 
-  const toggle = (setter: React.Dispatch<React.SetStateAction<Set<string>>>, id: string, on: boolean) =>
-    setter((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-
-  const reload = useCallback(async () => {
-    const rows = await listAttempts(operationId);
-    if (!rows || !mountedRef.current) return;
-    setAttempts(Object.fromEntries(rows.map((r) => [r.beneficiary_id, r])));
-  }, [operationId]);
+  /** Reads the attempts; returns this beneficiary's row (undefined = none yet) or null when the read failed. */
+  const reload = useCallback(
+    async (beneficiaryId?: string): Promise<EnzonaAttemptView | undefined | null> => {
+      const rows = await listAttempts(operationId);
+      if (!rows) return null;
+      if (mountedRef.current) setAttempts(Object.fromEntries(rows.map((r) => [r.beneficiary_id, r])));
+      return rows.find((r) => r.beneficiary_id === beneficiaryId);
+    },
+    [operationId],
+  );
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the attempts from the server on mount (setState runs after the await)
     if (isAdmin) void reload();
   }, [isAdmin, reload]);
 
-  const runCapture = useCallback(
-    async (beneficiaryId: string) => {
-      toggle(setCapturing, beneficiaryId, true);
-      await captureOperation(operationId, beneficiaryId);
-      toggle(setCapturing, beneficiaryId, false);
-      await reload();
-    },
-    [operationId, reload],
-  );
-
-  // Once an attempt is `sent`: bring its capture once, and load a stored capture as the proof draft once.
+  // A stored capture becomes the proof draft once (the container never replaces a proof already attached).
   useEffect(() => {
     if (!isAdmin) return;
     for (const { beneficiaryId } of items) {
       const a = attempts[beneficiaryId];
-      if (!a || a.state !== "sent") continue;
-      if ((a.capture_state === "none" || a.capture_state === "pending") && !captureTriedRef.current.has(beneficiaryId)) {
-        captureTriedRef.current.add(beneficiaryId);
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- starts the one-time capture; its state updates run around awaits
-        void runCapture(beneficiaryId);
-      } else if (a.capture_state === "ok" && a.capture_path && !loadedPathRef.current.has(a.capture_path)) {
+      if (a?.state === "sent" && a.capture_state === "ok" && a.capture_path && !loadedPathRef.current.has(a.capture_path)) {
         const path = a.capture_path;
         loadedPathRef.current.add(path);
         void fetchCaptureFile(path).then((file) => {
@@ -139,42 +124,71 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
         });
       }
     }
-  }, [attempts, items, isAdmin, runCapture]);
+  }, [attempts, items, isAdmin]);
 
-  const send = useCallback(
-    async (beneficiaryId: string) => {
+  /**
+   * Runs one server action and then WAITS for its real outcome. The server keeps working after a proxy cuts the HTTP
+   * request (a send can take 200 s, a capture 150 s), so a dropped / 504 / aborted POST is not a failure: the attempt
+   * is polled every 5 s (about 8 minutes at most) until it is neither pending nor capturing. Never re-POSTs.
+   */
+  const run = useCallback(
+    async (beneficiaryId: string, flow: Flow, call: () => Promise<EnzonaCallResult>) => {
       if (busyRef.current.has(beneficiaryId)) return;
       busyRef.current.add(beneficiaryId);
-      toggle(setBusy, beneficiaryId, true);
+      setBusy((prev) => ({ ...prev, [beneficiaryId]: flow }));
+      setTimedOut((prev) => {
+        const next = new Set(prev);
+        next.delete(beneficiaryId);
+        return next;
+      });
       setNotes((prev) => ({ ...prev, [beneficiaryId]: "" }));
-      setConfirmFor(null);
-      const result: EnzonaCallResult = await transferBeneficiary(operationId, beneficiaryId);
-      const code = result.body?.errorCode ?? result.body?.code ?? result.body?.error;
-      if (result.status !== 200 && typeof code === "string" && mountedRef.current) {
-        setNotes((prev) => ({ ...prev, [beneficiaryId]: t("failed", { code }) }));
+      try {
+        const result = await call();
+        const ambiguous = result.body === null; // proxy timeout page, network error, abort
+        const code = result.body?.errorCode ?? result.body?.code ?? result.body?.error;
+        if (mountedRef.current && typeof code === "string") {
+          if (code === "captura_desactualizada") setNotes((prev) => ({ ...prev, [beneficiaryId]: t("captureStale") }));
+          else if (flow === "send" && result.status !== 200) setNotes((prev) => ({ ...prev, [beneficiaryId]: t("failed", { code }) }));
+        }
+        if (flow === "verify" && mountedRef.current) {
+          setNotes((prev) => ({ ...prev, [beneficiaryId]: result.body?.verified === false ? t("notFound") : "" }));
+        }
+        for (let polls = 0; ; polls++) {
+          const row = await reload(beneficiaryId);
+          if (!mountedRef.current) return;
+          const resolved =
+            row === null
+              ? false
+              : row === undefined
+                ? !ambiguous
+                : row.state !== "pending" &&
+                  row.capture_state !== "pending" &&
+                  !(flow === "send" && row.state === "sent" && row.capture_state === "none");
+          if (resolved) return;
+          if (polls >= MAX_POLLS) {
+            setTimedOut((prev) => new Set(prev).add(beneficiaryId));
+            return;
+          }
+          await new Promise((r) => setTimeout(r, POLL_MS));
+          if (!mountedRef.current) return;
+        }
+      } finally {
+        busyRef.current.delete(beneficiaryId);
+        if (mountedRef.current) {
+          setBusy((prev) => {
+            const next = { ...prev };
+            delete next[beneficiaryId];
+            return next;
+          });
+        }
       }
-      await reload();
-      busyRef.current.delete(beneficiaryId);
-      if (mountedRef.current) toggle(setBusy, beneficiaryId, false);
     },
-    [operationId, reload, t],
+    [reload, t],
   );
 
-  const verify = useCallback(
-    async (beneficiaryId: string) => {
-      if (busyRef.current.has(beneficiaryId)) return;
-      busyRef.current.add(beneficiaryId);
-      toggle(setBusy, beneficiaryId, true);
-      const result = await verifyBeneficiary(operationId, beneficiaryId);
-      if (mountedRef.current) {
-        setNotes((prev) => ({ ...prev, [beneficiaryId]: result.body?.verified === true ? "" : t("notFound") }));
-      }
-      await reload();
-      busyRef.current.delete(beneficiaryId);
-      if (mountedRef.current) toggle(setBusy, beneficiaryId, false);
-    },
-    [operationId, reload, t],
-  );
+  const send = useCallback((id: string) => { setConfirmFor(null); return run(id, "send", () => transferBeneficiary(operationId, id)); }, [operationId, run]);
+  const verify = useCallback((id: string) => run(id, "verify", () => verifyBeneficiary(operationId, id)), [operationId, run]);
+  const retryCapture = useCallback((id: string) => run(id, "capture", () => captureOperation(operationId, id)), [operationId, run]);
 
   if (!isAdmin || items.length === 0) return null;
 
@@ -184,9 +198,15 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
     <div className="space-y-2">
       {items.map(({ beneficiaryId, info }) => {
         const a = attempts[beneficiaryId];
-        const isBusy = busy.has(beneficiaryId);
+        const flow = busy[beneficiaryId];
+        const isBusy = flow !== undefined;
         const service = t(SERVICE_KEY[info.service]);
         const note = notes[beneficiaryId];
+        // After ~8 minutes without an answer, an attempt that is missing or still pending is shown as uncertain.
+        const unresolved = timedOut.has(beneficiaryId) && (!a || a.state === "pending");
+        const needsVerify = a?.state === "uncertain" || a?.state === "pending" || unresolved;
+        const captureRetryable = a?.state === "sent" && (a.capture_state === "none" || a.capture_state === "failed");
+        const busyLabel = flow === "verify" ? t("verifying") : flow === "capture" ? t("capturing") : t("sending");
         return (
           <div key={beneficiaryId} className="rounded-md border p-2 text-sm" data-testid="enzona-row">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -196,27 +216,31 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
               {isBusy ? (
                 <Button type="button" size="sm" variant="outline" disabled>
                   <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden="true" />
-                  {t("sending")}
+                  {busyLabel}
+                </Button>
+              ) : needsVerify ? (
+                <Button type="button" size="sm" variant="outline" onClick={() => void verify(beneficiaryId)}>
+                  {t("verify")}
                 </Button>
               ) : !a || a.state === "failed" ? (
                 <Button type="button" size="sm" variant="outline" onClick={() => setConfirmFor(beneficiaryId)}>
                   {a ? t("retry") : t("button")}
                 </Button>
-              ) : a.state === "uncertain" || a.state === "pending" ? (
-                <Button type="button" size="sm" variant="outline" onClick={() => void verify(beneficiaryId)}>
-                  {t("verify")}
+              ) : captureRetryable ? (
+                <Button type="button" size="sm" variant="outline" onClick={() => void retryCapture(beneficiaryId)}>
+                  {t("retryCapture")}
                 </Button>
               ) : null}
             </div>
             {a?.state === "failed" && <p className="mt-1 text-destructive">{t("failed", { code: a.error_code ?? "error" })}</p>}
-            {a?.state === "uncertain" && <p className="mt-1 text-amber-600 dark:text-amber-400">{t("uncertain")}</p>}
-            {a?.state === "pending" && <p className="mt-1 text-amber-600 dark:text-amber-400">{t("pending")}</p>}
+            {(a?.state === "uncertain" || unresolved) && <p className="mt-1 text-amber-600 dark:text-amber-400">{t("uncertain")}</p>}
+            {a?.state === "pending" && !unresolved && <p className="mt-1 text-amber-600 dark:text-amber-400">{t("pending")}</p>}
             {a?.state === "sent" && (
               <p className="mt-1 text-emerald-600 dark:text-emerald-400">
                 {t("sent")}
-                {capturing.has(beneficiaryId) && <> · {t("capturing")}</>}
-                {!capturing.has(beneficiaryId) && a.capture_state === "ok" && <> · {t("captureOk")}</>}
-                {!capturing.has(beneficiaryId) && a.capture_state === "failed" && (
+                {(a.capture_state === "pending" || flow === "capture") && <> · {t("capturing")}</>}
+                {!isBusy && a.capture_state === "ok" && <> · {t("captureOk")}</>}
+                {!isBusy && a.capture_state !== "ok" && a.capture_state !== "pending" && (
                   <span className="block text-amber-600 dark:text-amber-400">{t("captureFailed")}</span>
                 )}
               </p>

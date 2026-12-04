@@ -455,3 +455,76 @@ describe('WU7.4 - signals', () => {
     ).toBe(true);
   });
 });
+
+describe('WU15.6 - montos: "N mil" and address fragments', () => {
+  function montos(items: ReturnType<typeof itemsBorrador>) {
+    return items
+      .filter((i) => i.tipo === 'monto')
+      .map((i) => [i.valor, i.moneda]);
+  }
+
+  it('reads "N mil" as N x 1000', () => {
+    expect(montos(itemsBorrador([texto(1, '5 mil')]))).toEqual([
+      ['5000', null],
+    ]);
+    expect(montos(itemsBorrador([texto(1, '15 mil')]))).toEqual([
+      ['15000', null],
+    ]);
+  });
+
+  it('reads "N mil gyd" as N x 1000 with its currency', () => {
+    expect(
+      montos(itemsBorrador([texto(1, 'el equivalente a 5 mil gyd')]))
+    ).toEqual([['5000', 'GYD']]);
+  });
+
+  it('reads "Nk" as N x 1000', () => {
+    expect(montos(itemsBorrador([texto(1, 'mando 15k')]))).toEqual([
+      ['15000', null],
+    ]);
+    expect(montos(itemsBorrador([texto(1, '5k para cada tarjeta')]))).toEqual([
+      ['5000', null],
+    ]);
+  });
+
+  it('leaves a bare number unchanged (the x1000 reading is downstream)', () => {
+    expect(montos(itemsBorrador([texto(1, 'mando 15')]))).toEqual([
+      ['15', null],
+    ]);
+  });
+
+  it('does not read a number after an address cue as an amount', () => {
+    for (const frase of [
+      'Edif 30 apto 4',
+      'edificio 30',
+      'apartamento 4',
+      'casa 30',
+      'calle 30',
+      'callejon 30',
+      '# 30',
+      'no. 30',
+      'numero de casa 30',
+      'Reparto Los Pinos Edif 30 apto 4',
+    ]) {
+      expect(montos(itemsBorrador([texto(1, frase)]))).toEqual([]);
+    }
+  });
+
+  it('keeps a card next to an address cue', () => {
+    const items = itemsBorrador([texto(1, 'el apto 9200 0000 0000 0001')]);
+
+    expect(items.filter((i) => i.tipo === 'tarjeta')).toMatchObject([
+      { tipo: 'tarjeta', valor: '9200000000000001' },
+    ]);
+    expect(montos(items)).toEqual([]);
+  });
+
+  it('keeps a Cuban mobile next to an address cue', () => {
+    const items = itemsBorrador([texto(1, 'casa 59900001')]);
+
+    expect(soloData(items)).toMatchObject([
+      { tipo: 'celular', valor: '59900001' },
+    ]);
+    expect(montos(items)).toEqual([]);
+  });
+});

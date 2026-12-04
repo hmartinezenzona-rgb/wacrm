@@ -34,6 +34,8 @@ Revision 15 (owner amendment, 2026-12-04): a declared amount that arrived before
 
 Revision 16 (owner amendment, 2026-12-04): an amount that became a part's amount is no longer the draft's total. `_cerebro_borrador_limpiar_total(borrador, monto)` clears `total_gyd`, `total_original`, `total_moneda`, `total_tasa` and `total_evento_id` when `total_gyd` equals the amount just bound; the ingestion calls it after a customer amount binds to a part and after the 457 deferred amount binds, and the remaining-deposit assigner calls it after filling a part with the remainder. A stated total that no part consumed (a different figure) keeps its total; a draft whose parts consume the deposit exactly ends with `total_gyd` null or the deposit, never a stale figure; the deposit is never invented as a total. New F1 migration 458. Retirement shifts from 458+ to 459+.
 
+Revision 17 (owner amendment, 2026-12-04): when every active part is complete (amount plus required data) and their sum equals the available money (verified deposit, else the draft total), a `total_gyd` that differs from that sum is stale and is cleared with its original/tasa/event fields. `_cerebro_borrador_limpiar_total_coherente(borrador)` performs the check and reuses the 458 `_cerebro_borrador_limpiar_total`; it runs at the top and after the fill of `_cerebro_borrador_asignar_total`, which the ingestion and the edit path call, so the final state is checked even when no part waits for an amount. A draft with incomplete parts or a sum that differs from the available money is untouched (the real surplus stays visible); the deposit is never set as a total. New F1 migration 459. Retirement shifts from 459+ to 460+.
+
 ## Technical Approach
 
 The draft lives in Postgres and owns every rule. n8n and the agent only PROPOSE edits; the database validates, logs and applies them, then renders the result.
@@ -187,6 +189,11 @@ Frozen per amount: `monto_original`, `moneda_original`, `tasa` (NULL for GYD), `
 
 **Choice**: `_cerebro_borrador_limpiar_total(borrador, monto)` clears the five total fields when `total_gyd` equals the amount just bound to a part. The ingestion calls it after a customer amount binds (the amount post-pass) and after the 457 deferred amount binds; the remaining-deposit assigner calls it after filling a part with the remainder. A stated total whose figure no part consumed stays; a part binding a different amount does not clear it. Clearing never sets a total and never copies the deposit into it; a later ingest starts from a null total.
 **Rationale**: gate 11 `4632d6be` and `0f204ada`: the parts and their sum were right, but `total_gyd` stayed 52000/26000 after the deferred amount became a part amount, so the comparator flagged a non-null total that differs from the deposit.
+
+### Decision: A contradictory total is cleared from a completed, fully-consumed draft (Revision 17)
+
+**Choice**: `_cerebro_borrador_limpiar_total_coherente(borrador)` returns 0 unless every active part is complete and their sum equals the available money (`_cerebro_borrador_disponible`: verified deposit, else the draft total). When that holds, a `total_gyd` that is not null and differs from the available money is cleared through the 458 `_cerebro_borrador_limpiar_total`. A total equal to the deposit is preserved; a sum below the deposit or an incomplete draft is untouched, so the real surplus remains visible. The check runs at the top and after the fill of the remaining-deposit assigner, which the ingestion and the edit path call; it therefore runs on the final state even when no part is waiting for an amount. The deposit is never written as a total.
+**Rationale**: gate 13 `0f204ada`: four Zelle parts summing 65000 against a 65000 deposit, zero surplus, still carried `total_gyd` 26000 from two customer parts; 458 only cleared a total equal to the amount just bound, not one that contradicts the completed set.
 
 ### Decision: Provenance validated against stored customer events
 
@@ -348,7 +355,7 @@ remittance_operations status -> trg_borrador_cerrar -> draft closed (completed/c
 | `~/cerebro-fase1/pruebas/evals` (local, not pushed) | Modify | New cases (below) |
 | Agent prompt (via `desplegar_prompt.py`) | Modify | Section "PEDIDO EN BORRADOR" naming `editar_pedido`, `registrar_envio`, `derivar_humano` |
 
-Not touched in F1: `cerebro_minimo_gyd`; the `Merge beneficiario` node SQL and the `cerebro_beneficiario_parcial` table structure (both retired after the rollback window, migration 459+). The legacy writers listed in 443 only gain the single-writer guard statement; their logic is unchanged.
+Not touched in F1: `cerebro_minimo_gyd`; the `Merge beneficiario` node SQL and the `cerebro_beneficiario_parcial` table structure (both retired after the rollback window, migration 460+). The legacy writers listed in 443 only gain the single-writer guard statement; their logic is unchanged.
 
 ## Interfaces / Contracts
 
@@ -562,7 +569,7 @@ N/A — no routing, shell, subprocess, VCS/PR automation, executable-file classi
 
 ## Migration / Rollout
 
-Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 panel hook, 443 single-writer guard (F1); 444 (F2); 445 (F3); 446 amount provenance `total` (Revision 4, F1); 447 draft total and surplus line (Revision 5, F1); 448 doubtful amount and pending-doubt assigner (Revision 6, F1); 449 an explicit part amount resolves the doubtful monto naming it (Revision 7, F1); 450 amounts bind to the adjacent datum (Revision 8, F1); 451 service-aware reading, proximity pairing, duplicate accounts (Revision 9, F1); 452 deferred Zelle names and word+phone recarga/saldo parts (Revision 10, F1); 453 cross-burst recarga/saldo intent and later-word precedence (Revision 11, F1); 454 role vocabulary plurals and variants (Revision 12, F1); 455 readings capped by the available money (Revision 13, F1); 456 free-datum claim and repeated-card reuse (Revision 14, F1); 457 deferred amount travel and deposit re-validation (Revision 15, F1); 458 consumed total cleared from the draft (Revision 16, F1); 459+ retirement. 437 is the next free number in this repo (highest present 436; 431-434 used in other worktrees). Re-check branches and production `schema_migrations` before writing and reserve the seven F1 names in the first commit.
+Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 panel hook, 443 single-writer guard (F1); 444 (F2); 445 (F3); 446 amount provenance `total` (Revision 4, F1); 447 draft total and surplus line (Revision 5, F1); 448 doubtful amount and pending-doubt assigner (Revision 6, F1); 449 an explicit part amount resolves the doubtful monto naming it (Revision 7, F1); 450 amounts bind to the adjacent datum (Revision 8, F1); 451 service-aware reading, proximity pairing, duplicate accounts (Revision 9, F1); 452 deferred Zelle names and word+phone recarga/saldo parts (Revision 10, F1); 453 cross-burst recarga/saldo intent and later-word precedence (Revision 11, F1); 454 role vocabulary plurals and variants (Revision 12, F1); 455 readings capped by the available money (Revision 13, F1); 456 free-datum claim and repeated-card reuse (Revision 14, F1); 457 deferred amount travel and deposit re-validation (Revision 15, F1); 458 consumed total cleared from the draft (Revision 16, F1); 459 coherent total check on a completed set (Revision 17, F1); 460+ retirement. 437 is the next free number in this repo (highest present 436; 431-434 used in other worktrees). Re-check branches and production `schema_migrations` before writing and reserve the seven F1 names in the first commit.
 
 | Step | Environment | Action | Gate | Rollback |
 |---|---|---|---|---|
@@ -576,7 +583,7 @@ Numbers: 437 model, 438 amounts, 439 ingest, 440 edit, 441 materializer, 442 pan
 | 8 | production | `activo` for all | owner go-ahead | mode `sombra` (instant) |
 | 9 | F2 | 444 (materialization while silent, no flag) | same cycle | ROLLBACK-444 |
 | 10 | F3 | 445 + Decisor stale-quote edit + evals | same cycle | ROLLBACK-445 |
-| 11 | retirement | remove legacy nodes; migration 459+ dropping `cerebro_beneficiario_parcial` (export first) | owner go-ahead | backup + ROLLBACK recreates the table empty |
+| 11 | retirement | remove legacy nodes; migration 460+ dropping `cerebro_beneficiario_parcial` (export first) | owner go-ahead | backup + ROLLBACK recreates the table empty |
 
 **Activation gate: stratified historical replay (owner decision round 3 (3); replaces the 7-day / 50-conversation shadow window).**
 - Sample (read-only selection on production, settled against the live schema in WU15): for each operation type `cuban_card`, `clasica`, `tropical`, `zelle`, `mexico`, `recarga`, `saldo`, `efectivo_usd`, `combo`, `visa` and `mixed` (operations sharing a `mixed_group_id`), at least 1 historically WRONG conversation if one exists and at least 1 historically RIGHT one, plus c4606f95 and 4afda26a (always included). WRONG = a completed operation whose recipients (card/phone/Zelle/recarga/saldo number) were changed by a human or admin after the bot's first write (`remittance_admin_audit` human actions on recipients, or a later recipient generation not written by the bot). RIGHT = a completed operation whose bot-written recipients were never changed. A type with no WRONG case in history is reported as "no wrong case found" (not silently skipped). Prefer the most recent cases (current rates, promo and vocabulary).

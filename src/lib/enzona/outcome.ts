@@ -1,0 +1,57 @@
+// Pure mapping from an EnZona API call result to the attempt state.
+// Rule of thumb: when in doubt, `uncertain` (blocks a retry); `failed` only for
+// errors the API documents as "no money moved".
+
+export type RawResult =
+  | { kind: "http"; status: number; body: unknown }
+  | { kind: "network" }
+  | { kind: "timeout" }
+  | { kind: "not_configured" };
+
+export type AttemptOutcome = {
+  state: "sent" | "uncertain" | "failed";
+  errorCode?: string;
+  detail?: string;
+};
+
+const SAFE_ERRORS = new Set([
+  "faltan_parametros", "tarjeta_invalida", "monto_invalido", "ref_invalida", "validacion",
+  "respuesta_invalida_validacion", "sesion_expirada", "error_conexion", "renovacion_fallida",
+  "totp_requerido", "transferencia", "rechazada_por_enzona", "tarjeta_de_otra_cuenta",
+  "contrasena_pago_no_configurada",
+]);
+
+const MAX_DETAIL = 200;
+
+/** Masks card-like digit runs (12+ digits, spaces/dashes allowed) and caps the length. */
+export function sanitizeDetail(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const masked = value.replace(/\d(?:[ -]?\d){11,}/g, "[card]").trim();
+  return masked ? masked.slice(0, MAX_DETAIL) : undefined;
+}
+
+function pickDetail(body: Record<string, unknown>): string | undefined {
+  return sanitizeDetail(body.detalle ?? body.detail ?? body.mensaje ?? body.message);
+}
+
+export function mapOutcome(result: RawResult): AttemptOutcome {
+  switch (result.kind) {
+    case "not_configured":
+      return { state: "failed", errorCode: "not_configured" };
+    case "timeout":
+      return { state: "uncertain", errorCode: "timeout" };
+    case "network":
+      return { state: "uncertain", errorCode: "network_error" };
+  }
+  const body = result.body;
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return { state: "uncertain", errorCode: "invalid_response" };
+  }
+  const obj = body as Record<string, unknown>;
+  if (result.status === 200 && obj.ok === true) return { state: "sent" };
+  if (obj.ok === true) return { state: "uncertain", errorCode: "unexpected_status", detail: `HTTP ${result.status}` };
+  const error = typeof obj.error === "string" ? obj.error.slice(0, 100) : "unknown";
+  const detail = pickDetail(obj);
+  if (obj.ok === false && SAFE_ERRORS.has(error)) return { state: "failed", errorCode: error, detail };
+  return { state: "uncertain", errorCode: error, detail };
+}

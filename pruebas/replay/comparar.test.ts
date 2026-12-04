@@ -1093,6 +1093,30 @@ describe('reproducir: estado final y clasificacion', () => {
     });
   });
 
+  it('maps the render name datum to the comparator zelle_nombre', () => {
+    const real = mapearEstadoFinalAReal(
+      fila({
+        render: {
+          ok: true,
+          modo: 'activo',
+          partes: [
+            {
+              n: 1,
+              servicio: 'zelle',
+              monto_gyd: 14300,
+              datos: {
+                zelle_cuenta: { valor: 'cliente1@example.com' },
+                nombre: { valor: 'Nombre 1' },
+              },
+            },
+          ],
+        },
+      }) as never
+    );
+    expect(real.partes[0].zelle_nombre).toBe('Nombre 1');
+    expect(real.partes[0].zelle_cuenta).toBe('cliente1@example.com');
+  });
+
   it('fails the report schema check on an empty case set', () => {
     const informe = construirInforme([]);
     expect(() => validarInforme(informe)).toThrow(/vac|empty|caso/i);

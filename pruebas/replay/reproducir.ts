@@ -631,7 +631,9 @@ export function mapearEstadoFinalAReal(
         tarjeta: ult4De(datos.tarjeta),
         celular: valorDe(datos.celular),
         zelle_cuenta: valorDe(datos.zelle_cuenta),
-        zelle_nombre: valorDe(datos.zelle_nombre),
+        // The draft stores a holder name under the generic `nombre` datum; the comparator's
+        // field is `zelle_nombre`, so fall back to `nombre` when the specific one is absent.
+        zelle_nombre: valorDe(datos.zelle_nombre) ?? valorDe(datos.nombre),
       };
     }
   );

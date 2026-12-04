@@ -580,23 +580,27 @@ function formatoMonto(valor: number | null): string {
   return valor == null ? 'null' : String(valor);
 }
 
-function mismaParte(a: ParteComparada, b: ParteComparada): boolean {
-  const base =
+function mismaParteBase(a: ParteComparada, b: ParteComparada): boolean {
+  return (
     a.servicio === b.servicio &&
     a.tarjeta === b.tarjeta &&
     a.celular === b.celular &&
     a.zelle_cuenta === b.zelle_cuenta &&
-    a.zelle_nombre === b.zelle_nombre;
-  if (!base) return false;
-  // Per-part GYD is never compared. The customer's own split is compared only when both
-  // sides carry it; recarga/saldo historical rows have no amount and fall back to `base`.
-  if (a.monto_original != null && b.monto_original != null) {
-    return (
-      numeroIgual(a.monto_original, b.monto_original) &&
-      a.moneda_original === b.moneda_original
-    );
-  }
-  return true;
+    a.zelle_nombre === b.zelle_nombre
+  );
+}
+
+function mismaParte(a: ParteComparada, b: ParteComparada): boolean {
+  if (!mismaParteBase(a, b)) return false;
+  // Per-part GYD is never compared. When the historical side has an original amount, the
+  // produced side must carry it too; when the historical side has none (recarga/saldo), the
+  // part falls back to the base fields.
+  if (a.monto_original == null) return true;
+  if (b.monto_original == null) return false;
+  return (
+    numeroIgual(a.monto_original, b.monto_original) &&
+    a.moneda_original === b.moneda_original
+  );
 }
 
 function coincideExacto(
@@ -659,13 +663,50 @@ function claveDato(d: DatoPlano): string {
   return `${d.campo}\u0000${d.valor}`;
 }
 
-/** Operation-level money: the total must equal the historical deposit and no surplus remains. */
+/** Expected original amounts whose produced counterpart carries none. */
+function montosFaltantes(
+  esperado: ResultadoComparado,
+  real: ResultadoComparado
+): DatoPlano[] {
+  const faltantes: DatoPlano[] = [];
+  const usados = new Set<number>();
+  for (const pe of esperado.partes) {
+    if (pe.monto_original == null) continue;
+    let indice = -1;
+    for (let i = 0; i < real.partes.length; i += 1) {
+      if (usados.has(i)) continue;
+      if (mismaParteBase(pe, real.partes[i])) {
+        indice = i;
+        break;
+      }
+    }
+    if (indice === -1) continue;
+    usados.add(indice);
+    if (real.partes[indice].monto_original == null) {
+      faltantes.push({ campo: 'monto', valor: String(pe.monto_original) });
+    }
+  }
+  return faltantes;
+}
+
+function montoDudoso(d: DatoPlano, real: ResultadoComparado): boolean {
+  return real.dudas.some(
+    (duda) => duda.campo === 'monto' && duda.candidatos.includes(d.valor)
+  );
+}
+
+interface MotivosOperacion {
+  standalone: string[];
+  consecuencia: string[];
+}
+
+/** Operation-level money: the total must equal the deposit and no surplus remains. */
 function motivosOperacion(
   esperado: ResultadoComparado,
   real: ResultadoComparado
-): string[] {
+): MotivosOperacion {
   const deposito = esperado.deposito_gyd ?? null;
-  if (deposito == null) return [];
+  if (deposito == null) return { standalone: [], consecuencia: [] };
   const motivos: string[] = [];
   const total = real.total_gyd ?? null;
   if (total == null || !numeroIgual(total, deposito)) {
@@ -683,7 +724,15 @@ function motivosOperacion(
       `suma de partes ${formatoMonto(suma)} GYD != deposito ${formatoMonto(deposito)} GYD`
     );
   }
-  return motivos;
+  if (motivos.length === 0) return { standalone: [], consecuencia: [] };
+  // A missing part amount that the draft named as doubtful makes these consequences, not
+  // standalone mismatches. Anything else stays a standalone WRONG.
+  const faltantes = montosFaltantes(esperado, real);
+  const consecuencia =
+    faltantes.length > 0 && faltantes.every((d) => montoDudoso(d, real));
+  return consecuencia
+    ? { standalone: [], consecuencia: motivos }
+    : { standalone: motivos, consecuencia: [] };
 }
 
 /** Customer's split: pair a part by its non-money fields and report a different original pair. */
@@ -699,13 +748,7 @@ function motivosPartes(
     for (let i = 0; i < real.partes.length; i += 1) {
       if (usados.has(i)) continue;
       const pr = real.partes[i];
-      if (
-        pe.servicio === pr.servicio &&
-        pe.tarjeta === pr.tarjeta &&
-        pe.celular === pr.celular &&
-        pe.zelle_cuenta === pr.zelle_cuenta &&
-        pe.zelle_nombre === pr.zelle_nombre
-      ) {
+      if (mismaParteBase(pe, pr)) {
         indice = i;
         break;
       }
@@ -742,13 +785,18 @@ export function compararCaso(
   esperado: ResultadoComparado,
   real: ResultadoComparado
 ): ComparacionCaso {
-  const motivos = [
-    ...motivosOperacion(esperado, real),
-    ...motivosPartes(esperado, real),
-  ];
-  if (motivos.length > 0) return { clasificacion: 'WRONG', motivos };
+  const operacion = motivosOperacion(esperado, real);
+  const partes = motivosPartes(esperado, real);
+  if (operacion.standalone.length > 0 || partes.length > 0) {
+    return {
+      clasificacion: 'WRONG',
+      motivos: [...operacion.standalone, ...partes],
+    };
+  }
   if (coincideExacto(esperado, real)) {
-    return { clasificacion: 'RIGHT', motivos: [] };
+    return operacion.consecuencia.length > 0
+      ? { clasificacion: 'WRONG', motivos: operacion.consecuencia }
+      : { clasificacion: 'RIGHT', motivos: [] };
   }
 
   const esperados = datosDeResultado(esperado);
@@ -758,24 +806,36 @@ export function compararCaso(
 
   const faltan = esperados.filter((d) => !realesClave.has(claveDato(d)));
   const sobran = reales.filter((d) => !esperadosClave.has(claveDato(d)));
+  const faltantesMontos = montosFaltantes(esperado, real);
 
   if (sobran.length > 0) {
     return {
       clasificacion: 'WRONG',
-      motivos: sobran.map((d) => `dato inesperado: ${d.campo} ${d.valor}`),
+      motivos: [
+        ...operacion.consecuencia,
+        ...sobran.map((d) => `dato inesperado: ${d.campo} ${d.valor}`),
+      ],
     };
   }
-  if (faltan.length === 0) {
-    return { clasificacion: 'WRONG', motivos: ['las partes no coinciden'] };
+  const motivosFaltantes = [
+    ...faltan.map((d) => `falta: ${d.campo} ${d.valor}`),
+    ...faltantesMontos.map((d) => `falta: ${d.campo} ${d.valor}`),
+  ];
+  if (faltan.length === 0 && faltantesMontos.length === 0) {
+    return {
+      clasificacion: 'WRONG',
+      motivos: [...operacion.consecuencia, 'las partes no coinciden'],
+    };
   }
-  const asks = faltan.every((d) =>
-    real.dudas.some(
-      (duda) => duda.campo === d.campo && duda.candidatos.includes(d.valor)
-    )
-  );
+  const asks =
+    faltan.every((d) =>
+      real.dudas.some(
+        (duda) => duda.campo === d.campo && duda.candidatos.includes(d.valor)
+      )
+    ) && faltantesMontos.every((d) => montoDudoso(d, real));
   return {
     clasificacion: asks ? 'ASKS' : 'WRONG',
-    motivos: faltan.map((d) => `falta: ${d.campo} ${d.valor}`),
+    motivos: [...operacion.consecuencia, ...motivosFaltantes],
   };
 }
 

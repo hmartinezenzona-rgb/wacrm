@@ -492,6 +492,154 @@ describe('clasificarCaso', () => {
   });
 });
 
+describe('clasificarCaso: ASKS con montos dudosos', () => {
+  it('stays WRONG when a part amount differs and there is no doubt', () => {
+    const esperadoCaso = esperado({
+      partes: [parte({ monto_original: 5000, moneda_original: 'CUP' })],
+      deposito_gyd: 5000,
+    });
+    const real = esperado({
+      partes: [
+        parte({
+          monto_gyd: 5000,
+          monto_original: 4000,
+          moneda_original: 'CUP',
+        }),
+      ],
+      total_gyd: 5000,
+      sobrante_gyd: null,
+    });
+    expect(clasificarCaso(esperadoCaso, real)).toBe('WRONG');
+  });
+
+  it('stays WRONG when the total is wrong with complete parts', () => {
+    const esperadoCaso = esperado({
+      partes: [parte({ monto_original: 5000, moneda_original: 'CUP' })],
+      deposito_gyd: 5000,
+    });
+    const real = esperado({
+      partes: [
+        parte({
+          monto_gyd: 5000,
+          monto_original: 5000,
+          moneda_original: 'CUP',
+        }),
+      ],
+      total_gyd: 4000,
+      sobrante_gyd: 0,
+    });
+    expect(clasificarCaso(esperadoCaso, real)).toBe('WRONG');
+  });
+
+  it('stays WRONG when the doubt does not include the expected amount', () => {
+    const esperadoCaso = esperado({
+      partes: [
+        parte({
+          servicio: 'cuban_card',
+          monto_gyd: null,
+          monto_original: 10000,
+          moneda_original: 'CUP',
+          tarjeta: '0001',
+          celular: '59900001',
+        }),
+      ],
+      deposito_gyd: 10000,
+    });
+    const real = esperado({
+      partes: [
+        parte({
+          servicio: 'cuban_card',
+          monto_gyd: null,
+          monto_original: null,
+          moneda_original: null,
+          tarjeta: '0001',
+          celular: '59900001',
+        }),
+      ],
+      total_gyd: null,
+      sobrante_gyd: 10000,
+      dudas: [{ campo: 'monto', candidatos: ['7000'] }],
+    });
+    expect(clasificarCaso(esperadoCaso, real)).toBe('WRONG');
+  });
+
+  it('is ASKS when the doubtful amounts name the expected cards and nothing was written', () => {
+    const esperadoCaso = esperado({
+      partes: [
+        parte({
+          posicion: 1,
+          servicio: 'zelle',
+          monto_gyd: 14300,
+          monto_original: 55,
+          moneda_original: 'USD',
+          tarjeta: null,
+          celular: null,
+          zelle_cuenta: 'cliente1@example.com',
+          zelle_nombre: 'Nombre 1',
+        }),
+        parte({
+          posicion: 1,
+          servicio: 'cuban_card',
+          monto_gyd: null,
+          monto_original: 10000,
+          moneda_original: 'CUP',
+          tarjeta: '0001',
+          celular: '59900001',
+        }),
+        parte({
+          posicion: 2,
+          servicio: 'cuban_card',
+          monto_gyd: null,
+          monto_original: 5000,
+          moneda_original: 'CUP',
+          tarjeta: '0002',
+          celular: '59900002',
+        }),
+      ],
+      deposito_gyd: 29300,
+    });
+    const real = esperado({
+      partes: [
+        parte({
+          posicion: 1,
+          servicio: 'zelle',
+          monto_gyd: 14300,
+          monto_original: 55,
+          moneda_original: 'USD',
+          tarjeta: null,
+          celular: null,
+          zelle_cuenta: 'cliente1@example.com',
+          zelle_nombre: 'Nombre 1',
+        }),
+        parte({
+          posicion: 2,
+          servicio: 'cuban_card',
+          monto_gyd: null,
+          monto_original: null,
+          moneda_original: null,
+          tarjeta: '0001',
+          celular: '59900001',
+        }),
+        parte({
+          posicion: 3,
+          servicio: 'cuban_card',
+          monto_gyd: null,
+          monto_original: null,
+          moneda_original: null,
+          tarjeta: '0002',
+          celular: '59900002',
+        }),
+      ],
+      total_gyd: null,
+      sobrante_gyd: 15000,
+      dudas: [
+        { campo: 'monto', candidatos: ['10000', '5000', '0001', '0002'] },
+      ],
+    });
+    expect(clasificarCaso(esperadoCaso, real)).toBe('ASKS');
+  });
+});
+
 function datosConversacion(
   over: Partial<DatosConversacion> = {}
 ): DatosConversacion {

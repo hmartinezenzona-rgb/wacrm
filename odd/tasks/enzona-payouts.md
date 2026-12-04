@@ -61,10 +61,10 @@ below the CRM).
       capture state/path, actor, timestamps) with admin-only RLS, plus RPCs to
       create an attempt (all guards) and record its result. ROLLBACK + assertion;
       staging apply.
-- [ ] T2 `src/lib/enzona/`: pure BIN/service guard and the server client
+- [x] T2 `src/lib/enzona/`: pure BIN/service guard and the server client
       (per-account URL + key from env, timeouts, error mapping, no secrets in
       logs). Vitest.
-- [ ] T3 `POST /api/remittance-operations/[operationId]/transferir`:
+- [x] T3 `POST /api/remittance-operations/[operationId]/transferir`:
       admin, beta flag, create attempt → EnZona `/transferir` with `ref` →
       record result; `uncertain` path and a verify action. Vitest.
 - [ ] T4 Capture: after `sent`, fetch the EnZona capture, store it in a private
@@ -96,7 +96,9 @@ below the CRM).
 |---|---|---|---|
 | — | started | — | baseline vitest 4673 passed |
 | T1 | done (staging) | 58dcae97 | `staging-migracion.sh aplicar` 450: dry-run OK, apply OK, assertion OK (ALL PASS), rollback OK; vitest 338 files / 4673 tests passed. Not applied to production. |
+| T2 | done | 16407a4e | RED: 4 test files failed (modules missing) before implementation; `npx vitest run src/lib/enzona` 46 passed; tsc and eslint clean. |
+| T3 | done | cadf429a | RED: transferir route tests failed (route missing), lock/rpc tests failed (modules missing); full `npx vitest run` 346 files / 4754 tests passed; `npx tsc --noEmit` clean; eslint on src/lib/enzona + src/app/api/remittance-operations clean. No network: fetch and Supabase mocked. |
 
 ## Next step
 
-T2: `src/lib/enzona/` (pure BIN/service guard + server client) with Vitest. Production apply of 450 waits for the owner's go-ahead.
+T4: capture after `sent` (fetch EnZona capture, store in private bucket, load as proof draft). Env vars `ENZONA_API_<ACCOUNT>_URL/KEY` are documented in `.env.local.example`; not set anywhere yet (T6). Production apply of 450 waits for the owner's go-ahead.

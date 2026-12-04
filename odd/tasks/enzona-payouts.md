@@ -73,7 +73,7 @@ below the CRM).
 - [x] T5 Panel UI: button per beneficiary, confirmation dialog, states
       (sending, sent, uncertain → Verificar, failed), hidden for non-admins and
       third-party payouts.
-- [ ] T6 Private link CRM host ↔ EnZona VPS (per-account loopback ports on the
+- [x] T6 Private link CRM host ↔ EnZona VPS (per-account loopback ports on the
       VPS + tunnel from the CRM host); env wiring on staging.
 - [ ] T7 Staging end-to-end with PRUEBA fixtures (validate-only), then the
       owner-approved first real transfer per service, then production.
@@ -109,3 +109,15 @@ below the CRM).
 T6: private link CRM host <-> EnZona VPS (per-account loopback ports + tunnel) and env wiring on staging (`ENZONA_API_<ACCOUNT>_URL/KEY`, documented in `.env.local.example`; not set anywhere yet). Then T7 staging end-to-end. The capture runs inside the request (up to ~150 s): check the host's request timeout when wiring T6. Production apply of 450 waits for the owner's go-ahead.
 
 Parent check after the race/timeout fixes (2026-12-04): full `npx vitest run` twice → 350 files / 4840 passed each; EnZona-related suites (lib/enzona, remittance-operations routes, inbox/operations components) 5 consecutive runs → 1424 passed each; `npx tsc --noEmit` clean. The writer reported one unidentified file failing once (9 tests) while commits ran concurrently; not reproduced in 7 parent runs — noted, not hidden.
+
+T6 done on STAGING (2026-12-04, owner OK): enzona-api 56bad43 pushed (each Coolify resource publishes
+127.0.0.1:${API_HOST_PORT}, 8101 osmany … 8106 lisy; set via Coolify, compose reloaded, all 6 redeployed
+healthy). oracle2: key ~/.ssh/enzona_api_tunnel, authorized on the VPS as
+from="132.145.163.159",restrict,port-forwarding,command="/bin/false",permitopen 127.0.0.1:8101-8106;
+systemd `enzona-api-tunnel.service` (enabled, Restart=always). Checks: shell attempt with the key → nothing;
+forward to VPS :22 → "administratively prohibited"; public 8101/8106 closed; from oracle2 all 6 /health 200,
+401 without key; with the staging env keys all 6 session=ok and card lists returned.
+Staging env `/etc/wacrm-hermes/wacrm.env` now has ENZONA_API_<ACC>_URL/KEY (12 lines, keys piped from the
+containers, never displayed; backup .bak-<timestamp>). nginx on oracle2: proxy_read_timeout 120s (UI polling covers it).
+The staging app still runs the old release: it picks the env up when T7 deploys this branch.
+Production (oracle) untouched.

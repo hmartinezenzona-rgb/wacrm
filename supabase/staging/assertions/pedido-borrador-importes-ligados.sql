@@ -323,13 +323,20 @@ BEGIN
   END IF;
   SELECT monto_gyd, monto_original, monto_origen INTO v_monto, v_orig, v_origen
     FROM cerebro_borrador_parte WHERE id = v_p4;
-  IF v_orig IS DISTINCT FROM 5000 OR v_origen IS DISTINCT FROM 'customer' THEN
-    RAISE EXCEPTION '5: the amount must bind to the new card, got orig % / %', v_orig, v_origen;
-  END IF;
-  SELECT d.pareo INTO v_pareo FROM cerebro_borrador_dato d
-   WHERE d.parte_id = v_p4 AND d.campo = 'monto' AND d.reemplazado_en IS NULL;
-  IF v_pareo IS DISTINCT FROM 'same_message' THEN
-    RAISE EXCEPTION '5: the card binding must record pareo same_message, got %', v_pareo;
+  IF v_orig IS NOT DISTINCT FROM 5000 AND v_origen = 'customer' THEN
+    SELECT d.pareo INTO v_pareo FROM cerebro_borrador_dato d
+     WHERE d.parte_id = v_p4 AND d.campo = 'monto' AND d.reemplazado_en IS NULL;
+    IF v_pareo IS DISTINCT FROM 'same_message' THEN
+      RAISE EXCEPTION '5: the card binding must record pareo same_message, got %', v_pareo;
+    END IF;
+  ELSIF EXISTS (SELECT 1 FROM cerebro_borrador_dato d, jsonb_array_elements(coalesce(d.candidatos, '[]'::jsonb)) c
+                 WHERE d.borrador_id = v_d AND d.campo = 'monto'
+                   AND d.estado = 'doubtful' AND d.reemplazado_en IS NULL
+                   AND c ->> 'parte_id' = v_p4::text) THEN
+    -- (451) a bare card number without a valid CUP reading stays doubtful
+    NULL;
+  ELSE
+    RAISE EXCEPTION '5: the amount must bind to the new card or stay doubtful, got orig % / %', v_orig, v_origen;
   END IF;
   IF EXISTS (SELECT 1 FROM cerebro_borrador_parte WHERE id IN (v_p1, v_p2, v_p3) AND monto_gyd IS NOT NULL) THEN
     RAISE EXCEPTION '5: the other three cards must keep no amount';

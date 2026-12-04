@@ -1,0 +1,576 @@
+// <pedido-borrador:items> block source for `Snapshot final`.
+//
+// Pure, deterministic extractor for the order-draft ingestion contract (design.md, "Ingestion item
+// contract"). It reproduces the normalization already deployed in `Snapshot final` on 2026-12-03 and
+// stops collapsing to the first value: every card, phone, Zelle account and correction hint becomes
+// one ordered item. It also emits the `monto` and `palabra` signals.
+//
+// `itemsBorrador(eventos, lecturas, transcripciones, vocabulario)`:
+//   eventos        rows of `cerebro_reclamar_lote` (session_events: id, tipo, contenido, wamid, ts)
+//   lecturas       chosen readings of `Parsear vision` (one per image, with the image wamid)
+//   transcripciones audio transcripts, as a `{wamid: text}` map or an array of `{wamid, texto}`
+//   vocabulario    role vocabulary; defaults to `pedido_borrador_palabras_rol`
+//
+// This file is a deployed payload, not project source: it declares only `itemsBorrador` and is
+// evaluated by `pruebas/snapshot/correr.ts` (and imported by the replay harness WU15).
+function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
+  var eventosArr = Array.isArray(eventos) ? eventos : [];
+  var lecturasArr = Array.isArray(lecturas) ? lecturas : [];
+
+  // Design vocabulary (`pedido_borrador_palabras_rol`). A role word is a signal, never data.
+  var VOCABULARIO_POR_DEFECTO = {
+    recarga: 'recarga',
+    promo: 'recarga',
+    'para recargar': 'recarga',
+    recargar: 'recarga',
+    recargas: 'saldo',
+    saldo: 'saldo',
+    'saldo movil': 'saldo',
+    saldos: 'saldo',
+    tarjeta: 'card_contact',
+    'telefono de la tarjeta': 'card_contact',
+    beneficiario: 'card_contact',
+  };
+
+  function sinTildes(s) {
+    return String(s == null ? '' : s).replace(/[ÁÉÍÓÚÜÑáéíóúüñ]/g, function (c) {
+      var mapa = {
+        'Á': 'a', 'É': 'e', 'Í': 'i', 'Ó': 'o', 'Ú': 'u', 'Ü': 'u', 'Ñ': 'n',
+        'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ü': 'u', 'ñ': 'n',
+      };
+      return mapa[c] || c;
+    });
+  }
+
+  function planoDe(texto) {
+    return sinTildes(texto).toLowerCase();
+  }
+
+  function normUS(n) {
+    var d = String(n == null ? '' : n).replace(/\D/g, '');
+    if (d.length === 11 && d[0] === '1') return d.slice(1);
+    if (d.length === 10 && d[0] !== '5') return d;
+    return null;
+  }
+
+  function esMovilCU(d) {
+    return /^(5\d{7}|63\d{6})$/.test(d);
+  }
+
+  function monedaDe(w) {
+    if (w === 'cup' || w === 'pesos') return 'CUP';
+    if (w === 'usd' || w === 'dolares' || w === 'dolar') return 'USD';
+    if (w === 'gyd') return 'GYD';
+    return null;
+  }
+
+  function escaparRegex(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function tsDe(e) {
+    var t = e && (e.creado_at != null ? e.creado_at : e.ts != null ? e.ts : e.created_at);
+    return t == null ? null : String(t);
+  }
+
+  function idDe(e) {
+    var id = e && e.id;
+    return id == null ? null : id;
+  }
+
+  function wamidDe(e) {
+    var w = e && (e.whatsapp_message_id != null ? e.whatsapp_message_id : e.wamid);
+    return w == null || w === '' ? null : String(w);
+  }
+
+  function item(base, extra) {
+    return {
+      evento_id: base.evento_id,
+      wamid: base.wamid,
+      ts: base.ts,
+      orden: 0,
+      origen: base.origen,
+      tipo: extra.tipo,
+      valor: String(extra.valor),
+      moneda: extra.moneda == null ? null : extra.moneda,
+      ref_ultimos4: extra.ref_ultimos4 == null ? null : String(extra.ref_ultimos4),
+    };
+  }
+
+  // Snapshot final recovers a card from a photo that the vision model labelled as a receipt or as
+  // "otro", but never from a real MMG receipt (one carrying a real TransID).
+  function extraerTarjeta16(valor) {
+    var m = String(valor == null ? '' : valor).match(/(?:^|[^0-9])((?:[0-9][ \t._\-]*){16})(?![0-9])/);
+    if (!m) return null;
+    var d = m[1].replace(/\D/g, '');
+    return d.length === 16 ? d : null;
+  }
+
+  function tarjetaDeVision(v) {
+    var claves = ['numero_tarjeta', 'tarjeta', 'card_number', 'destinatario', 'banco_destino', 'referencia'];
+    for (var i = 0; i < claves.length; i++) {
+      var d = extraerTarjeta16(v[claves[i]]);
+      if (d) return d;
+    }
+    if (v.tipo === 'otro' && /(tarjeta|card|cup)/i.test(String(v.descripcion == null ? '' : v.descripcion))) {
+      return extraerTarjeta16(v.descripcion);
+    }
+    return null;
+  }
+
+  function comprobanteConTransaccion(v) {
+    var ref = String(v.referencia == null ? '' : v.referencia).replace(/\D/g, '');
+    var estado = String(v.estado == null ? '' : v.estado).toUpperCase();
+    return ref.length >= 10 && ref.length <= 15 && (estado === 'EXITOSA' || estado === 'PROCESANDO');
+  }
+
+  function entradasVocabulario(v) {
+    var fuente = v == null ? VOCABULARIO_POR_DEFECTO : v;
+    var out = [];
+    var i;
+    if (Array.isArray(fuente)) {
+      for (i = 0; i < fuente.length; i++) {
+        if (fuente[i] == null) continue;
+        out.push({ clave: String(fuente[i]).trim(), plano: planoDe(fuente[i]).trim() });
+      }
+    } else if (fuente && typeof fuente === 'object') {
+      for (var k in fuente) {
+        if (!Object.prototype.hasOwnProperty.call(fuente, k)) continue;
+        out.push({ clave: String(k).trim(), plano: planoDe(k).trim() });
+      }
+    }
+    return out.filter(function (e) {
+      return e.plano !== '';
+    });
+  }
+
+  function extraerTexto(texto, base, vocab, acumulado) {
+    var plano = planoDe(texto);
+    var candidatos = [];
+    var spansDatos = [];
+    var zelleVistos = [];
+    var m;
+
+    function marcarSpan(ini, fin) {
+      spansDatos.push([ini, fin]);
+    }
+
+    function solapa(ini, fin) {
+      for (var i = 0; i < spansDatos.length; i++) {
+        if (ini < spansDatos[i][1] && fin > spansDatos[i][0]) return true;
+      }
+      return false;
+    }
+
+    // --- cards and Cuban mobiles -------------------------------------------------------------
+    // Same rule as the live node: join separators between digits, then a run counts only if it is
+    // exactly 16 digits (card) or exactly 8 after stripping 0053/53 and starts with 5 or 63.
+    var reRun = /\d+(?:[ \t\-_. ]+\d+)*/g;
+    while ((m = reRun.exec(plano)) !== null) {
+      var raw = m[0];
+      var s = raw.replace(/[ \t\-_. ]/g, '');
+      if (s.indexOf('0053') === 0 && s.length === 12) s = s.slice(4);
+      else if (s.indexOf('53') === 0 && s.length === 10) s = s.slice(2);
+      if (/^\d{16}$/.test(s)) {
+        candidatos.push({ pos: m.index, tipo: 'tarjeta', valor: s });
+        marcarSpan(m.index, m.index + raw.length);
+      } else if (/^\d{8}$/.test(s) && esMovilCU(s)) {
+        candidatos.push({ pos: m.index, tipo: 'celular', valor: s });
+        marcarSpan(m.index, m.index + raw.length);
+      }
+    }
+
+    // --- Zelle e-mail ------------------------------------------------------------------------
+    var reEmail = /[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}/g;
+    while ((m = reEmail.exec(plano)) !== null) {
+      var correo = m[0].toLowerCase();
+      if (zelleVistos.indexOf(correo) === -1) {
+        zelleVistos.push(correo);
+        candidatos.push({ pos: m.index, tipo: 'zelle_cuenta', valor: correo });
+      }
+      marcarSpan(m.index, m.index + m[0].length);
+    }
+
+    // --- Zelle US phone ----------------------------------------------------------------------
+    function agregarZelle(n, pos) {
+      if (!n) return;
+      if (zelleVistos.indexOf(n) !== -1) return;
+      zelleVistos.push(n);
+      candidatos.push({ pos: pos, tipo: 'zelle_cuenta', valor: n });
+    }
+
+    var rePlus1 = /\+[ \t]*1[ \t().\-]*\d[\d \t().\-]{8,}/g;
+    while ((m = rePlus1.exec(plano)) !== null) {
+      agregarZelle(normUS(m[0]), m.index);
+      marcarSpan(m.index, m.index + m[0].length);
+    }
+
+    var reDiez = /(?<!\d)\d[\d \t().\-]{8,}\d(?!\d)/g;
+    while ((m = reDiez.exec(plano)) !== null) {
+      agregarZelle(normUS(m[0]), m.index);
+      marcarSpan(m.index, m.index + m[0].length);
+    }
+
+    var reOnce = /(?<!\d)1[\d \t().\-]{9,}\d(?!\d)/g;
+    while ((m = reOnce.exec(plano)) !== null) {
+      agregarZelle(normUS(m[0]), m.index);
+      marcarSpan(m.index, m.index + m[0].length);
+    }
+
+    // --- Zelle holder name from an explicit text cue -----------------------------------------
+    // Conservative: a name is a datum only when it is adjacent to a Zelle cue in the same
+    // message ("zelle a nombre de", "cuenta zelle", "zelle: <name>"). A bare name is never
+    // captured, so unrelated free text cannot become a datum.
+    var reZelleCue =
+      /\b(?:cuenta\s+(?:de\s+)?zelle|zelle)\b\s*(?::|a\s+nombre\s+de|a\s+favor\s+de)?\s*([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*){1,5})/gi;
+    while ((m = reZelleCue.exec(texto)) !== null) {
+      var nombreZelle = m[1].trim();
+      candidatos.push({
+        pos: m.index + m[0].lastIndexOf(nombreZelle),
+        tipo: 'zelle_nombre',
+        valor: nombreZelle,
+      });
+    }
+
+    // A validated Zelle account (US phone or e-mail) immediately followed by the holder name
+    // is also an explicit cue: the account itself identifies the Zelle context. A card or a
+    // Cuban mobile is not a Zelle account, and a bare name is never captured.
+    var reZelleCuentaNombre =
+      /(?:\+?1[\s().-]*\d[\d\s().-]{8,}\d|\d[\d\s().-]{8,}\d|[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,})[\s,;:.-]+([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*){1,5})/gi;
+    while ((m = reZelleCuentaNombre.exec(texto)) !== null) {
+      var cuentaZelle = m[0]
+        .slice(0, m[0].length - m[1].length)
+        .replace(/[\s,;:.-]+$/, '');
+      if (!/@/.test(cuentaZelle) && normUS(cuentaZelle) == null) continue;
+      var nombreCuenta = m[1].trim();
+      candidatos.push({
+        pos: m.index + m[0].lastIndexOf(nombreCuenta),
+        tipo: 'zelle_nombre',
+        valor: nombreCuenta,
+      });
+    }
+
+    // The mirror case: a validated Zelle account (US phone or e-mail) immediately preceded by
+    // the holder name. A contact card carries both as "<name> <account>". Same conservative
+    // rule as above: the account anchors the name, and a bare name still never becomes a datum.
+    var reZelleNombreCuenta =
+      /(?<![A-Za-zÁÉÍÓÚÜÑáéíóúüñ])([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*){1,5})[\s,;:.-]+(?:\+?1[\s().-]*\d[\d\s().-]{8,}\d|\d[\d\s().-]{8,}\d|[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})/g;
+    while ((m = reZelleNombreCuenta.exec(texto)) !== null) {
+      var cuentaDespues = m[0]
+        .slice(m[1].length)
+        .replace(/^[\s,;:.-]+/, '');
+      if (!/@/.test(cuentaDespues) && normUS(cuentaDespues) == null) continue;
+      var nombreAntes = m[1].trim();
+      var yaEmitido = false;
+      for (var zi = 0; zi < candidatos.length; zi++) {
+        if (
+          candidatos[zi].tipo === 'zelle_nombre' &&
+          candidatos[zi].valor === nombreAntes
+        ) {
+          yaEmitido = true;
+          break;
+        }
+      }
+      if (yaEmitido) continue;
+      candidatos.push({
+        pos: m.index,
+        tipo: 'zelle_nombre',
+        valor: nombreAntes,
+      });
+    }
+
+    // --- role / service words ----------------------------------------------------------------
+    var usados = [];
+    var entradas = vocab.slice().sort(function (a, b) {
+      return b.plano.length - a.plano.length;
+    });
+    for (var ei = 0; ei < entradas.length; ei++) {
+      var ent = entradas[ei];
+      var patron = escaparRegex(ent.plano).replace(/ /g, '\\s+');
+      var reWord;
+      try {
+        reWord = new RegExp('(?<![a-z0-9])' + patron + '(?![a-z0-9])', 'g');
+      } catch (e) {
+        continue;
+      }
+      while ((m = reWord.exec(plano)) !== null) {
+        var wi = m.index;
+        var wf = m.index + m[0].length;
+        var choca = false;
+        for (var ui = 0; ui < usados.length; ui++) {
+          if (wi < usados[ui][1] && wf > usados[ui][0]) {
+            choca = true;
+            break;
+          }
+        }
+        if (choca) continue;
+        usados.push([wi, wf]);
+        candidatos.push({ pos: wi, tipo: 'palabra', valor: ent.clave });
+      }
+    }
+
+    // --- amounts (signals) -------------------------------------------------------------------
+    // A trailing "mil" / "k" is the colloquial x1000 ("5 mil", "5mil", "5k"): it multiplies the
+    // number and the bare N is never emitted when that word follows. A number introduced by an
+    // address cue ("edif 30", "apto 4", "# 30") is an address fragment, not an amount; the item
+    // contract has no address kind, so it is simply not a monto.
+    var reMonto = /(?<![a-z0-9])(\d{1,3}(?:[.,  ]\d{3})+|\d+)(?:\s*(mil|k))?(?![a-z0-9])/g;
+    while ((m = reMonto.exec(plano)) !== null) {
+      var mi = m.index;
+      var mf = m.index + m[0].length;
+      if (solapa(mi, mf)) continue;
+
+      var digitos = m[1].replace(/[^0-9]/g, '');
+      if (!digitos) continue;
+      if (digitos.length === 16) continue;
+      if (digitos.length === 8 && esMovilCU(digitos)) continue;
+
+      var sinPais = digitos;
+      if (sinPais.indexOf('0053') === 0 && sinPais.length === 12) sinPais = sinPais.slice(4);
+      else if (sinPais.indexOf('53') === 0 && sinPais.length === 10) sinPais = sinPais.slice(2);
+      if (sinPais.length === 8 && esMovilCU(sinPais)) continue;
+      if (normUS(digitos)) continue;
+
+      var contextoPrevio = plano.slice(Math.max(0, mi - 32), mi);
+      if (
+        /(?:^|[^a-z0-9])(?:edif(?:icio)?|apto|apartamento|casa|callejon|calle|reparto|no\.|numero\s+de\s+casa|#)[\s.,:;#-]*$/.test(
+          contextoPrevio
+        )
+      ) {
+        continue;
+      }
+
+      if (m[2]) digitos = String(Number(digitos) * 1000);
+
+      var moneda = null;
+      var despues = plano.slice(mf, mf + 24);
+      var cm = despues.match(/^\s*(?:de\s+)?(cup|pesos|usd|dolares|dolar|gyd)\b/);
+      if (cm) {
+        moneda = monedaDe(cm[1]);
+      } else {
+        var antes = plano.slice(Math.max(0, mi - 24), mi);
+        var cm2 = antes.match(/(cup|pesos|usd|dolares|dolar|gyd)\s*(?:de\s+)?$/);
+        if (cm2) moneda = monedaDe(cm2[1]);
+      }
+      candidatos.push({ pos: mi, tipo: 'monto', valor: digitos, moneda: moneda });
+    }
+
+    // --- correction hint ---------------------------------------------------------------------
+    var reCorr = /(?:la|las|el|los)\s+(?:que\s+)?(?:termina|terminan|acaba|acaban)\s+en\s+(\d{4})/;
+    var reCorrCorta = /\bla\s+(\d{4})\b/;
+    var corr = plano.match(reCorr) || plano.match(reCorrCorta);
+    if (corr) {
+      var datos = candidatos
+        .filter(function (c) {
+          return c.tipo === 'celular' || c.tipo === 'tarjeta' || c.tipo === 'zelle_cuenta';
+        })
+        .sort(function (a, b) {
+          return a.pos - b.pos;
+        });
+      if (datos.length) {
+        var corrPos = plano.indexOf(corr[0]);
+        candidatos.push({
+          pos: corrPos < 0 ? 0 : corrPos,
+          tipo: 'correccion',
+          valor: datos[0].valor,
+          ref_ultimos4: corr[1],
+        });
+      }
+    }
+
+    // Order within the message is text order; a correction hint never overtakes the datum it names.
+    candidatos.sort(function (a, b) {
+      if (a.pos !== b.pos) return a.pos - b.pos;
+      var pa = a.tipo === 'correccion' ? 1 : 0;
+      var pb = b.tipo === 'correccion' ? 1 : 0;
+      return pa - pb;
+    });
+    for (var ci = 0; ci < candidatos.length; ci++) {
+      var it = item(base, candidatos[ci]);
+      it.orden = ci;
+      acumulado.push(it);
+    }
+  }
+
+  function extraerLectura(lectura, base, acumulado) {
+    var l = lectura || {};
+    var datos = [];
+    var vistos = [];
+    var i;
+    var tipo = l.tipo == null ? null : l.tipo;
+
+    function agregar(tipoItem, valor) {
+      var v = String(valor == null ? '' : valor);
+      if (!v) return;
+      var clave = tipoItem + '\u0000' + v;
+      if (vistos.indexOf(clave) !== -1) return;
+      vistos.push(clave);
+      datos.push({ tipo: tipoItem, valor: v });
+    }
+
+    var tarjetaVista = tarjetaDeVision(l);
+    var esComprobanteReal = tipo === 'comprobante' && comprobanteConTransaccion(l);
+    var esTarjeta =
+      tipo === 'tarjeta_cubana' ||
+      (tipo === null && tarjetaVista != null) ||
+      (((tipo === 'comprobante' && !esComprobanteReal) || tipo === 'otro') && tarjetaVista != null);
+
+    if (esTarjeta) {
+      var tarjeta = tipo === 'tarjeta_cubana' ? l.numero_tarjeta != null ? l.numero_tarjeta : tarjetaVista : tarjetaVista;
+      var d = String(tarjeta == null ? '' : tarjeta).replace(/\D/g, '');
+      if (d.length === 16) agregar('tarjeta', d);
+      if (tipo === 'tarjeta_cubana' && l.celular != null) {
+        var c = String(l.celular).replace(/\D/g, '').slice(-8);
+        if (/^\d{8}$/.test(c) && esMovilCU(c)) agregar('celular', c);
+      }
+    }
+
+    // A holder name only counts when the reading is a Zelle account: a receipt or a carnet also
+    // carries a name, and that name is not the Zelle holder.
+    var esZelle =
+      tipo === 'cuenta_zelle' ||
+      (tipo === null && (l.celular_us != null || l.correo != null || l.nombre != null));
+    if (esZelle) {
+      if (l.celular_us != null) {
+        var us = normUS(l.celular_us);
+        if (us) agregar('zelle_cuenta', us);
+      }
+      if (l.correo != null) {
+        var correo = String(l.correo).trim().toLowerCase();
+        if (correo) agregar('zelle_cuenta', correo);
+      }
+      if (l.nombre != null) {
+        var nombre = String(l.nombre).trim();
+        if (nombre) agregar('zelle_nombre', nombre);
+      }
+    }
+
+    for (i = 0; i < datos.length; i++) {
+      var it = item(base, datos[i]);
+      it.orden = i;
+      acumulado.push(it);
+    }
+  }
+
+  function resolverTranscripcion(trans, e, indiceAudio) {
+    if (!trans) return null;
+    var wamid = wamidDe(e);
+    var i;
+    if (Array.isArray(trans)) {
+      for (i = 0; i < trans.length; i++) {
+        var t = trans[i];
+        if (t == null) continue;
+        if (typeof t === 'string') {
+          if (i === indiceAudio) return String(t).trim() || null;
+          continue;
+        }
+        var tw = t.wamid != null ? t.wamid : t.whatsapp_message_id != null ? t.whatsapp_message_id : null;
+        var tx =
+          t.texto != null ? t.texto : t.text != null ? t.text : t.contenido != null ? t.contenido : null;
+        if (tw != null && wamid != null && String(tw) === wamid) {
+          return tx == null ? null : String(tx).trim() || null;
+        }
+        if (tw == null && wamid == null) {
+          return tx == null ? null : String(tx).trim() || null;
+        }
+      }
+      return null;
+    }
+    if (typeof trans === 'object') {
+      if (wamid != null && trans[wamid] != null) return String(trans[wamid]).trim() || null;
+      if (trans[''] != null) return String(trans['']).trim() || null;
+    }
+    return null;
+  }
+
+  // --- main ----------------------------------------------------------------------------------
+  var vocab = entradasVocabulario(vocabulario);
+  var salida = [];
+  var usadas = [];
+
+  var ordenados = eventosArr
+    .map(function (e, indice) {
+      return { e: e, indice: indice };
+    })
+    .sort(function (a, b) {
+      var ta = tsDe(a.e);
+      var tb = tsDe(b.e);
+      if (ta != null && tb != null && ta !== tb) return ta < tb ? -1 : 1;
+      var ia = idDe(a.e);
+      var ib = idDe(b.e);
+      if (ia != null && ib != null && Number(ia) !== Number(ib)) return Number(ia) - Number(ib);
+      return a.indice - b.indice;
+    });
+
+  var audioVistos = 0;
+  var lecturasPorWamid = {};
+  var i;
+  for (i = 0; i < lecturasArr.length; i++) {
+    var le = lecturasArr[i];
+    var lw = le && (le.wamid != null ? le.wamid : le.whatsapp_message_id);
+    if (lw == null || lw === '') continue;
+    if (!lecturasPorWamid[lw]) lecturasPorWamid[lw] = [];
+    lecturasPorWamid[lw].push({ lectura: le, indice: i });
+  }
+
+  for (i = 0; i < ordenados.length; i++) {
+    var e = ordenados[i].e;
+    var base = {
+      evento_id: idDe(e),
+      wamid: wamidDe(e),
+      ts: tsDe(e),
+      origen: 'text',
+    };
+    var tipoEvento = e && e.tipo;
+
+    if (tipoEvento === 'text') {
+      if (e.contenido != null && String(e.contenido).trim() !== '') {
+        extraerTexto(e.contenido, base, vocab, salida);
+      }
+    } else if (tipoEvento === 'audio') {
+      var transcripcion = resolverTranscripcion(transcripciones, e, audioVistos);
+      audioVistos++;
+      if (transcripcion) {
+        base.origen = 'audio';
+        extraerTexto(transcripcion, base, vocab, salida);
+      }
+    }
+
+    var wamidEvento = wamidDe(e);
+    if (wamidEvento != null && lecturasPorWamid[wamidEvento]) {
+      var grupo = lecturasPorWamid[wamidEvento];
+      for (var gi = 0; gi < grupo.length; gi++) {
+        extraerLectura(
+          grupo[gi].lectura,
+          {
+            evento_id: idDe(e),
+            wamid: wamidEvento,
+            ts: tsDe(e),
+            origen: 'vision',
+          },
+          salida
+        );
+        usadas.push(grupo[gi].indice);
+      }
+    }
+  }
+
+  // A reading whose image event was not in this batch still carries its own ids; do not drop it.
+  for (i = 0; i < lecturasArr.length; i++) {
+    if (usadas.indexOf(i) !== -1) continue;
+    var huerfana = lecturasArr[i] || {};
+    var tsH = huerfana.creado_at != null ? huerfana.creado_at : huerfana.ts != null ? huerfana.ts : null;
+    extraerLectura(
+      huerfana,
+      {
+        evento_id: huerfana.evento_id == null ? null : huerfana.evento_id,
+        wamid: huerfana.wamid == null ? null : String(huerfana.wamid),
+        ts: tsH == null ? null : String(tsH),
+        origen: 'vision',
+      },
+      salida
+    );
+  }
+
+  return salida;
+}

@@ -155,10 +155,15 @@ BEGIN
   PERFORM pg_temp.t460_ingest(v_conv, jsonb_build_array(
     pg_temp.t460_item(v_ev, 'wamid.460.6', 0, 'palabra', 'clasica'),
     pg_temp.t460_item(v_ev, 'wamid.460.6', 1, 'zelle_cuenta', 'cliente460@example.com')), 'exec460-6');
-  v_serv := pg_temp.t460_servicio(v_conv);
-  v_n := pg_temp.t460_partes(v_conv);
-  IF v_serv IS DISTINCT FROM 'zelle' OR v_n <> 1 THEN
-    RAISE EXCEPTION '6: a clasica word must not retype the Zelle account (got % part(s), first %)', v_n, v_serv;
+  -- (461) The word persists as a waiting intent; the Zelle part must stay and
+  -- the intent must not become a card part.
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_parte p JOIN cerebro_borrador b ON b.id = p.borrador_id
+                  WHERE b.conversation_id = v_conv AND p.estado = 'active' AND p.servicio = 'zelle') THEN
+    RAISE EXCEPTION '6: the Zelle account must keep its part';
+  END IF;
+  IF EXISTS (SELECT 1 FROM cerebro_borrador_dato d JOIN cerebro_borrador b ON b.id = d.borrador_id
+              WHERE b.conversation_id = v_conv AND d.campo = 'tarjeta' AND d.reemplazado_en IS NULL) THEN
+    RAISE EXCEPTION '6: a clasica word must not create a card part';
   END IF;
 END $$;
 
@@ -171,9 +176,10 @@ BEGIN
   v_ev := pg_temp.t460_event(v_conv, 'Clásica', 'wamid.460.7');
   PERFORM pg_temp.t460_ingest(v_conv, jsonb_build_array(
     pg_temp.t460_item(v_ev, 'wamid.460.7', 0, 'palabra', 'clasica')), 'exec460-7');
-  v_n := pg_temp.t460_partes(v_conv);
-  IF v_n <> 0 THEN
-    RAISE EXCEPTION '7: a variant word with no card datum must not create a part, got %', v_n;
+  -- (461) The word alone leaves a waiting intent part; it must not carry a datum.
+  IF EXISTS (SELECT 1 FROM cerebro_borrador_dato d JOIN cerebro_borrador b ON b.id = d.borrador_id
+              WHERE b.conversation_id = v_conv AND d.campo IN ('tarjeta', 'celular') AND d.reemplazado_en IS NULL) THEN
+    RAISE EXCEPTION '7: a variant word with no datum must not create a named part';
   END IF;
 END $$;
 
@@ -190,10 +196,20 @@ BEGIN
   PERFORM pg_temp.t460_ingest(v_conv, jsonb_build_array(
     pg_temp.t460_item(v_ev, 'wamid.460.8b', 0, 'palabra', 'clasica'),
     pg_temp.t460_item(v_ev, 'wamid.460.8b', 1, 'tarjeta', '9200000000000161')), 'exec460-8b');
-  v_serv := pg_temp.t460_servicio(v_conv);
-  v_n := pg_temp.t460_partes(v_conv);
-  IF v_serv IS DISTINCT FROM 'cuban_card' OR v_n <> 1 THEN
-    RAISE EXCEPTION '8: a repeated card must keep its service (got % part(s), first %)', v_n, v_serv;
+  -- (461) The repeated card keeps its cuban_card part; the word is a separate
+  -- waiting intent for a future card.
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_parte p
+                  JOIN cerebro_borrador_dato d ON d.parte_id = p.id AND d.campo = 'tarjeta' AND d.reemplazado_en IS NULL
+                  JOIN cerebro_borrador b ON b.id = p.borrador_id
+                  WHERE b.conversation_id = v_conv AND p.estado = 'active' AND p.servicio = 'cuban_card') THEN
+    RAISE EXCEPTION '8: the repeated card must keep its cuban_card part';
+  END IF;
+  SELECT count(*) INTO v_n FROM cerebro_borrador_parte p
+    JOIN cerebro_borrador_dato d ON d.parte_id = p.id AND d.campo = 'tarjeta' AND d.reemplazado_en IS NULL
+    JOIN cerebro_borrador b ON b.id = p.borrador_id
+   WHERE b.conversation_id = v_conv AND p.estado = 'active';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '8: the repeated card must stay one card part, got %', v_n;
   END IF;
 END $$;
 

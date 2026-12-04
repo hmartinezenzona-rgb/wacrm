@@ -605,7 +605,9 @@ function mismaParteBase(a: ParteComparada, b: ParteComparada): boolean {
     a.tarjeta === b.tarjeta &&
     a.celular === b.celular &&
     a.zelle_cuenta === b.zelle_cuenta &&
-    a.zelle_nombre === b.zelle_nombre
+    // A null expected holder name means the customer's name is not asserted; the part is then
+    // compared on the account and amount only, exactly like a null expected original pair.
+    (a.zelle_nombre == null || a.zelle_nombre === b.zelle_nombre)
   );
 }
 

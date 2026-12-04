@@ -236,6 +236,45 @@ function parDelCliente(
 }
 
 /**
+ * The expected holder name is the one the customer actually wrote for that account, never the
+ * admin's final recipient. It counts only when a `zelle_nombre` item of the same case matches the
+ * recipient's name and is tied to the account by written adjacency (same message, or adjacent
+ * items), the same way the ingest binds it.
+ */
+function nombreDelClienteEnItems(
+  nombre: string,
+  cuenta: string | null,
+  itemsPorLote: ItemBorrador[][]
+): string | null {
+  if (cuenta == null) return null;
+  for (const items of itemsPorLote) {
+    for (let i = 0; i < items.length; i += 1) {
+      const cuentaItem = items[i];
+      const esCuenta =
+        cuentaItem.tipo === 'zelle_cuenta' ||
+        cuentaItem.tipo === 'tarjeta' ||
+        cuentaItem.tipo === 'celular';
+      if (!esCuenta || cuentaItem.valor !== cuenta) continue;
+      for (let j = 0; j < items.length; j += 1) {
+        const nombreItem = items[j];
+        if (nombreItem.tipo !== 'zelle_nombre') continue;
+        // The extractor may keep the cue in the item ("a nombre de Juan Perez"); include the
+        // variants when the item value ends with the recipient's name.
+        const coincideNombre =
+          nombreItem.valor === nombre ||
+          nombreItem.valor.endsWith(` ${nombre}`) ||
+          nombreItem.valor.endsWith(`:${nombre}`);
+        if (!coincideNombre) continue;
+        const mismaMensaje =
+          cuentaItem.wamid != null && cuentaItem.wamid === nombreItem.wamid;
+        if (mismaMensaje || Math.abs(i - j) <= 1) return nombreItem.valor;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Pure transform: dump rows -> pseudonymised replay case. It runs `itemsBorrador` once per original
  * burst, then pseudonymises items, event text and the expected final recipients with one map.
  */
@@ -383,6 +422,17 @@ export function construirCaso(
           `monto_original descartado: la parte ${d.posicion ?? posicion} no tiene un item monto del cliente que iguale el importe del beneficiario`
         );
       }
+      const cuentaTitular =
+        d.zelle_account ?? d.card_number ?? d.phone ?? null;
+      const nombreCliente =
+        d.nombre != null
+          ? nombreDelClienteEnItems(d.nombre, cuentaTitular, itemsPorLote)
+          : null;
+      if (d.nombre != null && nombreCliente == null) {
+        notasPar.push(
+          `zelle_nombre descartado: la parte ${d.posicion ?? posicion} no tiene un item zelle_nombre del cliente para esa cuenta`
+        );
+      }
       partes.push({
         posicion: d.posicion ?? posicion,
         servicio: operacion.servicio,
@@ -399,7 +449,9 @@ export function construirCaso(
             ? pseudo.seudonimo('zelle_cuenta', d.zelle_account)
             : null,
         zelle_nombre:
-          d.nombre != null ? pseudo.seudonimo('zelle_nombre', d.nombre) : null,
+          nombreCliente != null
+            ? pseudo.seudonimo('zelle_nombre', nombreCliente)
+            : null,
       });
     }
 

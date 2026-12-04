@@ -521,6 +521,33 @@ describe('clasificarCaso', () => {
     );
   });
 
+  it('ignores the produced holder name when the expected side has none', () => {
+    const esperadoCaso = esperado({
+      partes: [
+        parte({
+          servicio: 'zelle',
+          zelle_cuenta: 'cliente1@example.com',
+          zelle_nombre: null,
+          tarjeta: null,
+          celular: null,
+        }),
+      ],
+      deposito_gyd: null,
+    });
+    const real = esperado({
+      partes: [
+        parte({
+          servicio: 'zelle',
+          zelle_cuenta: 'cliente1@example.com',
+          zelle_nombre: 'Nombre 1',
+          tarjeta: null,
+          celular: null,
+        }),
+      ],
+    });
+    expect(clasificarCaso(esperadoCaso, real)).toBe('RIGHT');
+  });
+
   it('is WRONG when the operation total differs from the deposit', () => {
     const esperadoCaso = esperado({ deposito_gyd: 5000 });
     const real = esperado({
@@ -944,6 +971,54 @@ describe('exportar: construccion del caso', () => {
     const { caso } = construirCaso(datos, { generarUuid: uuidFalsa() });
     expect(caso.esperado.partes[0].monto_original).toBe(18000);
     expect(caso.esperado.partes[0].moneda_original).toBe('CUP');
+  });
+
+  function operacionZelleCon(nombre: string): DatosConversacion['operaciones'] {
+    return [
+      {
+        id: OP,
+        servicio: 'zelle',
+        monto_gyd: 5000,
+        destinatarios: [
+          {
+            operacion_id: OP,
+            posicion: 1,
+            monto_gyd: 5000,
+            zelle_account: EMAIL_A,
+            nombre,
+            status: 'vigente',
+          },
+        ],
+      },
+    ];
+  }
+
+  it('drops the recipient holder name when the customer named a different holder', () => {
+    const datos = datosConversacion({
+      lotes: loteCon(`zelle ${EMAIL_A} a nombre de ${NAME_A}`),
+      operaciones: operacionZelleCon('Otro Titular'),
+    });
+    const { caso } = construirCaso(datos, { generarUuid: uuidFalsa() });
+    expect(caso.esperado.partes[0].zelle_nombre).toBeNull();
+    expect(caso.notas ?? '').toMatch(/zelle_nombre/);
+  });
+
+  it('keeps the recipient holder name when the customer named the same holder', () => {
+    const datos = datosConversacion({
+      lotes: loteCon(`zelle ${EMAIL_A} a nombre de ${NAME_A}`),
+      operaciones: operacionZelleCon(NAME_A),
+    });
+    const { caso } = construirCaso(datos, { generarUuid: uuidFalsa() });
+    expect(caso.esperado.partes[0].zelle_nombre).toBe('Nombre 1');
+  });
+
+  it('drops the holder name when the customer provided none', () => {
+    const datos = datosConversacion({
+      lotes: loteCon(`zelle ${EMAIL_A}`),
+      operaciones: operacionZelleCon(NAME_A),
+    });
+    const { caso } = construirCaso(datos, { generarUuid: uuidFalsa() });
+    expect(caso.esperado.partes[0].zelle_nombre).toBeNull();
   });
 
   it('keeps vision and audio origins when the lot carries them', () => {

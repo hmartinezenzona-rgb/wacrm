@@ -107,7 +107,9 @@ describe('exportar: pseudonimizacion a nivel de caso', () => {
     expect(casoTexto).not.toContain(NOMBRE);
     expect(casoTexto.toLowerCase()).not.toContain(NOMBRE.toLowerCase());
     expect(caso.burst[0].eventos[0].contenido).toContain('Nombre 1');
-    expect(caso.esperado.partes[0].zelle_nombre).toBe('Nombre 1');
+    // The name is only in the recipient and in free text, not in a `zelle_nombre` item of the
+    // customer: the expected holder name is null (the part is compared on account and amount).
+    expect(caso.esperado.partes[0].zelle_nombre).toBeNull();
     expect(() => verificarFugasCaso(caso, sensibles)).not.toThrow();
   });
 

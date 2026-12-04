@@ -209,6 +209,32 @@ function monedaOriginal(
   return s === 'GYD' || s === 'CUP' || s === 'USD' ? s : null;
 }
 
+function valorNumericoDeMonto(valor: string): number | null {
+  const n = Number(String(valor).replace(/[^0-9.]/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * The expected original pair is what the customer actually stated, never the admin's figure and
+ * never a pure destination conversion. Keep the beneficiary pair only when a `monto` item of the
+ * same case carries the same numeric value; an item with a currency must match the destination
+ * currency, and an item with no currency matches it by default.
+ */
+function parDelCliente(
+  amount: number | null | undefined,
+  currency: string | null | undefined,
+  itemsMonto: Array<{ valor: number; moneda: ItemBorrador['moneda'] }>
+): { monto: number; moneda: 'GYD' | 'CUP' | 'USD' | null } | null {
+  if (amount == null) return null;
+  const moneda = monedaOriginal(currency);
+  const encontrado = itemsMonto.some(
+    (item) =>
+      item.valor === Number(amount) &&
+      (item.moneda == null || item.moneda === moneda)
+  );
+  return encontrado ? { monto: Number(amount), moneda } : null;
+}
+
 /**
  * Pure transform: dump rows -> pseudonymised replay case. It runs `itemsBorrador` once per original
  * burst, then pseudonymises items, event text and the expected final recipients with one map.
@@ -249,6 +275,12 @@ export function construirCaso(
     }
   }
   const todosLosItems: ItemBorrador[] = itemsPorLote.flat();
+  const itemsMonto = todosLosItems
+    .filter((item) => item.tipo === 'monto')
+    .map((item) => ({
+      valor: valorNumericoDeMonto(item.valor) ?? NaN,
+      moneda: item.moneda ?? null,
+    }));
   const sensibles = recolectarSensibles(todosLosItems, destinatariosSensibles);
   const pares = paresDeSensibles(sensibles);
 
@@ -285,6 +317,7 @@ export function construirCaso(
   const partes: ParteComparada[] = [];
   const numerosRecarga: string[] = [];
   const numerosSaldo: string[] = [];
+  const notasPar: string[] = [];
   let posicion = 0;
 
   for (const operacion of datos.operaciones) {
@@ -344,12 +377,18 @@ export function construirCaso(
       const monto =
         d.monto_gyd ??
         (destinatarios.length === 1 ? operacion.monto_gyd : null);
+      const par = parDelCliente(d.amount, d.currency, itemsMonto);
+      if (d.amount != null && par == null) {
+        notasPar.push(
+          `monto_original descartado: la parte ${d.posicion ?? posicion} no tiene un item monto del cliente que iguale el importe del beneficiario`
+        );
+      }
       partes.push({
         posicion: d.posicion ?? posicion,
         servicio: operacion.servicio,
         monto_gyd: monto,
-        monto_original: d.amount ?? null,
-        moneda_original: monedaOriginal(d.currency),
+        monto_original: par?.monto ?? null,
+        moneda_original: par?.moneda ?? null,
         tarjeta:
           d.card_number != null
             ? pseudo.seudonimo('tarjeta', d.card_number).slice(-4)
@@ -404,7 +443,9 @@ export function construirCaso(
             burst_index: datos.deposito.lote_index,
           },
     ediciones_guionadas: datos.ediciones_guionadas ?? [],
-    notas: datos.notas ?? null,
+    notas:
+      [...(datos.notas == null ? [] : [datos.notas]), ...notasPar].join(' | ') ||
+      null,
   };
 
   return { caso, llaves, sensibles };

@@ -866,6 +866,86 @@ describe('exportar: construccion del caso', () => {
     expect(() => verificarFugasCaso(caso, sensibles)).not.toThrow();
   });
 
+  function operacionCon(amount: number, currency: string): DatosConversacion['operaciones'] {
+    return [
+      {
+        id: OP,
+        servicio: 'cuban_card',
+        monto_gyd: 5000,
+        destinatarios: [
+          {
+            operacion_id: OP,
+            posicion: 1,
+            monto_gyd: 5000,
+            card_number: CARD_A,
+            phone: PHONE_A,
+            nombre: NAME_A,
+            amount,
+            currency,
+            status: 'vigente',
+          },
+        ],
+      },
+    ];
+  }
+
+  function loteCon(texto: string): DatosConversacion['lotes'] {
+    return [
+      {
+        eventos: [
+          {
+            id: 1,
+            tipo: 'text',
+            contenido: texto,
+            whatsapp_message_id: 'w-text-1',
+            creado_at: '2026-12-03T10:00:00Z',
+          },
+        ],
+        lecturas: [],
+      },
+    ];
+  }
+
+  it('drops the beneficiary pair when the customer items do not carry it', () => {
+    const datos = datosConversacion({
+      operaciones: operacionCon(18000, 'CUP'),
+    });
+    const { caso } = construirCaso(datos, { generarUuid: uuidFalsa() });
+    expect(caso.esperado.partes[0].monto_original).toBeNull();
+    expect(caso.esperado.partes[0].moneda_original).toBeNull();
+    expect(caso.notas ?? '').toMatch(/monto_original/);
+  });
+
+  it('keeps the beneficiary pair when a monto item carries the same value and currency', () => {
+    const datos = datosConversacion({
+      lotes: loteCon(`mi tarjeta ${CARD_A}, mi celular ${PHONE_A} y 18000 CUP`),
+      operaciones: operacionCon(18000, 'CUP'),
+    });
+    const { caso } = construirCaso(datos, { generarUuid: uuidFalsa() });
+    expect(caso.esperado.partes[0].monto_original).toBe(18000);
+    expect(caso.esperado.partes[0].moneda_original).toBe('CUP');
+  });
+
+  it('does not inherit a destination-currency pair when the customer stated the amount in GYD', () => {
+    const datos = datosConversacion({
+      lotes: loteCon(`mi tarjeta ${CARD_A}, mi celular ${PHONE_A} y 90000 GYD`),
+      operaciones: operacionCon(346, 'USD'),
+    });
+    const { caso } = construirCaso(datos, { generarUuid: uuidFalsa() });
+    expect(caso.esperado.partes[0].monto_original).toBeNull();
+    expect(caso.esperado.partes[0].moneda_original).toBeNull();
+  });
+
+  it('keeps the pair when the item carries no currency and the value matches the destination', () => {
+    const datos = datosConversacion({
+      lotes: loteCon(`mi tarjeta ${CARD_A}, mi celular ${PHONE_A} y 18000`),
+      operaciones: operacionCon(18000, 'CUP'),
+    });
+    const { caso } = construirCaso(datos, { generarUuid: uuidFalsa() });
+    expect(caso.esperado.partes[0].monto_original).toBe(18000);
+    expect(caso.esperado.partes[0].moneda_original).toBe('CUP');
+  });
+
   it('keeps vision and audio origins when the lot carries them', () => {
     const datos = datosConversacion({
       lotes: [

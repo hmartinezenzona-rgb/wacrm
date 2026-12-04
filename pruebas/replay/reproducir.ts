@@ -59,7 +59,12 @@ VALUES ($1::uuid, $2, $3, $4, $5, $6::timestamptz, true)`;
 export const SQL_OPERACION_DEPOSITO = `INSERT INTO remittance_operations
   (id, account_id, conversation_id, contact_id, status, service_type, delivery_method,
    source_currency, quoted_source_amount)
-SELECT $1::uuid, c.account_id, $2::uuid, c.id, 'deposit_received', $3, $3, 'GYD', $4
+SELECT $1::uuid, c.account_id, $2::uuid, c.id, 'deposit_received',
+       CASE WHEN $3 IN ('cuban_card','clasica','tropical','zelle','efectivo_usd')
+            THEN 'remesa' ELSE $3 END,
+       CASE WHEN $3 IN ('cuban_card','clasica','tropical','zelle','efectivo_usd')
+            THEN $3 ELSE NULL END,
+       'GYD', $4::numeric
   FROM conversations c WHERE c.id = $2::uuid`;
 
 export const SQL_DEPOSITO = `INSERT INTO depositos_mmg

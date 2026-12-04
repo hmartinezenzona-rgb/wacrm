@@ -28,6 +28,7 @@ import {
   verifyBeneficiary,
   type EnzonaAttemptView,
   type EnzonaCallResult,
+  type EnzonaSendMode,
 } from "@/lib/enzona/panel-commands";
 import type { RemittanceBeneficiaryRead } from "@/lib/remittance-operations/types";
 
@@ -69,12 +70,32 @@ const MAX_POLLS = 96; // ~8 minutes
 
 const SERVICE_KEY = { cuban_card: "serviceCup", clasica: "serviceClasica", tropical: "serviceTropical" } as const;
 
+/** The recorded answer of a validate-only run: "valido", "avisos: a,b" or EnZona's error code. */
+function ValidationResult({ detail }: { detail: string }) {
+  const t = useTranslations("Inbox.operationsPanel.enzona");
+  const ok = detail === "valido" || detail.startsWith("avisos:");
+  const avisos = detail.startsWith("avisos:") ? detail.slice("avisos:".length).split(",").map((x) => x.trim()).filter(Boolean) : [];
+  if (!ok) return <p className="mt-1 text-amber-600 dark:text-amber-400">{t("validRejected", { code: detail || "unknown" })}</p>;
+  return (
+    <div className="mt-1 text-emerald-600 dark:text-emerald-400">
+      <p>{t("validOk")}</p>
+      {avisos.map((aviso) => (
+        <p key={aviso} className="text-amber-600 dark:text-amber-400">
+          {aviso === "sourceMlc" ? t("avisoSourceMlc") : `${t("avisosPrefix")}: ${aviso}`}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export function EnzonaTransferBlock({ operationId, items, onProofReady }: EnzonaTransferBlockProps) {
   const t = useTranslations("Inbox.operationsPanel.enzona");
   const { accountRole, profileLoading } = useAuth();
   const isAdmin = !profileLoading && !!accountRole && hasMinRole(accountRole, "admin");
 
   const [attempts, setAttempts] = useState<Record<string, EnzonaAttemptView>>({});
+  // Fail-safe: validate-only until the server says `enviar`.
+  const [mode, setMode] = useState<EnzonaSendMode>("validar");
   // A request in flight (or being polled) per beneficiary, by kind.
   const [busy, setBusy] = useState<Record<string, Flow>>({});
   const [timedOut, setTimedOut] = useState<Set<string>>(new Set());
@@ -99,9 +120,13 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
   /** Reads the attempts; returns this beneficiary's row (undefined = none yet) or null when the read failed. */
   const reload = useCallback(
     async (beneficiaryId?: string): Promise<EnzonaAttemptView | undefined | null> => {
-      const rows = await listAttempts(operationId);
-      if (!rows) return null;
-      if (mountedRef.current) setAttempts(Object.fromEntries(rows.map((r) => [r.beneficiary_id, r])));
+      const read = await listAttempts(operationId);
+      if (!read) return null;
+      const rows = read.attempts;
+      if (mountedRef.current) {
+        setAttempts(Object.fromEntries(rows.map((r) => [r.beneficiary_id, r])));
+        setMode(read.mode);
+      }
       return rows.find((r) => r.beneficiary_id === beneficiaryId);
     },
     [operationId],
@@ -194,11 +219,19 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
 
   const confirmItem = items.find((i) => i.beneficiaryId === confirmFor);
 
+  const validating = mode === "validar";
+
   return (
     <div className="space-y-2">
+      {validating && (
+        <p className="rounded-md bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">{t("badge")}</p>
+      )}
       {items.map(({ beneficiaryId, info }) => {
         const a = attempts[beneficiaryId];
         const flow = busy[beneficiaryId];
+        // A validate-only result is recorded as failed/modo_validacion: it is NOT a failed payment.
+        const validation = a?.state === "failed" && a.error_code === "modo_validacion" ? a.error_detail ?? "" : null;
+        const sendLabel = mode === "validar" ? t("buttonValidate") : t("button");
         const isBusy = flow !== undefined;
         const service = t(SERVICE_KEY[info.service]);
         const note = notes[beneficiaryId];
@@ -224,7 +257,7 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
                 </Button>
               ) : !a || a.state === "failed" ? (
                 <Button type="button" size="sm" variant="outline" onClick={() => setConfirmFor(beneficiaryId)}>
-                  {a ? t("retry") : t("button")}
+                  {a && validation === null ? t("retry") : sendLabel}
                 </Button>
               ) : captureRetryable ? (
                 <Button type="button" size="sm" variant="outline" onClick={() => void retryCapture(beneficiaryId)}>
@@ -232,7 +265,8 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
                 </Button>
               ) : null}
             </div>
-            {a?.state === "failed" && <p className="mt-1 text-destructive">{t("failed", { code: a.error_code ?? "error" })}</p>}
+            {validation !== null && <ValidationResult detail={validation} />}
+            {a?.state === "failed" && validation === null && <p className="mt-1 text-destructive">{t("failed", { code: a.error_code ?? "error" })}</p>}
             {(a?.state === "uncertain" || unresolved) && <p className="mt-1 text-amber-600 dark:text-amber-400">{t("uncertain")}</p>}
             {a?.state === "pending" && !unresolved && <p className="mt-1 text-amber-600 dark:text-amber-400">{t("pending")}</p>}
             {a?.state === "sent" && (
@@ -253,13 +287,13 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
       <Dialog open={confirmItem !== undefined} onOpenChange={(open) => !open && setConfirmFor(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("confirmTitle")}</DialogTitle>
+            <DialogTitle>{validating ? t("confirmValidateTitle") : t("confirmTitle")}</DialogTitle>
           </DialogHeader>
           {confirmItem && (
             <div className="space-y-1 text-sm">
               <p>{t("confirmAmount", { amount: String(Number(confirmItem.info.amount.toFixed(2))), currency: confirmItem.info.currency })}</p>
               <p>{t("confirmDestination", { last4: confirmItem.info.last4, service: t(SERVICE_KEY[confirmItem.info.service]) })}</p>
-              <p className="text-muted-foreground">{t("confirmWarning")}</p>
+              <p className="text-muted-foreground">{validating ? t("confirmValidateWarning") : t("confirmWarning")}</p>
             </div>
           )}
           <div className="flex justify-end gap-2">
@@ -267,7 +301,7 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
               {t("cancel")}
             </Button>
             <Button type="button" onClick={() => confirmItem && void send(confirmItem.beneficiaryId)}>
-              {t("confirm")}
+              {validating ? t("confirmValidate") : t("confirm")}
             </Button>
           </div>
         </DialogContent>

@@ -540,6 +540,15 @@
         "paidLine": "Paid through a third party"
       },
       "enzona": {
+        "badge": "STAGING · validation only (no money is sent)",
+        "buttonValidate": "Validate with EnZona",
+        "confirmValidateTitle": "Validate with EnZona",
+        "confirmValidateWarning": "Only a validation: no money is sent.",
+        "confirmValidate": "Validate",
+        "validOk": "Validation OK: EnZona would accept this send",
+        "validRejected": "EnZona would reject this send: {code}",
+        "avisoSourceMlc": "EnZona would convert to CUP",
+        "avisosPrefix": "Notices",
         "button": "Pay via EnZona",
         "serviceCup": "CUP card",
         "serviceClasica": "Clásica",

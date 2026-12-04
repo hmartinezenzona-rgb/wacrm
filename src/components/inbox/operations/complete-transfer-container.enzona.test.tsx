@@ -54,7 +54,10 @@ vi.mock("@/hooks/use-auth", () => ({ useAuth: () => auth }));
 const listAttempts = vi.fn();
 const fetchCaptureFile = vi.fn();
 vi.mock("@/lib/enzona/panel-commands", () => ({
-  listAttempts: (...a: unknown[]) => listAttempts(...a),
+  listAttempts: async (...a: unknown[]) => {
+    const rows = await listAttempts(...a);
+    return rows === null ? null : { attempts: rows, mode: "enviar" };
+  },
   transferBeneficiary: vi.fn(),
   verifyBeneficiary: vi.fn(),
   captureOperation: vi.fn(),

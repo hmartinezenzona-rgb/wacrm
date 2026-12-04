@@ -31,8 +31,12 @@ const transferBeneficiary = vi.fn();
 const verifyBeneficiary = vi.fn();
 const captureOperation = vi.fn();
 const fetchCaptureFile = vi.fn();
+const serverMode = { value: "enviar" as "enviar" | "validar" };
 vi.mock("@/lib/enzona/panel-commands", () => ({
-  listAttempts: (...a: unknown[]) => listAttempts(...a),
+  listAttempts: async (...a: unknown[]) => {
+    const rows = await listAttempts(...a);
+    return rows === null ? null : { attempts: rows, mode: serverMode.value };
+  },
   transferBeneficiary: (...a: unknown[]) => transferBeneficiary(...a),
   verifyBeneficiary: (...a: unknown[]) => verifyBeneficiary(...a),
   captureOperation: (...a: unknown[]) => captureOperation(...a),
@@ -66,6 +70,7 @@ const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAs
 const dialog = () => document.querySelector('[role="dialog"]');
 
 beforeEach(() => {
+  serverMode.value = "enviar";
   auth.accountRole = "admin";
   auth.profileLoading = false;
   listAttempts.mockResolvedValue([]);
@@ -396,5 +401,75 @@ describe("EnzonaTransferBlock long requests: polling instead of trusting the HTT
     const calls = listAttempts.mock.calls.length;
     await advance(60_000);
     expect(listAttempts.mock.calls.length).toBe(calls);
+  });
+});
+
+describe("EnzonaTransferBlock send mode", () => {
+  const failedValidation = (detail: string) => attempt({ state: "failed", error_code: "modo_validacion", error_detail: detail });
+
+  it("enviar mode: no badge, the usual button and dialog", async () => {
+    const { node, root } = await renderBlock();
+    expect(node.textContent).not.toContain(T.badge);
+    expect(btn(T.button, node)).toBeDefined();
+    expect(btn(T.buttonValidate, node)).toBeUndefined();
+    await click(btn(T.button, node)!);
+    expect(dialog()!.textContent).toContain(T.confirmWarning);
+    await act(async () => root.unmount());
+  });
+  it("validar mode: shows the badge, labels the button and the dialog as validation only", async () => {
+    serverMode.value = "validar";
+    const { node, root } = await renderBlock();
+    expect(node.textContent).toContain(T.badge);
+    expect(btn(T.button, node)).toBeUndefined();
+    await click(btn(T.buttonValidate, node)!);
+    expect(dialog()!.textContent).toContain(T.confirmValidateWarning);
+    expect(dialog()!.textContent).not.toContain(T.confirmWarning);
+    await click(btn(T.confirmValidate)!);
+    expect(transferBeneficiary).toHaveBeenCalledWith(OP, BEN);
+    await act(async () => root.unmount());
+  });
+  it("a valid validation reads as OK, never as a failed payment, and can be validated again", async () => {
+    serverMode.value = "validar";
+    listAttempts.mockResolvedValue([failedValidation("valido")]);
+    const { node, root } = await renderBlock();
+    expect(node.textContent).toContain(T.validOk);
+    expect(node.textContent).not.toContain("modo_validacion");
+    expect(node.textContent).not.toContain("The send failed");
+    expect(btn(T.buttonValidate, node)).toBeDefined();
+    expect(btn(T.retry, node)).toBeUndefined();
+    await act(async () => root.unmount());
+  });
+  it("avisos are listed; sourceMlc says EnZona would convert to CUP", async () => {
+    serverMode.value = "validar";
+    listAttempts.mockResolvedValue([failedValidation("avisos: sourceMlc,otro")]);
+    const { node, root } = await renderBlock();
+    expect(node.textContent).toContain(T.validOk);
+    expect(node.textContent).toContain(T.avisoSourceMlc);
+    expect(node.textContent).toContain("otro");
+    await act(async () => root.unmount());
+  });
+  it("a rejected validation shows EnZona's code and still is not a failed payment", async () => {
+    serverMode.value = "validar";
+    listAttempts.mockResolvedValue([failedValidation("saldo_insuficiente")]);
+    const { node, root } = await renderBlock();
+    expect(node.textContent).toContain(T.validRejected.replace("{code}", "saldo_insuficiente"));
+    expect(node.textContent).not.toContain("The send failed");
+    await act(async () => root.unmount());
+  });
+  it("a validation left over in enviar mode is still not a failed payment, and the real button is offered", async () => {
+    listAttempts.mockResolvedValue([failedValidation("valido")]);
+    const { node, root } = await renderBlock();
+    expect(node.textContent).toContain(T.validOk);
+    expect(node.textContent).not.toContain("The send failed");
+    expect(btn(T.button, node)).toBeDefined();
+    await act(async () => root.unmount());
+  });
+  it("a real failed attempt is still a failure with its code and a retry", async () => {
+    serverMode.value = "validar";
+    listAttempts.mockResolvedValue([attempt({ state: "failed", error_code: "saldo_insuficiente" })]);
+    const { node, root } = await renderBlock();
+    expect(node.textContent).toContain("saldo_insuficiente");
+    expect(node.textContent).not.toContain(T.validOk);
+    await act(async () => root.unmount());
   });
 });

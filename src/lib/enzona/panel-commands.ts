@@ -5,6 +5,7 @@ export interface EnzonaAttemptView {
   beneficiary_id: string;
   state: "pending" | "sent" | "uncertain" | "failed";
   error_code: string | null;
+  error_detail?: string | null;
   capture_state: "none" | "pending" | "ok" | "failed";
   capture_path: string | null;
   destination_last4: string;
@@ -20,13 +21,16 @@ export interface EnzonaCallResult {
 
 const base = (operationId: string) => `/api/remittance-operations/${operationId}/transferir`;
 
-/** The operation's EnZona attempts, or null when they cannot be read (non-admin, flag off, network). */
-export async function listAttempts(operationId: string): Promise<EnzonaAttemptView[] | null> {
+export type EnzonaSendMode = "enviar" | "validar";
+
+/** The operation's EnZona attempts plus the server's send mode, or null when they cannot be read (non-admin, flag off, network). */
+export async function listAttempts(operationId: string): Promise<{ attempts: EnzonaAttemptView[]; mode: EnzonaSendMode } | null> {
   try {
     const res = await fetch(base(operationId), { cache: "no-store" });
     if (!res.ok) return null;
-    const data = (await res.json()) as { attempts?: EnzonaAttemptView[] };
-    return Array.isArray(data.attempts) ? data.attempts : null;
+    const data = (await res.json()) as { attempts?: EnzonaAttemptView[]; mode?: string };
+    // Fail-safe: anything but an explicit `enviar` is shown as validate-only.
+    return Array.isArray(data.attempts) ? { attempts: data.attempts, mode: data.mode === "enviar" ? "enviar" : "validar" } : null;
   } catch {
     return null;
   }

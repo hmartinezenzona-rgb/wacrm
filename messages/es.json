@@ -540,6 +540,15 @@
         "paidLine": "Pagado por tercero"
       },
       "enzona": {
+        "badge": "STAGING · solo validación (no se envía dinero)",
+        "buttonValidate": "Validar con EnZona",
+        "confirmValidateTitle": "Validar con EnZona",
+        "confirmValidateWarning": "Solo es una validación: no se envía dinero.",
+        "confirmValidate": "Validar",
+        "validOk": "Validación OK: EnZona aceptaría este envío",
+        "validRejected": "EnZona rechazaría este envío: {code}",
+        "avisoSourceMlc": "EnZona convertiría a CUP",
+        "avisosPrefix": "Avisos",
         "button": "Transferir por EnZona",
         "serviceCup": "Tarjeta CUP",
         "serviceClasica": "Clásica",

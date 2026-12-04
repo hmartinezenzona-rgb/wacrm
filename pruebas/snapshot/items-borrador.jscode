@@ -165,6 +165,22 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     // --- cards and Cuban mobiles -------------------------------------------------------------
     // Same rule as the live node: join separators between digits, then a run counts only if it is
     // exactly 16 digits (card) or exactly 8 after stripping 0053/53 and starts with 5 or 63.
+    // A token that is itself a complete mobile. `reRun` glues a phone to the number that follows
+    // it ("59900001 5mil"); the first token is still a phone and the rest is a separate datum.
+    function movilDeToken(tok) {
+      var s = String(tok).replace(/[ \t\-_. ]/g, '');
+      if (s.indexOf('0053') === 0 && s.length === 12) s = s.slice(4);
+      else if (s.indexOf('53') === 0 && s.length === 10) s = s.slice(2);
+      return /^\d{8}$/.test(s) && esMovilCU(s) ? s : null;
+    }
+
+    // True when a joined run starts with a complete mobile followed by another token. Such a run
+    // is not a Zelle account, and its protective span must not swallow the trailing amount.
+    function runEmpiezaEnMovil(raw) {
+      var partes = String(raw).split(/[ \t()._\- ]+/);
+      return partes.length > 1 && movilDeToken(partes[0]) != null;
+    }
+
     var reRun = /\d+(?:[ \t\-_. ]+\d+)*/g;
     while ((m = reRun.exec(plano)) !== null) {
       var raw = m[0];
@@ -177,6 +193,15 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
       } else if (/^\d{8}$/.test(s) && esMovilCU(s)) {
         candidatos.push({ pos: m.index, tipo: 'celular', valor: s });
         marcarSpan(m.index, m.index + raw.length);
+      } else {
+        // The scanner glued the phone to the next number ("59900001 5mil"): keep the phone as
+        // its own datum and leave the trailing token to the amount/role rules.
+        var partesRun = raw.split(/[ \t()._\- ]+/);
+        var movilPrimero = partesRun.length > 1 ? movilDeToken(partesRun[0]) : null;
+        if (movilPrimero) {
+          candidatos.push({ pos: m.index, tipo: 'celular', valor: movilPrimero });
+          marcarSpan(m.index, m.index + partesRun[0].length);
+        }
       }
     }
 
@@ -202,19 +227,19 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     var rePlus1 = /\+[ \t]*1[ \t().\-]*\d[\d \t().\-]{8,}/g;
     while ((m = rePlus1.exec(plano)) !== null) {
       agregarZelle(normUS(m[0]), m.index);
-      marcarSpan(m.index, m.index + m[0].length);
+      if (!runEmpiezaEnMovil(m[0])) marcarSpan(m.index, m.index + m[0].length);
     }
 
     var reDiez = /(?<!\d)\d[\d \t().\-]{8,}\d(?!\d)/g;
     while ((m = reDiez.exec(plano)) !== null) {
       agregarZelle(normUS(m[0]), m.index);
-      marcarSpan(m.index, m.index + m[0].length);
+      if (!runEmpiezaEnMovil(m[0])) marcarSpan(m.index, m.index + m[0].length);
     }
 
     var reOnce = /(?<!\d)1[\d \t().\-]{9,}\d(?!\d)/g;
     while ((m = reOnce.exec(plano)) !== null) {
       agregarZelle(normUS(m[0]), m.index);
-      marcarSpan(m.index, m.index + m[0].length);
+      if (!runEmpiezaEnMovil(m[0])) marcarSpan(m.index, m.index + m[0].length);
     }
 
     // --- Zelle holder name from an explicit text cue -----------------------------------------

@@ -597,3 +597,61 @@ describe('WU15.6 - Zelle holder name before the account', () => {
     expect(nombres(items)).toHaveLength(1);
   });
 });
+
+describe('WU15.7 - a phone glued to an amount on the same line', () => {
+  function montos(items: ReturnType<typeof itemsBorrador>) {
+    return items
+      .filter((i) => i.tipo === 'monto')
+      .map((i) => [i.valor, i.moneda]);
+  }
+
+  it('extracts the mobile and the amount from the glued shape', () => {
+    const items = itemsBorrador([texto(1, '59900001 5mil')]);
+
+    expect(items.map((i) => [i.tipo, i.valor, i.moneda])).toEqual([
+      ['celular', '59900001', null],
+      ['monto', '5000', null],
+    ]);
+  });
+
+  it('keeps a separate phone and amount on two lines or after a comma', () => {
+    for (const frase of ['59900001\n5mil', '59900001, 5mil']) {
+      const items = itemsBorrador([texto(1, frase)]);
+
+      expect(soloData(items)).toMatchObject([
+        { tipo: 'celular', valor: '59900001' },
+      ]);
+      expect(montos(items)).toEqual([['5000', null]]);
+    }
+  });
+
+  it('keeps a separate phone and amount after a dash', () => {
+    for (const frase of ['59900001 - 5mil', '59900001-5mil']) {
+      const items = itemsBorrador([texto(1, frase)]);
+
+      expect(soloData(items)).toMatchObject([
+        { tipo: 'celular', valor: '59900001' },
+      ]);
+      expect(montos(items)).toEqual([['5000', null]]);
+    }
+  });
+
+  it('does not turn a joined 13-digit run into a card, phone or amount', () => {
+    expect(itemsBorrador([texto(1, '5990000150000')])).toEqual([]);
+  });
+
+  it('does not split a US Zelle phone into a false Cuban mobile', () => {
+    const items = itemsBorrador([texto(1, '5612588244 5mil')]);
+
+    expect(items.filter((i) => i.tipo === 'celular')).toEqual([]);
+    expect(
+      items.some((i) => i.tipo === 'celular' && i.valor === '56125882')
+    ).toBe(false);
+  });
+
+  it('still scales a standalone "5mil"', () => {
+    expect(montos(itemsBorrador([texto(1, '5mil')]))).toEqual([
+      ['5000', null],
+    ]);
+  });
+});

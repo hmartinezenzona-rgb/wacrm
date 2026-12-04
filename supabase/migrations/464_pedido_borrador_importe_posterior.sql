@@ -1,3 +1,10 @@
+-- REVERTED AFTER GATE 19 (run 19): net-negative, do not re-apply.
+-- Run 19 regressed eb1e2fcf (RIGHT -> WRONG: the 150 bound instead of the
+-- 50/100 split) and 5ad0a395 (RIGHT -> WRONG: 13000 GYD read as 13000 USD ->
+-- 3185000), silently changed 4fb8c848's amount from 90000 to 6270126, and
+-- fixed neither target (b93fe1c3 still 50000; 6eda4396 gained an unexpected
+-- numero_recarga). ROLLBACK-464 restored the 463 ingestion on staging. The
+-- migration, rollback and assertion remain in the tree for the audit only.
 -- 464 -- order draft: a later explicit figure supersedes the same part's
 -- earlier customer amount (design Revision 22).
 --

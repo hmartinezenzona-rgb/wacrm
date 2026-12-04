@@ -135,3 +135,14 @@ validates only (4dae8de4, dce898ed). Parent review found the validation mapping 
 shape (avisos as an object, blocking reasons in `detalle`) — fixed with RED→GREEN in fcdbe53c. Full vitest
 350 files / 4891 passed; tsc clean. Redeployed to STAGING (fcdbe53c, money-path tests 114 passed, smoke OK);
 staging env has NO `ENZONA_MODE` → validate-only. Next: T7 e2e in the browser with PRUEBA fixtures (owner logs in).
+
+T7 browser e2e on STAGING (2026-12-04, validate-only): PRUEBA fixture n=0451 (op 3c0b550d…, CUP 100, fake card
+9200…0000); staging card "PRUEBA Tarjeta A" linked to Osmany 9554 for the test. In the panel the block showed the
+"STAGING · solo validación" badge; "Validar con EnZona" → dialog → result "EnZona rechazaría este envío:
+contrasena_pago_no_configurada" (account without payment password: the API stops before EnZona). DB: attempt
+failed/modo_validacion, source osmany/cup, capture none, 2 audit rows, operation still ready_to_transfer. API log:
+only POST /transferir/validar. A second validation arrived at 16:49:07 UTC on the operation's other beneficiary
+(the fixture leaves two), most likely pressed by the owner in the open tab; the dry-run cleanup ran before it (1
+attempt), the real cleanup deleted 2 attempts + 4 audit rows. Cleanup: PRUEBA contact/conversation/operation/2
+beneficiaries removed, test card unlinked; check = 0/0/0/0. Pending: a validation EnZona ACCEPTS (needs the
+account's payment password and a real destination card).

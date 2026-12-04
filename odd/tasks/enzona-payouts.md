@@ -95,7 +95,7 @@ below the CRM).
 | Task | Status | Commit | Checks |
 |---|---|---|---|
 | — | started | — | baseline vitest 4673 passed |
-| T1 | done (staging) | d4013864 | `staging-migracion.sh aplicar` 450: dry-run OK, apply OK, assertion OK (ALL PASS), rollback OK; vitest 338 files / 4673 tests passed. Not applied to production. |
+| T1 | done (staging) | 58dcae97 | `staging-migracion.sh aplicar` 450: dry-run OK, apply OK, assertion OK (ALL PASS), rollback OK; vitest 338 files / 4673 tests passed. Not applied to production. |
 
 ## Next step
 

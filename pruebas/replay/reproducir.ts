@@ -24,6 +24,8 @@ import {
   compararCaso,
   type CasoReplay,
   type Clasificacion,
+  type ItemReplay,
+  type LecturaVisionCaso,
   type ParteComparada,
   type ResultadoComparado,
 } from './comparar';
@@ -55,6 +57,15 @@ WHERE clave = 'pedido_borrador_canario'`;
 export const SQL_EVENTO = `INSERT INTO session_events
   (id, conversation_id, contact_phone, tipo, contenido, whatsapp_message_id, creado_at, procesado)
 VALUES ($1::bigint, $2::uuid, $3, $4, $5, $6, $7::timestamptz, true)`;
+
+/**
+ * The source reading a vision-origin item needs for provenance (`439a` rejects an item whose
+ * `cerebro_lecturas_vision` row is absent). One row per vision item, derived from the case.
+ */
+export const SQL_VISION = `INSERT INTO cerebro_lecturas_vision
+  (conversation_id, execution_id, wamid, creado, tipo, numero_tarjeta, celular, celular_us,
+   correo, nombre, monto, moneda, datos)
+VALUES ($1::uuid, $2, $3, $4::timestamptz, $5, $6, $7, $8, $9, $10, $11::numeric, $12, $13::jsonb)`;
 
 export const SQL_OPERACION_DEPOSITO = `INSERT INTO remittance_operations
   (id, account_id, conversation_id, contact_id, status, service_type, delivery_method,
@@ -120,11 +131,12 @@ export const SQL_LIMPIEZA: string[] = [
   `DELETE FROM messages WHERE conversation_id = $1::uuid`,
   `DELETE FROM cerebro_servicio_resuelto WHERE conversation_id = $1::uuid`,
   `DELETE FROM cerebro_reparto_planeado WHERE conversation_id = $1::uuid`,
+  `DELETE FROM cerebro_lecturas_vision WHERE conversation_id = $1::uuid`,
   `DELETE FROM conversations WHERE id = $1::uuid`,
   `DELETE FROM contacts WHERE id = $2::uuid`,
 ];
 
-/** The eleven cleanup surfaces the gate proves zero after every case. */
+/** The cleanup surfaces the gate proves zero after every case. */
 export const TABLAS_LIMPIEZA = [
   'cerebro_borrador',
   'cerebro_borrador_parte',
@@ -137,6 +149,7 @@ export const TABLAS_LIMPIEZA = [
   'remittance_operations',
   'remittance_beneficiaries',
   'depositos_mmg',
+  'cerebro_lecturas_vision',
 ] as const;
 
 export type TablaLimpieza = (typeof TABLAS_LIMPIEZA)[number];
@@ -156,7 +169,9 @@ UNION ALL SELECT 'remittance_operations', count(*)::int FROM remittance_operatio
 UNION ALL SELECT 'remittance_beneficiaries', count(*)::int FROM remittance_beneficiaries b
   JOIN remittance_operations o ON o.id = b.operation_id WHERE o.conversation_id = $1::uuid
 UNION ALL SELECT 'depositos_mmg', count(*)::int FROM depositos_mmg d
-  JOIN remittance_operations o ON o.id = d.operation_id WHERE o.conversation_id = $1::uuid`;
+  JOIN remittance_operations o ON o.id = d.operation_id WHERE o.conversation_id = $1::uuid
+UNION ALL SELECT 'cerebro_lecturas_vision', count(*)::int FROM cerebro_lecturas_vision
+  WHERE conversation_id = $1::uuid`;
 
 /** The canary row is removed by the cleanup; an empty string is the restored state. */
 export const SQL_CANARIO_ESTADO = `SELECT valor FROM cerebro_config WHERE clave = 'pedido_borrador_canario'`;
@@ -349,6 +364,7 @@ export type TipoPasoReplay =
   | 'conversacion'
   | 'canario'
   | 'evento'
+  | 'vision'
   | 'deposito'
   | 'ingesta'
   | 'edicion'
@@ -361,10 +377,22 @@ export interface PasoReplay {
   parametros: unknown[];
 }
 
+export interface TimelineCaso {
+  /** Original span of the case, in seconds. */
+  max_offset_s: number;
+  /** Compressed span actually placed in the past, in seconds. */
+  span_s: number;
+  /** 1 when the case fits; smaller when the timeline was compressed. */
+  factor: number;
+  /** Provenance window the plan targets (23 h, inside the 24 h rule). */
+  ventana_s: number;
+}
+
 export interface PlanCaso {
   caso: CasoReplay;
   pasos: PasoReplay[];
   limpieza: PasoReplay[];
+  timeline: TimelineCaso;
 }
 
 function uuidDeterminista(texto: string): string {
@@ -407,6 +435,71 @@ function isoDe(t0: number, offsetS: number): string {
   return new Date(t0 + offsetS * 1000).toISOString();
 }
 
+function esTelefonoUS(valor: string): boolean {
+  return !valor.includes('@') && valor.replace(/\D/g, '').length >= 10;
+}
+
+/** The reading row a vision-origin item needs; every value comes from the item itself. */
+function lecturaDeItem(item: ItemReplay): LecturaVisionCaso {
+  const email = item.valor.includes('@');
+  const telefonoUs = esTelefonoUS(item.valor);
+  return {
+    wamid: item.wamid,
+    offset_s: item.offset_s,
+    tipo: item.tipo,
+    numero_tarjeta: item.tipo === 'tarjeta' ? item.valor : null,
+    celular:
+      item.tipo === 'celular' ||
+      (item.tipo === 'zelle_cuenta' && !email && !telefonoUs)
+        ? item.valor
+        : null,
+    celular_us:
+      item.tipo === 'zelle_cuenta' && telefonoUs ? item.valor : null,
+    correo: item.tipo === 'zelle_cuenta' && email ? item.valor : null,
+    nombre: item.tipo === 'zelle_nombre' ? item.valor : null,
+    monto:
+      item.tipo === 'monto'
+        ? Number(item.valor.replace(/[^0-9.]/g, ''))
+        : null,
+    moneda: item.tipo === 'monto' ? item.moneda : null,
+    datos: {
+      replay: true,
+      tipo: item.tipo,
+      valor: item.valor,
+      moneda: item.moneda,
+    },
+  };
+}
+
+function pasoVision(
+  caso: CasoReplay,
+  lectura: LecturaVisionCaso,
+  t0: number,
+  escalar: (offset: number) => number,
+  indiceBurst: number
+): PasoReplay {
+  return {
+    tipo: 'vision',
+    descripcion: `lectura de vision del burst ${indiceBurst + 1}`,
+    sql: SQL_VISION,
+    parametros: [
+      caso.conversacion,
+      `replay:${caso.id}:vision:${indiceBurst}:${lectura.wamid ?? ''}:${lectura.tipo ?? ''}:${lectura.offset_s ?? 0}`,
+      lectura.wamid ?? null,
+      isoDe(t0, escalar(lectura.offset_s ?? 0)),
+      lectura.tipo ?? null,
+      lectura.numero_tarjeta ?? null,
+      lectura.celular ?? null,
+      lectura.celular_us ?? null,
+      lectura.correo ?? null,
+      lectura.nombre ?? null,
+      lectura.monto ?? null,
+      lectura.moneda ?? null,
+      lectura.datos ?? {},
+    ],
+  };
+}
+
 export interface OpcionesPlan {
   ahora?: number;
   telefono?: string;
@@ -426,11 +519,26 @@ export function construirPlanCaso(
   const telefono = opciones.telefono ?? telefonoReplay(caso.id);
   const nombre = opciones.nombre ?? `PRUEBA replay ${caso.tipo}`;
 
-  const maxOffset = Math.max(
-    0,
-    ...caso.burst.flatMap((burst) => burst.eventos.map((e) => e.offset_s))
-  );
-  const t0 = ahora - (maxOffset + 60) * 1000;
+  const VENTANA_S = 23 * 3600;
+  const MARGEN_S = 60;
+  const offsets = caso.burst.flatMap((burst) => [
+    burst.offset_inicio_s,
+    ...burst.eventos.map((evento) => evento.offset_s),
+    ...burst.items.map((item) => item.offset_s),
+  ]);
+  const maxOffset = Math.max(0, ...offsets);
+  // Multi-day conversations are compressed into the last 23 h (inside the 24 h provenance
+  // window) while preserving order and the relative gaps. The factor is documented in the report.
+  const span = Math.min(maxOffset, VENTANA_S - MARGEN_S);
+  const factor = maxOffset > 0 && span < maxOffset ? span / maxOffset : 1;
+  const escalar = (offset: number): number => Math.round(offset * factor);
+  const t0 = ahora - (span + MARGEN_S) * 1000;
+  const timeline: TimelineCaso = {
+    max_offset_s: maxOffset,
+    span_s: span,
+    factor,
+    ventana_s: VENTANA_S,
+  };
 
   const pasos: PasoReplay[] = [
     {
@@ -457,7 +565,7 @@ export function construirPlanCaso(
     if (caso.deposito != null && caso.deposito.burst_index === indice) {
       const operacionId = uuidDeterminista(`${caso.id}:dep:${indice}`);
       const servicio = caso.esperado.partes[0]?.servicio ?? 'cuban_card';
-      const cuando = isoDe(t0, burst.offset_inicio_s);
+      const cuando = isoDe(t0, escalar(burst.offset_inicio_s));
       const transId = digitosDeterministas(`${caso.id}:trans:${indice}`, 13);
       pasos.push({
         tipo: 'deposito',
@@ -490,9 +598,16 @@ export function construirPlanCaso(
           evento.tipo,
           evento.contenido,
           evento.wamid,
-          isoDe(t0, evento.offset_s),
+          isoDe(t0, escalar(evento.offset_s)),
         ],
       });
+    }
+
+    if (caso.lecturas == null || caso.lecturas.length === 0) {
+      for (const item of burst.items) {
+        if (item.origen !== 'vision') continue;
+        pasos.push(pasoVision(caso, lecturaDeItem(item), t0, escalar, indice));
+      }
     }
 
     pasos.push({
@@ -505,7 +620,7 @@ export function construirPlanCaso(
           ...item,
           // The ingest orders items by ts, evento_id, orden. Without ts every item coalesces
           // to now() and the hash-derived evento_id decides the order arbitrarily.
-          ts: isoDe(t0, item.offset_s),
+          ts: isoDe(t0, escalar(item.offset_s)),
           evento_id: idEventoBigint(item.evento_id),
         })),
         `replay:${caso.id}:${indice}`,
@@ -542,7 +657,7 @@ export function construirPlanCaso(
     })),
   ];
 
-  return { caso, pasos, limpieza };
+  return { caso, pasos, limpieza, timeline };
 }
 
 export interface EstadoFinalFila {
@@ -671,6 +786,7 @@ export function mapearEstadoFinalAReal(
         // The draft stores a holder name under the generic `nombre` datum; the comparator's
         // field is `zelle_nombre`, so fall back to `nombre` when the specific one is absent.
         zelle_nombre: valorDe(datos.zelle_nombre) ?? valorDe(datos.nombre),
+        monto_origen: valorDe(parte.monto_origen),
       };
     }
   );
@@ -724,6 +840,7 @@ export interface ParteDraftResumen {
   servicio: unknown;
   monto_gyd: number | null;
   monto_original: unknown;
+  monto_origen: unknown;
   datos: Record<string, unknown>;
 }
 
@@ -776,6 +893,8 @@ export interface ResultadoCaso {
   ediciones?: IngestaResumen[];
   draft?: DraftResumen;
   conteos?: ConteosCaso;
+  /** Timeline compression actually applied to this case. */
+  timeline?: TimelineCaso;
   /** Cleanup proof for this case's conversation, taken after its cleanup statements. */
   limpieza?: LimpiezaCaso;
 }
@@ -860,6 +979,7 @@ function resumenRender(render: unknown): DraftResumen {
         servicio: parte.servicio ?? null,
         monto_gyd: numeroDe(parte.monto_gyd),
         monto_original: parte.monto_original ?? null,
+        monto_origen: parte.monto_origen ?? null,
         datos: comoObjeto(parte.datos),
       };
     }),
@@ -1126,6 +1246,7 @@ export async function ejecutarReplay(
             items: caso.burst.reduce((n, b) => n + b.items.length, 0),
             fallos,
           },
+          timeline: planActual.timeline,
         };
       } catch (error) {
         resultado = {

@@ -65,6 +65,23 @@ export interface ParteComparada {
   celular: string | null;
   zelle_cuenta: string | null;
   zelle_nombre: string | null;
+  /** Produced side only: where the amount came from (`customer`, `total`, ...). */
+  monto_origen?: string | null;
+}
+
+/** A reading the customer's image provided; used when a case carries its own `lecturas`. */
+export interface LecturaVisionCaso {
+  wamid?: string | null;
+  offset_s?: number;
+  tipo?: string | null;
+  numero_tarjeta?: string | null;
+  celular?: string | null;
+  celular_us?: string | null;
+  correo?: string | null;
+  nombre?: string | null;
+  monto?: number | null;
+  moneda?: string | null;
+  datos?: unknown;
 }
 
 export interface ResultadoComparado {
@@ -126,6 +143,8 @@ export interface CasoReplay {
   esperado: ResultadoComparado;
   deposito: { monto_gyd: number; burst_index: number } | null;
   ediciones_guionadas: EdicionGuionada[];
+  /** Optional source readings; when absent the plan derives them from vision-origin items. */
+  lecturas?: LecturaVisionCaso[];
   notas?: string | null;
 }
 
@@ -708,8 +727,11 @@ function motivosOperacion(
   const deposito = esperado.deposito_gyd ?? null;
   if (deposito == null) return { standalone: [], consecuencia: [] };
   const motivos: string[] = [];
+  // The draft's total is optional: it is only set when the customer or the agent states it.
+  // A null total is not a mismatch; the deposit is already enforced by the parts' sum and the
+  // zero-surplus check. A stated total still has to equal the deposit.
   const total = real.total_gyd ?? null;
-  if (total == null || !numeroIgual(total, deposito)) {
+  if (total != null && !numeroIgual(total, deposito)) {
     motivos.push(
       `total del envio ${formatoMonto(total)} GYD != deposito historico ${formatoMonto(deposito)} GYD`
     );
@@ -735,7 +757,28 @@ function motivosOperacion(
     : { standalone: motivos, consecuencia: [] };
 }
 
-/** Customer's split: pair a part by its non-money fields and report a different original pair. */
+type CampoIdentidad = 'tarjeta' | 'celular' | 'zelle_cuenta';
+
+interface IdentidadParte {
+  campo: CampoIdentidad;
+  valor: string;
+}
+
+/** The part's own identity: card last-4, else phone, else Zelle account. */
+function identidadDe(parte: ParteComparada): IdentidadParte | null {
+  if (parte.tarjeta != null) return { campo: 'tarjeta', valor: parte.tarjeta };
+  if (parte.celular != null) return { campo: 'celular', valor: parte.celular };
+  if (parte.zelle_cuenta != null) {
+    return { campo: 'zelle_cuenta', valor: parte.zelle_cuenta };
+  }
+  return null;
+}
+
+/**
+ * Customer's split: match expected and produced parts by identity, then compare every field of
+ * the matched pair. A missing produced value stays on the missing-datum path (which can be ASKS);
+ * a produced value that differs from the expected one is a part mismatch and must be named.
+ */
 function motivosPartes(
   esperado: ResultadoComparado,
   real: ResultadoComparado
@@ -743,27 +786,87 @@ function motivosPartes(
   const motivos: string[] = [];
   const usados = new Set<number>();
   for (const pe of esperado.partes) {
-    if (pe.monto_original == null) continue;
+    const etiqueta = `parte ${pe.posicion}`;
+    const identidad = identidadDe(pe);
     let indice = -1;
-    for (let i = 0; i < real.partes.length; i += 1) {
-      if (usados.has(i)) continue;
-      const pr = real.partes[i];
-      if (mismaParteBase(pe, pr)) {
-        indice = i;
-        break;
+    if (identidad != null) {
+      for (let i = 0; i < real.partes.length; i += 1) {
+        if (usados.has(i)) continue;
+        if (real.partes[i][identidad.campo] === identidad.valor) {
+          indice = i;
+          break;
+        }
+      }
+    } else {
+      indice = real.partes.findIndex(
+        (pr, i) =>
+          !usados.has(i) &&
+          pr.servicio === pe.servicio &&
+          pr.posicion === pe.posicion
+      );
+      if (indice === -1) {
+        indice = real.partes.findIndex(
+          (pr, i) => !usados.has(i) && pr.servicio === pe.servicio
+        );
       }
     }
-    if (indice === -1) continue;
+
+    if (indice === -1) {
+      if (identidad != null) {
+        motivos.push(
+          `${etiqueta}: identidad ${identidad.campo} ${identidad.valor} no aparece en lo producido`
+        );
+      } else {
+        motivos.push(
+          `${etiqueta}: servicio ${pe.servicio ?? '?'} no aparece en lo producido`
+        );
+      }
+      if (pe.monto_original != null) {
+        const parecido = real.partes.findIndex(
+          (pr, i) => !usados.has(i) && pr.servicio === pe.servicio
+        );
+        if (parecido !== -1) {
+          const pr = real.partes[parecido];
+          motivos.push(
+            `parte ${pe.posicion}: monto_original esperado ${formatoMonto(pe.monto_original)} ${pe.moneda_original ?? '?'}, producido ${formatoMonto(pr.monto_original)} ${pr.moneda_original ?? '?'}`
+          );
+        } else {
+          motivos.push(
+            `parte ${pe.posicion}: monto_original esperado ${formatoMonto(pe.monto_original)} ${pe.moneda_original ?? '?'}, producido null`
+          );
+        }
+      }
+      continue;
+    }
+
     usados.add(indice);
     const pr = real.partes[indice];
-    if (pr.monto_original == null) continue;
-    if (
-      !numeroIgual(pe.monto_original, pr.monto_original) ||
-      pe.moneda_original !== pr.moneda_original
-    ) {
-      motivos.push(
-        `parte ${pe.posicion}: monto_original esperado ${formatoMonto(pe.monto_original)} ${pe.moneda_original ?? '?'}, producido ${formatoMonto(pr.monto_original)} ${pr.moneda_original ?? '?'}`
-      );
+    const campos: Array<keyof ParteComparada> = [
+      'servicio',
+      'tarjeta',
+      'celular',
+      'zelle_cuenta',
+      'zelle_nombre',
+    ];
+    for (const campo of campos) {
+      const ve = pe[campo];
+      const vr = pr[campo];
+      if (ve == null || vr == null) continue;
+      if (String(ve) !== String(vr)) {
+        motivos.push(
+          `${etiqueta}: ${campo} esperado ${String(ve)}, producido ${String(vr)}`
+        );
+      }
+    }
+    if (pe.monto_original != null && pr.monto_original != null) {
+      if (
+        !numeroIgual(pe.monto_original, pr.monto_original) ||
+        pe.moneda_original !== pr.moneda_original
+      ) {
+        motivos.push(
+          `${etiqueta}: monto_original esperado ${formatoMonto(pe.monto_original)} ${pe.moneda_original ?? '?'}, producido ${formatoMonto(pr.monto_original)} ${pr.moneda_original ?? '?'}`
+        );
+      }
     }
   }
   return motivos;

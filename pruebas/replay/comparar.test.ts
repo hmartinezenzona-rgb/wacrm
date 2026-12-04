@@ -32,6 +32,7 @@ import {
 } from './exportar';
 import {
   SQL_EVENTO,
+  SQL_VISION,
   construirInforme,
   construirPlanCaso,
   ejecutarReplay,
@@ -372,6 +373,150 @@ describe('clasificarCaso', () => {
     expect(motivo).toMatch(/parte 1/);
     expect(motivo).toMatch(/5000/);
     expect(motivo).toMatch(/4000/);
+  });
+
+  it('is RIGHT when the produced total is null and the parts cover the deposit', () => {
+    const esperadoCaso = esperado({
+      partes: [
+        parte({
+          posicion: 1,
+          servicio: 'zelle',
+          monto_gyd: 13000,
+          monto_original: 50,
+          moneda_original: 'USD',
+          tarjeta: null,
+          celular: null,
+          zelle_cuenta: 'cliente1@example.com',
+          zelle_nombre: 'Nombre 1',
+        }),
+      ],
+      deposito_gyd: 13000,
+    });
+    const real = esperado({
+      partes: [
+        parte({
+          posicion: 1,
+          servicio: 'zelle',
+          monto_gyd: 13000,
+          monto_original: 50,
+          moneda_original: 'USD',
+          tarjeta: null,
+          celular: null,
+          zelle_cuenta: 'cliente1@example.com',
+          zelle_nombre: 'Nombre 1',
+        }),
+      ],
+      total_gyd: null,
+      sobrante_gyd: null,
+      suma_partes_gyd: 13000,
+    });
+    expect(clasificarCaso(esperadoCaso, real)).toBe('RIGHT');
+  });
+
+  it('keeps the sum motive when the produced total is null and the parts do not cover the deposit', () => {
+    const esperadoCaso = esperado({
+      partes: [parte({ monto_original: 10000, moneda_original: 'CUP' })],
+      deposito_gyd: 10000,
+    });
+    const real = esperado({
+      partes: [
+        parte({
+          monto_gyd: 5000,
+          monto_original: 10000,
+          moneda_original: 'CUP',
+        }),
+      ],
+      total_gyd: null,
+      sobrante_gyd: 0,
+    });
+    const resultado = compararCaso(esperadoCaso, real);
+    expect(resultado.clasificacion).toBe('WRONG');
+    expect(resultado.motivos.join(' ')).toMatch(/suma de partes 5000/);
+  });
+
+  it('flags the original pair when the identity matches and another field differs (dc3ca827 shape)', () => {
+    const esperadoCaso = esperado({
+      partes: [
+        parte({
+          posicion: 1,
+          servicio: 'zelle',
+          monto_gyd: 13000,
+          monto_original: 50,
+          moneda_original: 'USD',
+          tarjeta: null,
+          celular: null,
+          zelle_cuenta: 'cliente1@example.com',
+          zelle_nombre: 'Nombre 1',
+        }),
+      ],
+      deposito_gyd: 13000,
+    });
+    const real = esperado({
+      partes: [
+        parte({
+          posicion: 1,
+          servicio: 'zelle',
+          monto_gyd: 13000,
+          monto_original: 13000,
+          moneda_original: 'GYD',
+          tarjeta: null,
+          celular: null,
+          zelle_cuenta: 'cliente1@example.com',
+          zelle_nombre: null,
+        }),
+      ],
+      total_gyd: null,
+      sobrante_gyd: null,
+      suma_partes_gyd: 13000,
+    });
+    const resultado = compararCaso(esperadoCaso, real);
+    expect(resultado.clasificacion).toBe('WRONG');
+    expect(resultado.motivos.join(' ')).toMatch(
+      /monto_original esperado 50 USD, producido 13000 GYD/
+    );
+  });
+
+  it('reports the identity mismatch and the amount mismatch separately when no produced part matches', () => {
+    const esperadoCaso = esperado({
+      partes: [
+        parte({
+          posicion: 1,
+          servicio: 'zelle',
+          monto_gyd: 13000,
+          monto_original: 50,
+          moneda_original: 'USD',
+          tarjeta: null,
+          celular: null,
+          zelle_cuenta: 'cliente1@example.com',
+          zelle_nombre: 'Nombre 1',
+        }),
+      ],
+      deposito_gyd: 13000,
+    });
+    const real = esperado({
+      partes: [
+        parte({
+          posicion: 1,
+          servicio: 'zelle',
+          monto_gyd: 13000,
+          monto_original: 13000,
+          moneda_original: 'GYD',
+          tarjeta: null,
+          celular: null,
+          zelle_cuenta: 'cliente2@example.com',
+          zelle_nombre: 'Nombre 2',
+        }),
+      ],
+      total_gyd: null,
+      sobrante_gyd: null,
+      suma_partes_gyd: 13000,
+    });
+    const resultado = compararCaso(esperadoCaso, real);
+    expect(resultado.clasificacion).toBe('WRONG');
+    expect(resultado.motivos.join(' ')).toMatch(/identidad/);
+    expect(resultado.motivos.join(' ')).toMatch(
+      /monto_original esperado 50 USD, producido 13000 GYD/
+    );
   });
 
   it('is WRONG when the operation total differs from the deposit', () => {
@@ -890,6 +1035,38 @@ function casoMinimo(over: Partial<CasoReplay> = {}): CasoReplay {
   };
 }
 
+function casoVision(): CasoReplay {
+  return casoMinimo({
+    burst: [
+      {
+        offset_inicio_s: 0,
+        eventos: [
+          {
+            id: '00000000-0000-4000-8000-000000000201',
+            tipo: 'text',
+            contenido: '',
+            wamid: 'wamid.vision.1',
+            offset_s: 0,
+          },
+        ],
+        items: [
+          {
+            evento_id: '00000000-0000-4000-8000-000000000201',
+            wamid: 'wamid.vision.1',
+            offset_s: 0,
+            orden: 0,
+            origen: 'vision',
+            tipo: 'tarjeta',
+            valor: '9200000000000001',
+            moneda: null,
+            ref_ultimos4: null,
+          },
+        ],
+      },
+    ],
+  });
+}
+
 function fila(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     render: {
@@ -1046,6 +1223,79 @@ describe('reproducir: plan de staging', () => {
     expect(items[0].evento_id).toBe(derivado);
   });
 
+  it('inserts the vision reading that justifies every vision-origin item before its ingest', () => {
+    const plan = construirPlanCaso(casoVision(), { ahora: 0 });
+    const vision = plan.pasos.filter((p) => p.sql === SQL_VISION);
+    expect(vision).toHaveLength(1);
+    expect(vision[0].parametros).toEqual(
+      expect.arrayContaining([
+        casoVision().conversacion,
+        expect.stringMatching(/^replay:/),
+        'wamid.vision.1',
+        expect.any(String),
+        'tarjeta',
+        '9200000000000001',
+      ])
+    );
+    const visionIdx = plan.pasos.indexOf(vision[0]);
+    const ingestaIdx = plan.pasos.findIndex((p) =>
+      /cerebro_borrador_ingerir/.test(p.sql)
+    );
+    expect(visionIdx).toBeGreaterThanOrEqual(0);
+    expect(visionIdx).toBeLessThan(ingestaIdx);
+  });
+
+  it('cleans the vision readings with the conversation', () => {
+    const plan = construirPlanCaso(casoVision(), { ahora: 0 });
+    expect(
+      plan.limpieza.some((p) =>
+        /DELETE FROM cerebro_lecturas_vision/.test(p.sql)
+      )
+    ).toBe(true);
+  });
+
+  it('compresses a multi-day timeline into the last 23 hours and documents the scale', () => {
+    const larga = casoMinimo({
+      burst: [
+        {
+          offset_inicio_s: 0,
+          eventos: [
+            {
+              id: '00000000-0000-4000-8000-000000000301',
+              tipo: 'text',
+              contenido: 'a',
+              wamid: 'w-larga-1',
+              offset_s: 0,
+            },
+          ],
+          items: [],
+        },
+        {
+          offset_inicio_s: 3 * 24 * 3600,
+          eventos: [
+            {
+              id: '00000000-0000-4000-8000-000000000302',
+              tipo: 'text',
+              contenido: 'b',
+              wamid: 'w-larga-2',
+              offset_s: 3 * 24 * 3600,
+            },
+          ],
+          items: [],
+        },
+      ],
+      deposito: { monto_gyd: 5000, burst_index: 0 },
+    });
+    const ahora = Date.parse('2026-12-03T12:00:00Z');
+    const plan = construirPlanCaso(larga, { ahora });
+    expect(plan.timeline.factor).toBeLessThan(1);
+    expect(plan.timeline.max_offset_s).toBe(3 * 24 * 3600);
+    const eventos = plan.pasos.filter((p) => p.tipo === 'evento');
+    const ts = eventos.map((p) => Date.parse(String(p.parametros[6])));
+    expect(ts[0]).toBeGreaterThanOrEqual(ahora - 23 * 3600 * 1000);
+    expect(ts[0]).toBeLessThan(ts[1]);
+  });
+
   it('refuses to run on staging without the orchestrator and owner go-ahead', () => {
     expect(() =>
       exigirAutorizacionStaging({
@@ -1115,6 +1365,28 @@ describe('reproducir: estado final y clasificacion', () => {
     );
     expect(real.partes[0].zelle_nombre).toBe('Nombre 1');
     expect(real.partes[0].zelle_cuenta).toBe('cliente1@example.com');
+  });
+
+  it('exposes monto_origen on the mapped produced parts', () => {
+    const real = mapearEstadoFinalAReal(
+      fila({
+        render: {
+          ok: true,
+          modo: 'activo',
+          partes: [
+            {
+              n: 1,
+              servicio: 'zelle',
+              monto_gyd: 13000,
+              monto_original: '13000 GYD',
+              monto_origen: 'total',
+              datos: { zelle_cuenta: { valor: 'cliente1@example.com' } },
+            },
+          ],
+        },
+      }) as never
+    );
+    expect(real.partes[0].monto_origen).toBe('total');
   });
 
   it('fails the report schema check on an empty case set', () => {
@@ -1365,6 +1637,61 @@ describe('reproducir: ejecucion con ejecutor inyectado', () => {
       unchanged: 0,
       total: 1,
     });
+  });
+
+  it('records the timeline scale in the report', async () => {
+    const { ejecutor } = ejecutorFalso();
+    const informe = await ejecutarReplay(ejecutor, [casoMinimo()], {
+      ahora: 0,
+    });
+    expect(informe.casos[0].timeline).toMatchObject({
+      factor: 1,
+      ventana_s: 23 * 3600,
+    });
+  });
+
+  it('exposes monto_origen in the report real and draft parts', async () => {
+    const render = {
+      ok: true,
+      modo: 'activo',
+      partes: [
+        {
+          n: 1,
+          servicio: 'zelle',
+          monto_gyd: 13000,
+          monto_original: '13000 GYD',
+          monto_origen: 'total',
+          datos: { zelle_cuenta: { valor: 'cliente1@example.com' } },
+        },
+      ],
+    };
+    const ejecutor: EjecutorSql = {
+      async consultar(sql) {
+        if (/cerebro_borrador_ingerir/.test(sql)) {
+          return [
+            {
+              borrador: {
+                ok: true,
+                materializacion: { resultado: 'unchanged' },
+                rechazados: [],
+              },
+            },
+          ] as never;
+        }
+        if (
+          /cerebro_borrador_ver/.test(sql) ||
+          /FROM cerebro_borrador_dato/.test(sql)
+        ) {
+          return [fila({ render })] as never;
+        }
+        return [] as never;
+      },
+    };
+    const informe = await ejecutarReplay(ejecutor, [casoMinimo()], {
+      ahora: 0,
+    });
+    expect(informe.casos[0].real?.partes[0].monto_origen).toBe('total');
+    expect(informe.casos[0].draft?.partes[0].monto_origen).toBe('total');
   });
 
   it('records a harness error and still cleans up', async () => {

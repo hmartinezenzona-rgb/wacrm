@@ -57,6 +57,9 @@ export interface ParteComparada {
   posicion: number;
   servicio: string | null;
   monto_gyd: number | null;
+  /** Customer's own split: historical beneficiary amount and currency. Null for recarga/saldo. */
+  monto_original: number | null;
+  moneda_original: 'GYD' | 'CUP' | 'USD' | null;
   /** Card last-4; the render exposes only the last four digits. */
   tarjeta: string | null;
   celular: string | null;
@@ -69,8 +72,19 @@ export interface ResultadoComparado {
   numeros_recarga: string[];
   numeros_saldo: string[];
   dudas: Array<{ campo: string; candidatos: string[] }>;
+  /**
+   * Operation money. The expected side carries the historical deposit; the produced side
+   * carries the render's total/sum/surplus. Only used when the case carries a deposit.
+   */
+  deposito_gyd?: number | null;
+  total_gyd?: number | null;
+  suma_partes_gyd?: number | null;
+  sobrante_gyd?: number | null;
 }
 
+// Schema v1 is kept: the new part pair (monto_original/moneda_original) and the operation
+// money fields are additive and nullable. validarCaso does not reject unknown/absent part
+// fields, and the reader treats an absent pair as "not comparable", so no version bump.
 export const CASO_SCHEMA = 'pedido-borrador/replay-caso/v1' as const;
 export const INFORME_SCHEMA = 'pedido-borrador/replay-informe/v1' as const;
 export const LLAVE_SCHEMA = 'pedido-borrador/replay-llave/v1' as const;
@@ -560,15 +574,27 @@ function numeroIgual(a: number | null, b: number | null): boolean {
   return Number(a) === Number(b);
 }
 
+function formatoMonto(valor: number | null): string {
+  return valor == null ? 'null' : String(valor);
+}
+
 function mismaParte(a: ParteComparada, b: ParteComparada): boolean {
-  return (
+  const base =
     a.servicio === b.servicio &&
-    numeroIgual(a.monto_gyd, b.monto_gyd) &&
     a.tarjeta === b.tarjeta &&
     a.celular === b.celular &&
     a.zelle_cuenta === b.zelle_cuenta &&
-    a.zelle_nombre === b.zelle_nombre
-  );
+    a.zelle_nombre === b.zelle_nombre;
+  if (!base) return false;
+  // Per-part GYD is never compared. The customer's own split is compared only when both
+  // sides carry it; recarga/saldo historical rows have no amount and fall back to `base`.
+  if (a.monto_original != null && b.monto_original != null) {
+    return (
+      numeroIgual(a.monto_original, b.monto_original) &&
+      a.moneda_original === b.moneda_original
+    );
+  }
+  return true;
 }
 
 function coincideExacto(
@@ -617,10 +643,7 @@ function datosDeResultado(r: ResultadoComparado): DatoPlano[] {
     if (p.zelle_nombre != null)
       datos.push({ campo: 'zelle_nombre', valor: p.zelle_nombre });
     if (p.servicio != null) {
-      datos.push({
-        campo: 'servicio',
-        valor: `${p.servicio}|${p.monto_gyd ?? ''}`,
-      });
+      datos.push({ campo: 'servicio', valor: p.servicio });
     }
   }
   for (const n of r.numeros_recarga)
@@ -634,18 +657,97 @@ function claveDato(d: DatoPlano): string {
   return `${d.campo}\u0000${d.valor}`;
 }
 
-/**
- * Never returns ASKS as a way to hide a real bug:
- * - it is RIGHT only when parts (service, amount, card -> phone, Zelle) and number lists are exact;
- * - it is WRONG when anything unexpected was written or when the only differences are pairing,
- *   service or amount mistakes;
- * - it is ASKS only when every expected datum that is missing is named by a doubtful item.
- */
-export function clasificarCaso(
+/** Operation-level money: the total must equal the historical deposit and no surplus remains. */
+function motivosOperacion(
   esperado: ResultadoComparado,
   real: ResultadoComparado
-): Clasificacion {
-  if (coincideExacto(esperado, real)) return 'RIGHT';
+): string[] {
+  const deposito = esperado.deposito_gyd ?? null;
+  if (deposito == null) return [];
+  const motivos: string[] = [];
+  const total = real.total_gyd ?? null;
+  if (total == null || !numeroIgual(total, deposito)) {
+    motivos.push(
+      `total del envio ${formatoMonto(total)} GYD != deposito historico ${formatoMonto(deposito)} GYD`
+    );
+  }
+  const sobrante = real.sobrante_gyd ?? 0;
+  if (!numeroIgual(sobrante, 0)) {
+    motivos.push(`sobrante ${formatoMonto(sobrante)} GYD != 0`);
+  }
+  const suma = real.partes.reduce((acc, p) => acc + (p.monto_gyd ?? 0), 0);
+  if (!numeroIgual(suma, deposito)) {
+    motivos.push(
+      `suma de partes ${formatoMonto(suma)} GYD != deposito ${formatoMonto(deposito)} GYD`
+    );
+  }
+  return motivos;
+}
+
+/** Customer's split: pair a part by its non-money fields and report a different original pair. */
+function motivosPartes(
+  esperado: ResultadoComparado,
+  real: ResultadoComparado
+): string[] {
+  const motivos: string[] = [];
+  const usados = new Set<number>();
+  for (const pe of esperado.partes) {
+    if (pe.monto_original == null) continue;
+    let indice = -1;
+    for (let i = 0; i < real.partes.length; i += 1) {
+      if (usados.has(i)) continue;
+      const pr = real.partes[i];
+      if (
+        pe.servicio === pr.servicio &&
+        pe.tarjeta === pr.tarjeta &&
+        pe.celular === pr.celular &&
+        pe.zelle_cuenta === pr.zelle_cuenta &&
+        pe.zelle_nombre === pr.zelle_nombre
+      ) {
+        indice = i;
+        break;
+      }
+    }
+    if (indice === -1) continue;
+    usados.add(indice);
+    const pr = real.partes[indice];
+    if (pr.monto_original == null) continue;
+    if (
+      !numeroIgual(pe.monto_original, pr.monto_original) ||
+      pe.moneda_original !== pr.moneda_original
+    ) {
+      motivos.push(
+        `parte ${pe.posicion}: monto_original esperado ${formatoMonto(pe.monto_original)} ${pe.moneda_original ?? '?'}, producido ${formatoMonto(pr.monto_original)} ${pr.moneda_original ?? '?'}`
+      );
+    }
+  }
+  return motivos;
+}
+
+export interface ComparacionCaso {
+  clasificacion: Clasificacion;
+  motivos: string[];
+}
+
+/**
+ * Never returns ASKS as a way to hide a real bug:
+ * - RIGHT requires the customer's split (service, card -> phone, Zelle, original amount and
+ *   currency when both sides carry it), the number lists, the operation total and zero surplus;
+ * - WRONG on any part mismatch, total/surplus mismatch, or unexpected datum;
+ * - ASKS only when every expected datum that is missing is named by a doubtful item.
+ */
+export function compararCaso(
+  esperado: ResultadoComparado,
+  real: ResultadoComparado
+): ComparacionCaso {
+  const motivos = [
+    ...motivosOperacion(esperado, real),
+    ...motivosPartes(esperado, real),
+  ];
+  if (motivos.length > 0) return { clasificacion: 'WRONG', motivos };
+  if (coincideExacto(esperado, real)) {
+    return { clasificacion: 'RIGHT', motivos: [] };
+  }
 
   const esperados = datosDeResultado(esperado);
   const reales = datosDeResultado(real);
@@ -655,13 +757,29 @@ export function clasificarCaso(
   const faltan = esperados.filter((d) => !realesClave.has(claveDato(d)));
   const sobran = reales.filter((d) => !esperadosClave.has(claveDato(d)));
 
-  if (sobran.length > 0) return 'WRONG';
-  if (faltan.length === 0) return 'WRONG';
-  return faltan.every((d) =>
+  if (sobran.length > 0) {
+    return {
+      clasificacion: 'WRONG',
+      motivos: sobran.map((d) => `dato inesperado: ${d.campo} ${d.valor}`),
+    };
+  }
+  if (faltan.length === 0) {
+    return { clasificacion: 'WRONG', motivos: ['las partes no coinciden'] };
+  }
+  const asks = faltan.every((d) =>
     real.dudas.some(
       (duda) => duda.campo === d.campo && duda.candidatos.includes(d.valor)
     )
-  )
-    ? 'ASKS'
-    : 'WRONG';
+  );
+  return {
+    clasificacion: asks ? 'ASKS' : 'WRONG',
+    motivos: faltan.map((d) => `falta: ${d.campo} ${d.valor}`),
+  };
+}
+
+export function clasificarCaso(
+  esperado: ResultadoComparado,
+  real: ResultadoComparado
+): Clasificacion {
+  return compararCaso(esperado, real).clasificacion;
 }

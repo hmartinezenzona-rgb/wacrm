@@ -14,6 +14,7 @@ import type { ItemBorrador } from '../snapshot/correr';
 import {
   Pseudonimizador,
   clasificarCaso,
+  compararCaso,
   pseudonimizarTexto,
   recolectarSensibles,
   seudonimizarItems,
@@ -55,6 +56,8 @@ function parte(
     posicion: 1,
     servicio: 'cuban_card',
     monto_gyd: 5000,
+    monto_original: null,
+    moneda_original: null,
     tarjeta: '0001',
     celular: '59900001',
     zelle_cuenta: null,
@@ -293,19 +296,20 @@ describe('clasificarCaso', () => {
     expect(clasificarCaso(esperado(), esperado())).toBe('RIGHT');
   });
 
-  it('is WRONG on a wrong service or amount', () => {
+  it('is WRONG on a wrong service and ignores per-part monto_gyd', () => {
     expect(
       clasificarCaso(
         esperado(),
         esperado({ partes: [parte({ servicio: 'zelle' })] })
       )
     ).toBe('WRONG');
+    // Per-part GYD is not compared; the customer's own split and the deposit carry the money.
     expect(
       clasificarCaso(
         esperado(),
         esperado({ partes: [parte({ monto_gyd: 4000 })] })
       )
-    ).toBe('WRONG');
+    ).toBe('RIGHT');
   });
 
   it('is WRONG when a phone is attached to the wrong card', () => {
@@ -347,6 +351,129 @@ describe('clasificarCaso', () => {
       dudas: [{ campo: 'celular', candidatos: ['59900001', '59900002'] }],
     });
     expect(clasificarCaso(esperado(), real)).toBe('WRONG');
+  });
+
+  it('is WRONG when a part original amount differs, naming position and amounts', () => {
+    const esperadoCaso = esperado({
+      partes: [
+        parte({ posicion: 1, monto_original: 5000, moneda_original: 'CUP' }),
+      ],
+    });
+    const real = esperado({
+      partes: [
+        parte({ posicion: 1, monto_original: 4000, moneda_original: 'CUP' }),
+      ],
+    });
+    const resultado = compararCaso(esperadoCaso, real);
+    expect(resultado.clasificacion).toBe('WRONG');
+    const motivo = resultado.motivos.join(' ');
+    expect(motivo).toMatch(/parte 1/);
+    expect(motivo).toMatch(/5000/);
+    expect(motivo).toMatch(/4000/);
+  });
+
+  it('is WRONG when the operation total differs from the deposit', () => {
+    const esperadoCaso = esperado({ deposito_gyd: 5000 });
+    const real = esperado({
+      partes: [parte({ monto_gyd: 5000 })],
+      total_gyd: 4000,
+      sobrante_gyd: 0,
+    });
+    expect(clasificarCaso(esperadoCaso, real)).toBe('WRONG');
+    expect(compararCaso(esperadoCaso, real).motivos.join(' ')).toMatch(/total/);
+  });
+
+  it('is WRONG when the produced parts leave surplus', () => {
+    const esperadoCaso = esperado({ deposito_gyd: 5000 });
+    const real = esperado({
+      partes: [parte({ monto_gyd: 4000 })],
+      total_gyd: 5000,
+      sobrante_gyd: 1000,
+    });
+    expect(clasificarCaso(esperadoCaso, real)).toBe('WRONG');
+    expect(compararCaso(esperadoCaso, real).motivos.join(' ')).toMatch(
+      /sobrante/
+    );
+  });
+
+  it('keeps RIGHT for a recarga without a historical original amount when the numbers match', () => {
+    const esperadoCaso = esperado({
+      partes: [
+        parte({
+          servicio: 'recarga',
+          monto_gyd: 5200,
+          tarjeta: null,
+          celular: null,
+          monto_original: null,
+          moneda_original: null,
+        }),
+      ],
+      numeros_recarga: ['59900001'],
+      deposito_gyd: null,
+    });
+    const real = esperado({
+      partes: [
+        parte({
+          servicio: 'recarga',
+          monto_gyd: 9999,
+          tarjeta: null,
+          celular: null,
+          monto_original: null,
+          moneda_original: null,
+        }),
+      ],
+      numeros_recarga: ['59900001'],
+    });
+    expect(clasificarCaso(esperadoCaso, real)).toBe('RIGHT');
+  });
+
+  it('is RIGHT for a matching multi-part case with the customer split', () => {
+    // The historical case has no invented per-part GYD (null); the produced draft computes
+    // its own GYD from the customer's CUP split. Only the original pair is compared.
+    const esperadoCaso = esperado({
+      partes: [
+        parte({
+          posicion: 1,
+          tarjeta: '0001',
+          celular: '59900001',
+          monto_gyd: null,
+          monto_original: 10000,
+          moneda_original: 'CUP',
+        }),
+        parte({
+          posicion: 2,
+          tarjeta: '0002',
+          celular: '59900002',
+          monto_gyd: null,
+          monto_original: 5000,
+          moneda_original: 'CUP',
+        }),
+      ],
+      deposito_gyd: 15000,
+    });
+    const real = esperado({
+      partes: [
+        parte({
+          posicion: 1,
+          tarjeta: '0001',
+          celular: '59900001',
+          monto_gyd: 10000,
+          monto_original: 10000,
+          moneda_original: 'CUP',
+        }),
+        parte({
+          posicion: 2,
+          tarjeta: '0002',
+          celular: '59900002',
+          monto_gyd: 5000,
+          monto_original: 5000,
+          moneda_original: 'CUP',
+        }),
+      ],
+      total_gyd: 15000,
+      sobrante_gyd: null,
+    });
+    expect(clasificarCaso(esperadoCaso, real)).toBe('RIGHT');
   });
 
   it('compares recarga and saldo numbers', () => {
@@ -618,6 +745,8 @@ function fila(over: Record<string, unknown> = {}): Record<string, unknown> {
     render: {
       ok: true,
       modo: 'activo',
+      deposito: { adjunto: true, verificado: true, monto_gyd: 5000 },
+      total: { total_gyd: 5000, suma_partes_gyd: 5000, sobrante_gyd: null },
       partes: [
         {
           n: 1,

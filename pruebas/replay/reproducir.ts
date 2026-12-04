@@ -353,6 +353,25 @@ function ult4De(valor: unknown): string | null {
   return texto.length >= 4 ? texto.slice(-4) : texto;
 }
 
+function numeroDe(valor: unknown): number | null {
+  if (valor == null || valor === '') return null;
+  const n = Number(valor);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Parses the render's `monto_original` string ("5000 CUP") into amount + currency. */
+function parseMontoOriginal(
+  valor: unknown
+): { monto: number; moneda: 'GYD' | 'CUP' | 'USD' } | null {
+  if (typeof valor !== 'string') return null;
+  const m = valor.trim().match(/^([0-9]+(?:\.[0-9]+)?)\s+(GYD|CUP|USD)$/i);
+  if (!m) return null;
+  return {
+    monto: Number(m[1]),
+    moneda: m[2].toUpperCase() as 'GYD' | 'CUP' | 'USD',
+  };
+}
+
 function dedupeStrings(valores: string[]): string[] {
   const vistos = new Set<string>();
   const salida: string[] = [];
@@ -392,10 +411,13 @@ export function mapearEstadoFinalAReal(
     (crudo, indice) => {
       const parte = comoObjeto(crudo);
       const datos = comoObjeto(parte.datos);
+      const original = parseMontoOriginal(parte.monto_original);
       return {
         posicion: Number(parte.n ?? indice + 1),
         servicio: parte.servicio == null ? null : String(parte.servicio),
         monto_gyd: parte.monto_gyd == null ? null : Number(parte.monto_gyd),
+        monto_original: original?.monto ?? null,
+        moneda_original: original?.moneda ?? null,
         tarjeta: ult4De(datos.tarjeta),
         celular: valorDe(datos.celular),
         zelle_cuenta: valorDe(datos.zelle_cuenta),
@@ -425,11 +447,17 @@ export function mapearEstadoFinalAReal(
     }))
     .filter((duda) => duda.campo !== '');
 
+  const deposito = comoObjeto(render.deposito);
+  const total = comoObjeto(render.total);
   return {
     partes,
     numeros_recarga: dedupeStrings(numeros_recarga),
     numeros_saldo: dedupeStrings(numeros_saldo),
     dudas,
+    deposito_gyd: numeroDe(deposito.monto_gyd),
+    total_gyd: numeroDe(total.total_gyd),
+    suma_partes_gyd: numeroDe(total.suma_partes_gyd),
+    sobrante_gyd: numeroDe(total.sobrante_gyd),
   };
 }
 
@@ -545,9 +573,13 @@ export async function ejecutarReplay(
       }
       const estado = await leerEstado(ejecutor, caso.conversacion);
       const real = mapearEstadoFinalAReal(estado);
+      const esperado =
+        caso.esperado.deposito_gyd === undefined
+          ? { ...caso.esperado, deposito_gyd: caso.deposito?.monto_gyd ?? null }
+          : caso.esperado;
       resultados.push({
         caso: caso.id,
-        clasificacion: clasificarCaso(caso.esperado, real),
+        clasificacion: clasificarCaso(esperado, real),
         fallos: Number(estado.fallos ?? 0),
         historica: caso.clasificacion_historica,
       });

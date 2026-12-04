@@ -94,6 +94,9 @@ export interface DestinatarioFinal extends DestinatarioSensible {
   operacion_id: string;
   posicion?: number | null;
   monto_gyd?: number | null;
+  /** Historical beneficiary amount/currency: the customer's own split. */
+  amount?: number | null;
+  currency?: string | null;
   status?: string | null;
 }
 
@@ -199,6 +202,13 @@ function sensiblesVacios(): Sensibles {
   return { tarjetas: [], celulares: [], correos: [], nombres: [] };
 }
 
+function monedaOriginal(
+  valor: string | null | undefined
+): 'GYD' | 'CUP' | 'USD' | null {
+  const s = String(valor ?? '').trim().toUpperCase();
+  return s === 'GYD' || s === 'CUP' || s === 'USD' ? s : null;
+}
+
 /**
  * Pure transform: dump rows -> pseudonymised replay case. It runs `itemsBorrador` once per original
  * burst, then pseudonymises items, event text and the expected final recipients with one map.
@@ -289,6 +299,8 @@ export function construirCaso(
         posicion,
         servicio: operacion.servicio,
         monto_gyd: operacion.monto_gyd,
+        monto_original: null,
+        moneda_original: null,
         tarjeta: null,
         celular: null,
         zelle_cuenta: null,
@@ -317,6 +329,8 @@ export function construirCaso(
         posicion,
         servicio: operacion.servicio,
         monto_gyd: operacion.monto_gyd,
+        monto_original: null,
+        moneda_original: null,
         tarjeta: null,
         celular: null,
         zelle_cuenta: null,
@@ -334,6 +348,8 @@ export function construirCaso(
         posicion: d.posicion ?? posicion,
         servicio: operacion.servicio,
         monto_gyd: monto,
+        monto_original: d.amount ?? null,
+        moneda_original: monedaOriginal(d.currency),
         tarjeta:
           d.card_number != null
             ? pseudo.seudonimo('tarjeta', d.card_number).slice(-4)
@@ -361,6 +377,7 @@ export function construirCaso(
     numeros_recarga: dedupe(numerosRecarga),
     numeros_saldo: dedupe(numerosSaldo),
     dudas: [],
+    deposito_gyd: datos.deposito?.monto_gyd ?? null,
   };
 
   const llaves: EntradaLlave[] = dedupeLlaves([

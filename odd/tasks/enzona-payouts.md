@@ -107,3 +107,5 @@ below the CRM).
 ## Next step
 
 T6: private link CRM host <-> EnZona VPS (per-account loopback ports + tunnel) and env wiring on staging (`ENZONA_API_<ACCOUNT>_URL/KEY`, documented in `.env.local.example`; not set anywhere yet). Then T7 staging end-to-end. The capture runs inside the request (up to ~150 s): check the host's request timeout when wiring T6. Production apply of 450 waits for the owner's go-ahead.
+
+Parent check after the race/timeout fixes (2026-12-04): full `npx vitest run` twice → 350 files / 4840 passed each; EnZona-related suites (lib/enzona, remittance-operations routes, inbox/operations components) 5 consecutive runs → 1424 passed each; `npx tsc --noEmit` clean. The writer reported one unidentified file failing once (9 tests) while commits ran concurrently; not reproduced in 7 parent runs — noted, not hidden.

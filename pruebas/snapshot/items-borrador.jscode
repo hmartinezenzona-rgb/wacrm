@@ -246,6 +246,34 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
       });
     }
 
+    // The mirror case: a validated Zelle account (US phone or e-mail) immediately preceded by
+    // the holder name. A contact card carries both as "<name> <account>". Same conservative
+    // rule as above: the account anchors the name, and a bare name still never becomes a datum.
+    var reZelleNombreCuenta =
+      /(?<![A-Za-zÁÉÍÓÚÜÑáéíóúüñ])([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*){1,5})[\s,;:.-]+(?:\+?1[\s().-]*\d[\d\s().-]{8,}\d|\d[\d\s().-]{8,}\d|[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})/g;
+    while ((m = reZelleNombreCuenta.exec(texto)) !== null) {
+      var cuentaDespues = m[0]
+        .slice(m[1].length)
+        .replace(/^[\s,;:.-]+/, '');
+      if (!/@/.test(cuentaDespues) && normUS(cuentaDespues) == null) continue;
+      var nombreAntes = m[1].trim();
+      var yaEmitido = false;
+      for (var zi = 0; zi < candidatos.length; zi++) {
+        if (
+          candidatos[zi].tipo === 'zelle_nombre' &&
+          candidatos[zi].valor === nombreAntes
+        ) {
+          yaEmitido = true;
+          break;
+        }
+      }
+      if (yaEmitido) continue;
+      candidatos.push({
+        pos: m.index,
+        tipo: 'zelle_nombre',
+        valor: nombreAntes,
+      });
+    }
 
     // --- role / service words ----------------------------------------------------------------
     var usados = [];

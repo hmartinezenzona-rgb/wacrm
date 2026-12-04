@@ -528,3 +528,72 @@ describe('WU15.6 - montos: "N mil" and address fragments', () => {
     expect(montos(items)).toEqual([]);
   });
 });
+
+describe('WU15.6 - Zelle holder name before the account', () => {
+  function nombres(items: ReturnType<typeof itemsBorrador>) {
+    return items.filter((i) => i.tipo === 'zelle_nombre');
+  }
+
+  it('emits the holder name immediately before a Zelle e-mail', () => {
+    expect(
+      nombres(itemsBorrador([texto(1, 'Maria Perez cliente1@example.com')]))
+    ).toMatchObject([
+      { tipo: 'zelle_nombre', valor: 'Maria Perez', origen: 'text' },
+    ]);
+  });
+
+  it('emits the holder name before a Zelle US phone', () => {
+    expect(
+      nombres(itemsBorrador([texto(1, 'Maria Perez 210 325 8809')]))
+    ).toMatchObject([{ tipo: 'zelle_nombre', valor: 'Maria Perez' }]);
+  });
+
+  it('emits the name from a contacted card that carries both name and account', () => {
+    const items = itemsBorrador([
+      texto(1, '[Contacto] Maria Perez cliente1@example.com'),
+    ]);
+
+    expect(nombres(items)).toMatchObject([
+      { tipo: 'zelle_nombre', valor: 'Maria Perez' },
+    ]);
+    expect(
+      items
+        .filter((i) => i.tipo === 'zelle_cuenta')
+        .map((i) => i.valor)
+    ).toEqual(['cliente1@example.com']);
+  });
+
+  it('still emits the holder name immediately after a Zelle account', () => {
+    expect(
+      nombres(
+        itemsBorrador([texto(1, 'mi zelle 210 325 8809 Maria Perez')])
+      )
+    ).toMatchObject([{ tipo: 'zelle_nombre', valor: 'Maria Perez' }]);
+  });
+
+  it('does not emit a bare name with no Zelle anchor', () => {
+    expect(nombres(itemsBorrador([texto(1, 'me llamo Maria Perez')]))).toEqual(
+      []
+    );
+  });
+
+  it('does not capture a name next to a card', () => {
+    expect(
+      nombres(itemsBorrador([texto(1, 'Maria Perez 9200000000000001')]))
+    ).toEqual([]);
+    expect(
+      nombres(itemsBorrador([texto(1, '9200000000000001 Maria Perez')]))
+    ).toEqual([]);
+  });
+
+  it('does not duplicate a name already captured by an explicit cue', () => {
+    const items = itemsBorrador([
+      texto(1, 'zelle a nombre de Maria Perez 210 325 8809'),
+    ]);
+
+    expect(nombres(items)).toMatchObject([
+      { tipo: 'zelle_nombre', valor: 'Maria Perez' },
+    ]);
+    expect(nombres(items)).toHaveLength(1);
+  });
+});

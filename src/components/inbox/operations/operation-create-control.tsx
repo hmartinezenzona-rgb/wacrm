@@ -73,12 +73,14 @@ export function OperationCreateControl({ conversationId, onCreated }: OperationC
       <Button
         type="button"
         variant="ghost"
-        size="icon-lg"
+        size="sm"
+        className="h-8 gap-1.5 px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
         aria-label={t("newOperation")}
         title={t("newOperation")}
         onClick={() => setOpen(true)}
       >
-        <Plus aria-hidden="true" />
+        <Plus aria-hidden="true" className="size-4" />
+        {t("newOperation")}
       </Button>
     );
   }

@@ -87,6 +87,13 @@ describe("OperationCreateControl", () => {
     await act(async () => root.unmount());
   });
 
+  it("shows its label next to the icon, not a bare icon", async () => {
+    const { node, root } = await render();
+
+    expect(openButton(node)?.textContent?.trim()).toBe(P.newOperation);
+    await act(async () => root.unmount());
+  });
+
   it("creates the operation with the chosen service and amount and hands its id to the panel", async () => {
     crearOperacion.mockResolvedValue({ ok: true, id: "op-9", service: "zelle" });
     const { node, root, onCreated } = await render();

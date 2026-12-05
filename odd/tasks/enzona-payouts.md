@@ -155,3 +155,8 @@ POST /transferir/validar; operation stayed ready_to_transfer. Finding: EnZona's 
 `valido` for the fake card 9200…0000 → it checks password/format/card type, not that the destination exists.
 "Validación OK" ≠ guaranteed delivery; a non-existent card would be rejected only on the real send (mapped to a
 safe `failed`). Cleanup dry run: 2 attempts, 4 audit rows, contact/conversation/op, 2 beneficiaries, card unlink.
+Cleanup of fixture n=0452 (owner OK): 2 attempts + 4 audit rows, contact/conversation/op, 2 beneficiaries (incl.
+the owner's card), test card unlinked — identical to the dry run; checks 0/0/0/0/0. No copy of the owner's card
+left in staging (audit before/after, deals.notes, beneficiaries: 0). T7 staging part DONE. Next: production
+rollout (migration 450 → panel release → oracle tunnel → ENZONA_MODE=enviar → first real transfer per service),
+each step with the owner's explicit OK.

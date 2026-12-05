@@ -775,6 +775,16 @@ export function RemittanceOperationCard({
               } else {
                 titleText = methodLabel;
               }
+            } else if (beneficiary.beneficiaryType === "recarga") {
+              // A mobile recharge or balance is identified by its phone: the name and the card are irrelevant here,
+              // and the phone itself is optional.
+              if (beneficiary.phone) {
+                titleText = beneficiary.phone;
+                titleValue = beneficiary.phone;
+                titleAria = t("copyValue", { label: t("phone") });
+              } else {
+                titleText = methodLabel;
+              }
             } else if (displayName) {
               titleText = displayName;
               titleValue = displayName;

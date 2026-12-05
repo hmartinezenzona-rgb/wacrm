@@ -62,7 +62,7 @@ describe("cardHeaderModel", () => {
     });
 
     expect(model).toEqual({
-      amount: "13,000.00",
+      amount: "13 000",
       currency: "GYD",
       subline: { kind: "payout", amount: "50", unit: "Zelle" },
     });
@@ -75,7 +75,7 @@ describe("cardHeaderModel", () => {
       payoutUnit: "Zelle",
     });
 
-    expect(model.amount).toBe("13,000.00");
+    expect(model.amount).toBe("13 000");
     expect(model.currency).toBe("GYD");
     expect(model.subline).toEqual({ kind: "payout", amount: "50", unit: "Zelle" });
   });
@@ -96,7 +96,7 @@ describe("cardHeaderModel", () => {
       payoutUnit: "Zelle",
     });
 
-    expect(model).toEqual({ amount: "13,000.00", currency: "GYD", subline: { kind: "mixed", count: 3 } });
+    expect(model).toEqual({ amount: "13 000", currency: "GYD", subline: { kind: "mixed", count: 3 } });
   });
 
   it("uses the combo cost and the deliveries line for a combo", () => {
@@ -114,7 +114,7 @@ describe("cardHeaderModel", () => {
       payoutUnit: "Zelle",
     });
 
-    expect(model).toEqual({ amount: "21,000.00", currency: "GYD", subline: { kind: "combo", count: 3 } });
+    expect(model).toEqual({ amount: "21 000", currency: "GYD", subline: { kind: "combo", count: 3 } });
   });
 
   it("falls back to the source amount when a combo has no cost yet", () => {
@@ -124,7 +124,7 @@ describe("cardHeaderModel", () => {
       payoutUnit: null,
     });
 
-    expect(model.amount).toBe("21,000.00");
+    expect(model.amount).toBe("21 000");
     expect(model.subline).toEqual({ kind: "combo", count: 1 });
   });
 
@@ -135,7 +135,7 @@ describe("cardHeaderModel", () => {
       payoutUnit: "Zelle",
     });
 
-    expect(model.amount).toBe("9,000.00");
+    expect(model.amount).toBe("9 000");
     expect(model.subline).toEqual({ kind: "combo", count: 1 });
   });
 
@@ -160,7 +160,7 @@ describe("cardHeaderModel", () => {
   it("writes the deposit with two decimals and a comma thousands separator", () => {
     const model = cardHeaderModel({ operation: operation({ quotedSourceAmount: 13000 }), payoutAmount: null, payoutUnit: null });
 
-    expect(model.amount).toBe("13,000.00");
+    expect(model.amount).toBe("13 000");
   });
 
   it("writes an integer payout without forced decimals, and keeps fractional cents", () => {
@@ -168,7 +168,7 @@ describe("cardHeaderModel", () => {
     expect(whole.subline).toEqual({ kind: "payout", amount: "50", unit: "Zelle" });
 
     const fractional = cardHeaderModel({ operation: operation(), payoutAmount: 1250.5, payoutUnit: "Zelle" });
-    expect(fractional.subline).toEqual({ kind: "payout", amount: "1,250.5", unit: "Zelle" });
+    expect(fractional.subline).toEqual({ kind: "payout", amount: "1 250,5", unit: "Zelle" });
   });
 
   it("has no amount line when the deposit is null or undefined", () => {

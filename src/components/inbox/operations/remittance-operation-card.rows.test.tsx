@@ -229,6 +229,30 @@ describe("beneficiary delivery rows (T5)", () => {
     await act(async () => root.unmount());
   });
 
+  it("leads a recharge with its phone, even when the recipient also has a name", async () => {
+    const { node, root } = await render(
+      operation({
+        status: "ready_to_transfer",
+        beneficiaries: [
+          beneficiary({
+            id: "b-1",
+            beneficiaryType: "recarga",
+            name: "María López",
+            phone: "55559876",
+            cardNumber: null,
+            amount: 500,
+            currency: "CUP",
+          }),
+        ],
+      }),
+    );
+
+    const header = panelOf(row(node, "deliver")!).querySelector<HTMLElement>('[data-slot="beneficiary-row"]')!;
+    expect(header.textContent).toContain("55559876");
+    expect(header.textContent).not.toContain("María López");
+    await act(async () => root.unmount());
+  });
+
   it("keeps per-beneficiary amounts out of the collapsed card", async () => {
     const { node, root } = await render(
       operation({

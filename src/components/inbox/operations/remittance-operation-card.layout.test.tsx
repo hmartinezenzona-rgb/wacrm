@@ -90,7 +90,7 @@ describe("T2 — header: the deposit dominates, the payout sits underneath", () 
       }),
     );
 
-    expect(amount(node).textContent).toBe("13,000.00 GYD");
+    expect(amount(node).textContent).toBe("13 000 GYD");
     expect(payout(node)!.textContent).toBe("50 Zelle");
     // The currency is smaller and muted; the payout figure keeps the mono treatment.
     const currency = Array.from(amount(node).querySelectorAll("span")).find((span) => span.textContent === "GYD")!;
@@ -114,7 +114,7 @@ describe("T2 — header: the deposit dominates, the payout sits underneath", () 
       { role: "owner" },
     );
 
-    expect(amount(node).textContent).toBe("5,200.00 GYD");
+    expect(amount(node).textContent).toBe("5 200 GYD");
     expect(payout(node)!.textContent).toBe("20 Zelle");
     await act(async () => root.unmount());
   });
@@ -129,9 +129,9 @@ describe("T2 — header: the deposit dominates, the payout sits underneath", () 
     });
     const { node, root } = await render(first, { mixedMembers: [first, second] });
 
-    expect(amount(node).textContent).toBe("13,000.00 GYD");
+    expect(amount(node).textContent).toBe("13 000 GYD");
     expect(payout(node)!.textContent).toBe(P.cardHeader.mixed.replace("{count}", "3"));
-    expect(payout(node)!.textContent).not.toContain("7,800");
+    expect(payout(node)!.textContent).not.toContain("7 800");
     await act(async () => root.unmount());
   });
 
@@ -148,7 +148,7 @@ describe("T2 — header: the deposit dominates, the payout sits underneath", () 
       }),
     );
 
-    expect(amount(node).textContent).toBe("21,000.00 GYD");
+    expect(amount(node).textContent).toBe("21 000 GYD");
     expect(payout(node)!.textContent).toBe(P.cardHeader.combo.replace("{count}", "3"));
     await act(async () => root.unmount());
   });
@@ -371,7 +371,7 @@ describe("history cards use the same two-line header", () => {
     );
 
     expect(header(node)).not.toBeNull();
-    expect(amount(node).textContent).toBe("60,000.00 GYD");
+    expect(amount(node).textContent).toBe("60 000 GYD");
     const label = statusLabel(node, P.status.completed);
     expect(label.className).toContain("text-status-success");
     expect(label.className).not.toContain("rounded-full");

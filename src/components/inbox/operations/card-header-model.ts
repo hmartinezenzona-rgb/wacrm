@@ -4,30 +4,19 @@
 // the card resolves the payout unit (service name / currency) and passes it in.
 
 import type { RemittanceOperationRead } from "@/lib/remittance-operations/types";
+import { formatNumber } from "@/lib/format-number";
 import { mixedGroupTotal } from "./mixed-groups";
 
 const COMBO_RECIPIENT = "combo";
 
-/** The header's own money format (owner decision 2026-12-05): grouped by commas, the deposit always showing cents —
- *  `13,000.00 GYD`, unlike the panel-wide `formatNumber` (blank grouping, no forced decimals) which other surfaces keep. */
-const DEPOSIT_FORMAT = new Intl.NumberFormat("en-US", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-  useGrouping: true,
-});
-/** The payout line keeps the owner's rule: `50 Zelle`, no forced `.00`; fractional cents show when present. */
-const PAYOUT_FORMAT = new Intl.NumberFormat("en-US", {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-  useGrouping: true,
-});
-
+/** The header uses the panel-wide number format (owner decision 2026-12-05): blank grouping and no forced
+ *  decimals — `13 000` — exactly like every other figure on the panel. */
 function formatDepositAmount(value: number | null | undefined): string | null {
-  return value == null ? null : DEPOSIT_FORMAT.format(value);
+  return value == null ? null : formatNumber(value);
 }
 
 function formatPayoutAmount(value: number | null | undefined): string | null {
-  return value == null ? null : PAYOUT_FORMAT.format(value);
+  return value == null ? null : formatNumber(value);
 }
 
 export type CardHeaderSubline =

@@ -668,7 +668,7 @@ export function RemittanceOperationCard({
         <Button
           type="button"
           variant="ghost"
-          size="icon-lg"
+          size="icon-sm"
           aria-label={t("addBeneficiary")}
           title={t("addBeneficiary")}
           onClick={() => toggleForm({ kind: "addBeneficiary" })}
@@ -837,8 +837,7 @@ export function RemittanceOperationCard({
                               variant="inline"
                               value={accountValue}
                               display={
-                                <span className="block truncate font-sans text-[11px] text-muted-foreground">
-                                  {showMethodInSubtitle && `${methodLabel} · `}
+                                <span className="block truncate font-sans text-[10px] text-muted-foreground">
                                   <span className="font-mono">{accountDisplay}</span>
                                 </span>
                               }
@@ -1052,8 +1051,8 @@ export function RemittanceOperationCard({
           open={rowOpen("deliver")}
           onToggle={() => toggleRow("deliver")}
         >
-          {deliverContent}
           <div className="flex items-center justify-end gap-1 empty:hidden">{deliverActions}</div>
+          {deliverContent}
         </OperationSummaryRow>
       )}
       {canSetComboCost && (

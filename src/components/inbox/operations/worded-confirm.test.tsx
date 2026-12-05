@@ -47,7 +47,10 @@ describe("LabelledConfirmButtons", () => {
     expect(node.textContent).toContain("It happens.");
     expect(buttons().map((b) => b.textContent?.trim())).toEqual([en.Inbox.operationsPanel.back, "Do it"]);
     expect(buttons().every((b) => !b.hasAttribute("aria-label"))).toBe(true);
-    expect(buttons()[1]!.className).toContain("bg-primary");
+    // T4b: no violet in the panel. The action renders as the outline shape (foreground border, transparent ground).
+    expect(buttons()[1]!.className).toContain("border-foreground");
+    expect(buttons()[1]!.className).toContain("bg-transparent");
+    expect(buttons()[1]!.className).not.toContain("bg-primary");
     await act(async () => root.unmount());
   });
 

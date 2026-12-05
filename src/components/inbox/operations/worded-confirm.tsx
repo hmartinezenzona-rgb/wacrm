@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PANEL_OUTLINE_BUTTON } from "./panel-outline";
 
 /** What a confirmation does, in one plain sentence, above its buttons. */
 export function ConfirmMessage({ children }: { children: ReactNode }) {
@@ -61,8 +62,9 @@ export function LabelledConfirmButtons({
       </Button>
       <Button
         type="button"
-        variant={destructive ? "destructive" : "default"}
+        variant={destructive ? "destructive" : "outline"}
         size="lg"
+        className={destructive ? undefined : PANEL_OUTLINE_BUTTON}
         aria-busy={pending || undefined}
         onClick={onConfirm}
         disabled={pending || confirmDisabled}

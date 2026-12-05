@@ -53,7 +53,9 @@ describe("BeneficiaryRemoveControl", () => {
     // Labelled words, not the old icon-only pair.
     expect(node.querySelector(`button[aria-label="${P.cancel}"]`)).toBeNull();
     expect(confirmButton(node).hasAttribute("aria-label")).toBe(false);
-    expect(confirmButton(node).className).toContain("bg-primary");
+    // T4b: the confirmation action is outline inside the panel, not the violet default.
+    expect(confirmButton(node).className).toContain("border-foreground");
+    expect(confirmButton(node).className).not.toContain("bg-primary");
     expect(quitarBeneficiario).not.toHaveBeenCalled();
     await act(async () => root.unmount());
   });

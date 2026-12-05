@@ -4,6 +4,7 @@ import { useState, type ChangeEvent } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, Banknote, CircleCheck, Hash } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PANEL_OUTLINE_BUTTON } from "./panel-outline";
 import { cancelOnEscape } from "./confirm-cancel-buttons";
 import { ConfirmMessage, LabelledConfirmButtons } from "./worded-confirm";
 import { FieldRow, FieldInput } from "./edit-form-fields";
@@ -287,8 +288,9 @@ export function DepositReviewSection({
               <div className="flex items-center gap-1">
                 <Button
                   type="button"
+                  variant="outline"
                   size="lg"
-                  className="flex-1"
+                  className={`flex-1 ${PANEL_OUTLINE_BUTTON}`}
                   disabled={busy || items.length === 0}
                   onClick={() => onVerify(items, notify)}
                 >

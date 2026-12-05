@@ -158,6 +158,9 @@ describe("OperationsPanelContainer mixed send completion", () => {
       b: receiptsOf("b"),
     });
     const open = Array.from(node.querySelectorAll("section > button")).find((b) => b.textContent === complete) as HTMLButtonElement;
+    // T4b: the group's primary action is the panel's outline shape, never the violet default.
+    expect(open.className).toContain("border-foreground");
+    expect(open.className).not.toContain("bg-primary");
     expect(node.querySelector("article:last-of-type")!.compareDocumentPosition(open) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await act(async () => open.click());

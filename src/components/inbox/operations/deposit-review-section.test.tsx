@@ -407,7 +407,10 @@ describe("DepositReviewSection", () => {
       expect(box.querySelector("#deposit-review-ref-comp-1")).not.toBeNull();
       expect(box.querySelector("button[aria-pressed]")).not.toBeNull();
       const verify = Array.from(box.querySelectorAll("button")).find((b) => b.textContent?.trim() === T.verify)!;
-      expect(verify.className).toContain("bg-primary");
+      // T4b: the panel's primary buttons are outline, never the violet default variant.
+      expect(verify.className).toContain("border-foreground");
+      expect(verify.className).toContain("bg-transparent");
+      expect(verify.className).not.toContain("bg-primary");
       expect(box.lastElementChild!.contains(verify)).toBe(true);
     });
 
@@ -476,7 +479,8 @@ describe("DepositReviewSection", () => {
       const bells = Array.from(node.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"));
       expect(bells.some((b) => b.getAttribute("aria-pressed") === "true")).toBe(true);
       expect(forceConfirmButton(node).disabled).toBe(false);
-      expect(forceConfirmButton(node).className).toContain("bg-primary");
+      expect(forceConfirmButton(node).className).toContain("border-foreground");
+      expect(forceConfirmButton(node).className).not.toContain("bg-primary");
 
       await act(async () => backButton(node).dispatchEvent(new MouseEvent("click", { bubbles: true })));
       expect(textButton(node, T.forceConfirm)).toBeUndefined();

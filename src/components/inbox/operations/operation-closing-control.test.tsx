@@ -113,7 +113,9 @@ describe("OperationClosingControl", () => {
     expect(buttonByLabel(node, en.Inbox.operationsPanel.back)).toBeDefined();
     // The close action is the primary button, not the red one.
     const close = await render("close");
-    expect(buttonByLabel(close.node, t.closeConfirm).className).toContain("bg-primary");
+    // T4b: the panel's primary buttons render outline, never violet.
+    expect(buttonByLabel(close.node, t.closeConfirm).className).toContain("border-foreground");
+    expect(buttonByLabel(close.node, t.closeConfirm).className).not.toContain("bg-primary");
     expect(buttonByLabel(close.node, t.closeConfirm).className).not.toContain("bg-destructive/10");
     await act(async () => root.unmount());
     await act(async () => close.root.unmount());

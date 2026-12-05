@@ -7,6 +7,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useCan } from "@/hooks/use-can";
 import { canForceVerify } from "@/lib/auth/roles";
 import { Button } from "@/components/ui/button";
+import { PANEL_OUTLINE_BUTTON } from "./panel-outline";
 import { useServiceName } from "@/hooks/use-service-name";
 import { formatNumber } from "@/lib/format-number";
 import { currentServiceOf } from "@/lib/remittance-operations/services";
@@ -403,8 +404,9 @@ export function OperationsPanelContainer({ conversationId }: OperationsPanelCont
                         <>
                           <Button
                             type="button"
+                            variant="outline"
                             size="lg"
-                            className="w-full"
+                            className={`w-full ${PANEL_OUTLINE_BUTTON}`}
                             onClick={() => setGroupAction({ conversationId, groupId: groupId!, kind: "complete", parts: block.members.map((member) => partOf(member)) })}
                           >
                             {t("mixedSend.complete")}

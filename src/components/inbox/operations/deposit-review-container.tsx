@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { canForceVerify, type AccountRole } from "@/lib/auth/roles";
 import { Button } from "@/components/ui/button";
+import { PANEL_OUTLINE_BUTTON } from "./panel-outline";
 import { cambiarEstado, fetchOperationReceipts, forceVerifyDeposit, verifyDeposit } from "@/lib/remittance-operations/commands";
 import { AttachReceiptControl } from "./attach-receipt-control";
 import { ConsumedDepositsControl } from "./consumed-deposits-control";
@@ -289,7 +290,7 @@ export function DepositReviewContainer({
       {canMoveToVerification && (
         // (379) This operation is not awaiting verification, so the verify form does not exist yet: move it there.
         <div className="space-y-1">
-          <Button type="button" className="w-full" disabled={busy} onClick={handleMoveToVerification}>
+          <Button type="button" variant="outline" className={`w-full ${PANEL_OUTLINE_BUTTON}`} disabled={busy} onClick={handleMoveToVerification}>
             {t("depositReview.moveToVerification")}
           </Button>
           {result && (

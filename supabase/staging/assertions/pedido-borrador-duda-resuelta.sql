@@ -172,6 +172,7 @@ BEGIN
   PERFORM pg_temp.t449_dato(v_d, v_p1, 'tarjeta', '9200000000000001');
   v_p2 := pg_temp.t449_parte(v_d, 3, 'cuban_card', NULL);
   PERFORM pg_temp.t449_dato(v_d, v_p2, 'tarjeta', '9200000000000002');
+  PERFORM pg_temp.t449_dato(v_d, v_p2, 'celular', '59904499002');
   v_op := pg_temp.t449_op(v_conv, 29300);
   PERFORM pg_temp.t449_dep(v_op, 29300, '1');
 
@@ -238,6 +239,7 @@ BEGIN
   PERFORM pg_temp.t449_dato(v_d, v_p1, 'tarjeta', '9200000000000001');
   v_p2 := pg_temp.t449_parte(v_d, 3, 'cuban_card', NULL);
   PERFORM pg_temp.t449_dato(v_d, v_p2, 'tarjeta', '9200000000000002');
+  PERFORM pg_temp.t449_dato(v_d, v_p2, 'celular', '59904499002');
   v_op := pg_temp.t449_op(v_conv, 29300);
   PERFORM pg_temp.t449_dep(v_op, 29300, '2');
 
@@ -437,8 +439,10 @@ BEGIN
   PERFORM pg_temp.t449_dato(v_d, v_pz, 'zelle_cuenta', 'cliente449e@example.com');
   v_p1 := pg_temp.t449_parte(v_d, 2, 'cuban_card', NULL);
   PERFORM pg_temp.t449_dato(v_d, v_p1, 'tarjeta', '9200000000000001');
+  PERFORM pg_temp.t449_dato(v_d, v_p1, 'celular', '59904499001');
   v_p2 := pg_temp.t449_parte(v_d, 3, 'cuban_card', NULL);
   PERFORM pg_temp.t449_dato(v_d, v_p2, 'tarjeta', '9200000000000002');
+  PERFORM pg_temp.t449_dato(v_d, v_p2, 'celular', '59904499002');
   v_op := pg_temp.t449_op(v_conv, 29300);
   PERFORM pg_temp.t449_dep(v_op, 29300, '5');
 

@@ -93,6 +93,7 @@ BEGIN
   PERFORM pg_temp.t466_dep(v_op, 1000, '1');
   v_p := pg_temp.t466_parte(v_d, 1, 'saldo', 360000);
   PERFORM pg_temp.t466_dato(v_d, v_p, 'monto', '360000');
+  PERFORM pg_temp.t466_dato(v_d, v_p, 'numero_recarga', '5990466001');
 
   v_res := public._cerebro_borrador_asignar_total(v_d);
 

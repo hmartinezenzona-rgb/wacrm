@@ -260,6 +260,7 @@ BEGIN
   v_conv := pg_temp.t446_conv(v_user, v_acc, '59904417005');
   INSERT INTO cerebro_borrador (conversation_id) VALUES (v_conv) RETURNING id INTO v_d;
   v_p := pg_temp.t446_parte(v_d, 1, 'zelle', NULL);
+  PERFORM pg_temp.t446_dato(v_d, v_p, 'zelle_cuenta', 'cliente446e@example.com');
   v_op := pg_temp.t446_op(v_conv, v_dep_amt);
   PERFORM pg_temp.t446_dep(v_op, v_dep_amt, 'E');
 

@@ -180,7 +180,7 @@ export function ContactSidebar({ contact, conversation, className }: ContactSide
 
   if (!contact) {
     return (
-      <div className={cn("flex h-full w-70 lg:w-80 items-center justify-center border-l border-border bg-card", className)}>
+      <div className={cn("flex h-full w-70 lg:w-100 items-center justify-center border-l border-border bg-card", className)}>
         <p className="text-sm text-muted-foreground">{tThread("selectConversation")}</p>
       </div>
     );
@@ -192,7 +192,7 @@ export function ContactSidebar({ contact, conversation, className }: ContactSide
   const isReseller = tags.some((tag) => isResellerTagName(tag.name));
 
   return (
-    <div className={cn("flex h-full w-70 lg:w-80 flex-col border-l border-border bg-card", className)}>
+    <div className={cn("flex h-full w-70 lg:w-100 flex-col border-l border-border bg-card", className)}>
       <ScrollArea className="min-h-0 flex-1">
         <div className="p-4">
           {/* Contact Info */}

@@ -90,13 +90,13 @@ describe("T2 — header: the deposit dominates, the payout sits underneath", () 
       }),
     );
 
-    expect(amount(node).textContent).toBe(`${formatNumber(13000)} GYD`);
-    expect(payout(node)!.textContent).toBe(`${formatNumber(50)} Zelle`);
+    expect(amount(node).textContent).toBe("13,000.00 GYD");
+    expect(payout(node)!.textContent).toBe("50 Zelle");
     // The currency is smaller and muted; the payout figure keeps the mono treatment.
     const currency = Array.from(amount(node).querySelectorAll("span")).find((span) => span.textContent === "GYD")!;
     expect(currency.className).toContain("text-xs");
     expect(currency.className).toContain("text-muted-foreground");
-    expect(payout(node)!.querySelector(".font-panel-mono")!.textContent).toBe(formatNumber(50));
+    expect(payout(node)!.querySelector(".font-panel-mono")!.textContent).toBe("50");
     await act(async () => root.unmount());
   });
 
@@ -114,8 +114,8 @@ describe("T2 — header: the deposit dominates, the payout sits underneath", () 
       { role: "owner" },
     );
 
-    expect(amount(node).textContent).toBe(`${formatNumber(5200)} GYD`);
-    expect(payout(node)!.textContent).toBe(`${formatNumber(20)} Zelle`);
+    expect(amount(node).textContent).toBe("5,200.00 GYD");
+    expect(payout(node)!.textContent).toBe("20 Zelle");
     await act(async () => root.unmount());
   });
 
@@ -129,9 +129,9 @@ describe("T2 — header: the deposit dominates, the payout sits underneath", () 
     });
     const { node, root } = await render(first, { mixedMembers: [first, second] });
 
-    expect(amount(node).textContent).toBe(`${formatNumber(13000)} GYD`);
+    expect(amount(node).textContent).toBe("13,000.00 GYD");
     expect(payout(node)!.textContent).toBe(P.cardHeader.mixed.replace("{count}", "3"));
-    expect(payout(node)!.textContent).not.toContain(formatNumber(7800));
+    expect(payout(node)!.textContent).not.toContain("7,800");
     await act(async () => root.unmount());
   });
 
@@ -148,7 +148,7 @@ describe("T2 — header: the deposit dominates, the payout sits underneath", () 
       }),
     );
 
-    expect(amount(node).textContent).toBe(`${formatNumber(21000)} GYD`);
+    expect(amount(node).textContent).toBe("21,000.00 GYD");
     expect(payout(node)!.textContent).toBe(P.cardHeader.combo.replace("{count}", "3"));
     await act(async () => root.unmount());
   });
@@ -168,6 +168,20 @@ describe("T2 — header: the deposit dominates, the payout sits underneath", () 
     expect(node.querySelector('[data-slot="card-meta"]')).toBeNull();
     expect(header(node).textContent).not.toContain("TransID");
     expect(header(node).textContent).not.toContain("MMG");
+    await act(async () => root.unmount());
+  });
+
+  it("shows the deposit method and the TransID in the Depósito row, never in the header", async () => {
+    const { node, root } = await render(operation({ status: "ready_to_transfer", depositMethod: "mmg" }), {
+      initialReceipts: verifiedReceipts,
+    });
+
+    // The row summary reads, in order: method, verification state, TransID.
+    expect(rowSummary(node, "deposit")).toBe(`MMG · ${formatNumber(60000)} GYD · verified · TransID 9876541234`);
+    expect(row(node, "deposit")!.textContent).toContain("MMG");
+    expect(row(node, "deposit")!.textContent).toContain("9876541234");
+    expect(header(node).textContent).not.toContain("MMG");
+    expect(header(node).textContent).not.toContain("9876541234");
     await act(async () => root.unmount());
   });
 });
@@ -329,7 +343,7 @@ describe("body rows", () => {
 
   it("summarises the deposit and recipients from the data already loaded", async () => {
     const verified = await render(operation({ status: "ready_to_transfer" }), { initialReceipts: verifiedReceipts });
-    expect(rowSummary(verified.node, "deposit")).toBe(`${formatNumber(60000)} GYD · verified`);
+    expect(rowSummary(verified.node, "deposit")).toBe(`${formatNumber(60000)} GYD · verified · TransID 9876541234`);
     await act(async () => verified.root.unmount());
 
     const one = await render(operation({ status: "awaiting_deposit" }));
@@ -357,7 +371,7 @@ describe("history cards use the same two-line header", () => {
     );
 
     expect(header(node)).not.toBeNull();
-    expect(amount(node).textContent).toBe(`${formatNumber(60000)} GYD`);
+    expect(amount(node).textContent).toBe("60,000.00 GYD");
     const label = statusLabel(node, P.status.completed);
     expect(label.className).toContain("text-status-success");
     expect(label.className).not.toContain("rounded-full");

@@ -3,9 +3,32 @@
 // the group total with "Mixta · N beneficiarios"; a combo shows its cost with "Combo · N entregas". Presentation only:
 // the card resolves the payout unit (service name / currency) and passes it in.
 
-import { formatNumber } from "@/lib/format-number";
 import type { RemittanceOperationRead } from "@/lib/remittance-operations/types";
 import { mixedGroupTotal } from "./mixed-groups";
+
+const COMBO_RECIPIENT = "combo";
+
+/** The header's own money format (owner decision 2026-12-05): grouped by commas, the deposit always showing cents —
+ *  `13,000.00 GYD`, unlike the panel-wide `formatNumber` (blank grouping, no forced decimals) which other surfaces keep. */
+const DEPOSIT_FORMAT = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  useGrouping: true,
+});
+/** The payout line keeps the owner's rule: `50 Zelle`, no forced `.00`; fractional cents show when present. */
+const PAYOUT_FORMAT = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+  useGrouping: true,
+});
+
+function formatDepositAmount(value: number | null | undefined): string | null {
+  return value == null ? null : DEPOSIT_FORMAT.format(value);
+}
+
+function formatPayoutAmount(value: number | null | undefined): string | null {
+  return value == null ? null : PAYOUT_FORMAT.format(value);
+}
 
 export type CardHeaderSubline =
   /** `amount` and `unit` are independently optional: a label alone is still useful, and so is a figure alone. */
@@ -14,7 +37,7 @@ export type CardHeaderSubline =
   | { kind: "combo"; count: number };
 
 export interface CardHeaderModel {
-  /** The dominant figure, already formatted with the panel's `formatNumber`; `null` when the operation has none. */
+  /** The dominant figure, already formatted for the header (comma grouping, two decimals); `null` when the operation has none. */
   amount: string | null;
   /** Muted unit printed after the figure (usually the source currency, `GYD`). */
   currency: string | null;
@@ -31,8 +54,6 @@ export interface CardHeaderInput {
   /** The payout unit or service label, already resolved (e.g. `Zelle`, `CUP`, `Visa · 2 extensions`). */
   payoutUnit: string | null;
 }
-
-const COMBO_RECIPIENT = "combo";
 
 function isCombo(operation: RemittanceOperationRead): boolean {
   return operation.serviceType === "combo" || operation.comboCostoGyd != null;
@@ -55,30 +76,30 @@ export function cardHeaderModel({ operation, mixedMembers, payoutAmount, payoutU
 
   if (operation.mixedGroupId) {
     return {
-      amount: formatNumber(mixedGroupTotal(members)),
+      amount: formatDepositAmount(mixedGroupTotal(members)),
       currency: "GYD",
       subline: { kind: "mixed", count: mixedBeneficiaryCount(members) },
     };
   }
 
   if (isCombo(operation)) {
-    const cost = operation.comboCostoGyd ?? operation.quotedSourceAmount;
+    const cost = operation.comboCostoGyd ?? operation.quotedSourceAmount ?? null;
     return {
-      amount: cost === null ? null : formatNumber(cost),
+      amount: formatDepositAmount(cost),
       currency: operation.sourceCurrency ?? "GYD",
       subline: { kind: "combo", count: comboDeliveryCount(operation) },
     };
   }
 
   return {
-    amount: operation.quotedSourceAmount === null ? null : formatNumber(operation.quotedSourceAmount),
+    amount: formatDepositAmount(operation.quotedSourceAmount),
     currency: operation.sourceCurrency,
     subline:
-      payoutAmount === null && payoutUnit === null
+      payoutAmount == null && payoutUnit === null
         ? null
         : {
             kind: "payout",
-            amount: payoutAmount === null ? null : formatNumber(payoutAmount),
+            amount: formatPayoutAmount(payoutAmount),
             unit: payoutUnit,
           },
   };

@@ -125,7 +125,7 @@ describe("summary rows", () => {
 
   it("summarises the deposit from the data already loaded", async () => {
     const verified = await render(operation({ status: "ready_to_transfer" }), { initialReceipts: verifiedReceipts });
-    expect(rowSummary(verified.node, "deposit")).toBe(`${formatNumber(60000)} GYD · verified`);
+    expect(rowSummary(verified.node, "deposit")).toBe(`${formatNumber(60000)} GYD · verified · TransID 9876541234`);
     await act(async () => verified.root.unmount());
 
     const none = await render(operation({ status: "awaiting_deposit" }), { initialReceipts: receipts({ depositado: null, receipts: [] }) });

@@ -5,7 +5,6 @@
 import React, { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
-import { formatNumber } from "@/lib/format-number";
 import { operation, render } from "./card-layout-test-helpers";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -65,7 +64,7 @@ describe("collapsed open card", () => {
   it("shows the deposit + payout header, the status and a chevron, with no rows or next-step line", async () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer" }), { expanded: false });
 
-    expect(amount(node).textContent).toBe(`${formatNumber(60000)} GYD`);
+    expect(amount(node).textContent).toBe("60,000.00 GYD");
     expect(payout(node)!.textContent).toBe("CUP");
     expect(node.textContent).toContain(P.status.ready_to_transfer);
     expect(node.querySelector(`button[aria-label="${P.expand}"]`)).not.toBeNull();
@@ -80,7 +79,7 @@ describe("collapsed open card", () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer" }), { expanded: false, onToggle });
 
     const toggle = node.querySelector<HTMLElement>('button[aria-expanded]:not([aria-haspopup])')!;
-    expect(toggle.textContent).toContain(`${formatNumber(60000)} GYD`);
+    expect(toggle.textContent).toContain("60,000.00 GYD");
     await act(async () => toggle.click());
     expect(onToggle).toHaveBeenCalledTimes(1);
     await act(async () => node.querySelector<HTMLElement>(`button[aria-label="${P.expand}"]`)!.click());
@@ -112,7 +111,7 @@ describe("history cards keep the same header", () => {
     it(`renders the deposit + payout header (expanded: ${expanded})`, async () => {
       const { node, root } = await render(history(), { expanded, role: "owner" });
 
-      expect(amount(node).textContent).toBe(`${formatNumber(60000)} GYD`);
+      expect(amount(node).textContent).toBe("60,000.00 GYD");
       expect(node.textContent).toContain(P.status.completed);
       expect(node.querySelector('[data-slot="next-step-line"]')).toBeNull();
       expect(node.querySelector('[data-slot="card-meta"]')).toBeNull();
@@ -125,7 +124,7 @@ describe("history cards keep the same header", () => {
   it("a closed operation that is not in history also uses the new header", async () => {
     const { node, root } = await render(operation({ status: "completed", isHistory: false }), { role: "owner" });
 
-    expect(amount(node).textContent).toBe(`${formatNumber(60000)} GYD`);
+    expect(amount(node).textContent).toBe("60,000.00 GYD");
     expect(node.querySelector('[data-slot="next-step-line"]')).toBeNull();
     await act(async () => root.unmount());
   });

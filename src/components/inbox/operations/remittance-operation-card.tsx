@@ -35,7 +35,7 @@ import { CupPlanBlock } from "./cup-plan-block";
 import { CopyChip } from "./copy-chip";
 import { MexicoRecipientRows } from "./mexico-recipient-rows";
 import { DepositReviewContainer } from "./deposit-review-container";
-import { isDepositVerified, type SummaryAmount } from "./deposit-review-section";
+import { isDepositVerified, verifiedTransId, type SummaryAmount } from "./deposit-review-section";
 import { OperationSummaryRow } from "./operation-summary-row";
 import { autoOpenRows, resolveNextStep, type NextStepKind } from "./next-step";
 import { cardHeaderModel } from "./card-header-model";
@@ -898,6 +898,20 @@ export function RemittanceOperationCard({
   }
 
   const beneficiaryCount = operation.beneficiaries.length;
+  // The deposit method lives here, never in the header (owner decision 2026-12-05): the operator reads how the money
+  // arrived before the verification state and the TransID. The label reuses the panel's existing method mapping.
+  const depositMethodLabel = operation.depositMethod
+    ? knownMethodLabel(operation.depositMethod, t as (key: string) => string, serviceName)
+    : null;
+  const depositTransId = verifiedTransId(receipts);
+  const depositRowSummary =
+    [
+      depositMethodLabel,
+      depositSummary,
+      depositTransId === null ? null : `${t("depositReview.transId")} ${depositTransId}`,
+    ]
+      .filter((part): part is string => part !== null)
+      .join(" · ") || null;
   const deliverSummary =
     beneficiaryCount === 0
       ? t("rows.deliverNone")
@@ -923,7 +937,7 @@ export function RemittanceOperationCard({
           name="deposit"
           icon={<Wallet />}
           label={t("rows.deposit")}
-          summary={depositSummary}
+          summary={depositRowSummary}
           open={rowOpen("deposit")}
           onToggle={() => toggleRow("deposit")}
         >

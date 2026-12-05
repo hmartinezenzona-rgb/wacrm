@@ -307,7 +307,7 @@ describe("RemittanceOperationCard visa", () => {
       quote: { gyd: 15000, destinationAmount: 4000, destinationCurrency: "CUP", quotedAt: "2026-10-03T00:00:00Z" },
     });
 
-    expect(node.querySelector("article")!.textContent).toContain("15\u202f000 GYD");
+    expect(node.querySelector("article")!.textContent).toContain("15,000.00 GYD");
     expect(node.querySelector("article")!.textContent).toContain("Visa · 3 extensions");
     expect(node.querySelector("article svg.lucide-stamp")).toBeNull();
     expect(node.querySelector('[data-testid="deposit-review-stub"]')!.getAttribute("data-summary-amount")).toContain("3 extensions");
@@ -326,7 +326,7 @@ describe("RemittanceOperationCard visa", () => {
     const { node, root } = await render(visaOp({ status: "collecting_information", quotedSourceAmount: 10000 }));
 
     const header = node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!.textContent!;
-    expect(header).toContain("10\u202f000 GYD");
+    expect(header).toContain("10,000.00 GYD");
     expect(header).toContain("Visa · 2 extensions");
     await act(async () => root.unmount());
   });
@@ -403,7 +403,7 @@ describe("RemittanceOperationCard combo", () => {
       quote: { gyd: 55000, destinationAmount: 4000, destinationCurrency: "CUP", quotedAt: "2026-10-03T00:00:00Z" },
     });
 
-    expect(node.querySelector("article")!.textContent).toContain("55\u202f000 GYD");
+    expect(node.querySelector("article")!.textContent).toContain("55,000.00 GYD");
     expect(node.querySelector("article")!.textContent).toContain("Combo");
     expect(node.querySelector("article svg.lucide-shopping-basket")).toBeNull();
     expect(node.querySelector('[data-testid="deposit-review-stub"]')!.getAttribute("data-summary-amount")).toContain("2 combos");
@@ -699,7 +699,7 @@ describe("RemittanceOperationCard recharge", () => {
   it("shows the Top-up label, the deposit in GYD, and the recharge count", async () => {
     const { node, root } = await render(rechargeOp(), { quote: { gyd: 10400, destinationAmount: 4000, destinationCurrency: "CUP", quotedAt: "2026-10-03T00:00:00Z" } });
 
-    expect(node.textContent).toContain("10\u202f400 GYD");
+    expect(node.textContent).toContain("10,400.00 GYD");
     expect(node.textContent).toContain("Top-up");
     expect(node.querySelector("article svg.lucide-smartphone")).toBeNull();
     const summary = node.querySelector('[data-testid="deposit-review-stub"]')!;
@@ -778,7 +778,7 @@ describe("RemittanceOperationCard mobile balance (saldo)", () => {
     const { node, root } = await render(saldoOp(), { quote });
 
     const header = node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!.textContent!;
-    expect(header).toContain("5\u202f000 GYD");
+    expect(header).toContain("5,000.00 GYD");
     expect(header).toContain("Mobile balance");
     expect(header).toContain("5 packages · 1\u202f800 SM");
     expect(node.querySelector("article svg.lucide-coins")).toBeNull();
@@ -843,7 +843,7 @@ describe("RemittanceOperationCard", () => {
       operation({ quotedSourceAmount: 10000, sourceCurrency: "GYD", status: "deposit_verification" }),
     );
 
-    expect(node.textContent).toContain("10\u202f000 GYD");
+    expect(node.textContent).toContain("10,000.00 GYD");
     expect(node.textContent).toContain("Deposit verification");
     await act(async () => root.unmount());
   });
@@ -951,7 +951,7 @@ describe("RemittanceOperationCard", () => {
       }),
     );
     const toggleButton = node.querySelector("button[aria-expanded]:not([aria-haspopup])")!;
-    expect(toggleButton.querySelector('[data-slot="card-amount"]')!.textContent).toBe("26\u202f000 GYD");
+    expect(toggleButton.querySelector('[data-slot="card-amount"]')!.textContent).toBe("26,000.00 GYD");
     expect(toggleButton.querySelector('[data-slot="card-payout"]')!.textContent).toBe("100 Zelle");
     expect(toggleButton.textContent).not.toContain("→");
     await act(async () => root.unmount());
@@ -960,8 +960,8 @@ describe("RemittanceOperationCard", () => {
   it("renders the destination amount only in the header when there are no beneficiaries", async () => {
     const { node, root } = await render(operation({ quotedDestinationAmount: 150000, destinationCurrency: "CUP" }));
 
-    expect(node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!.textContent).toContain("150\u202f000 CUP");
-    expect(node.textContent!.split("150\u202f000")).toHaveLength(2);
+    expect(node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!.textContent).toContain("150,000 CUP");
+    expect(node.textContent!.split("150,000")).toHaveLength(2);
     await act(async () => root.unmount());
   });
 
@@ -994,7 +994,7 @@ describe("RemittanceOperationCard", () => {
       { expanded: false },
     );
 
-    expect(node.textContent).toContain("10\u202f000 GYD");
+    expect(node.textContent).toContain("10,000.00 GYD");
     const toggleButton = node.querySelector("button[aria-expanded]:not([aria-haspopup])")!;
     expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
     expect(node.querySelector("h4")).toBeNull();
@@ -2593,7 +2593,7 @@ describe("RemittanceOperationCard header layout", () => {
     const row = node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!;
     for (const icon of ICONS) expect(row.querySelector(`svg.lucide-${icon}`)).toBeNull();
     expect(row.querySelector("[data-service]")).toBeNull();
-    expect(row.textContent).toContain("26\u202f000 GYD");
+    expect(row.textContent).toContain("26,000.00 GYD");
     await act(async () => root.unmount());
   });
 

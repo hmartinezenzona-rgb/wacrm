@@ -160,3 +160,9 @@ the owner's card), test card unlinked — identical to the dry run; checks 0/0/0
 left in staging (audit before/after, deals.notes, beneficiaries: 0). T7 staging part DONE. Next: production
 rollout (migration 450 → panel release → oracle tunnel → ENZONA_MODE=enviar → first real transfer per service),
 each step with the owner's explicit OK.
+
+T7 production step 1 DONE (2026-12-05, owner OK): migration 450 applied to production through
+`produccion-migracion.sh`. `previa` = REVISAR with one expected difference (staging-only trigger
+`trg_borrador_deposito_verificado` from the pedido-borrador branches 437–449; 450 does not mention it),
+everything else equal. `aplicar` → `OK 450_enzona_payouts 20261205015013`; `verificar` → `VERIFICADO: 5/5
+iguales`. Production still has no EnZona env keys, no tunnel and no `ENZONA_MODE`, so nothing can send yet.

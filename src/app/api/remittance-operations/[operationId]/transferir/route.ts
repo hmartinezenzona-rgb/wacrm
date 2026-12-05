@@ -17,6 +17,7 @@ import { captureAttempt } from "@/lib/enzona/capture";
 import { withAccountLock } from "@/lib/enzona/lock";
 import { mapOutcome, mapValidation, type AttemptOutcome } from "@/lib/enzona/outcome";
 import { enzonaRpcErrorResponse, publicAttempt } from "@/lib/enzona/rpc";
+import { syncCardAfterSend } from "@/lib/enzona/sync-after-send";
 import { UUID_RE, isOperationsPanelEnabled } from "@/lib/remittance-operations/route-helpers";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
@@ -31,6 +32,8 @@ type Prepared = {
   destination_card?: string;
   phone?: string | null;
   attempt_id?: string;
+  source_card_kind?: "cup" | "usd";
+  source_card_id?: string;
 };
 
 // What the panel may know about an attempt: never the ref, the full card, the phone or the EnZona card uuid.
@@ -208,6 +211,28 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
         { state: "uncertain", error: "resultado_no_registrado", attemptId: prepared.attempt_id },
         { status: 500, headers: NO_STORE },
       );
+    }
+
+    // A recorded `sent` already moved real money from the source card: align its inventory balance now.
+    // Best effort only; the sync swallows its own errors and never changes this response.
+    if (
+      outcome.state === "sent" &&
+      prepared.source_card_kind &&
+      prepared.source_card_id &&
+      prepared.enzona_account &&
+      prepared.enzona_card_uuid
+    ) {
+      try {
+        await syncCardAfterSend({
+          kind: prepared.source_card_kind,
+          cardId: prepared.source_card_id,
+          accountId: ctx.accountId,
+          enzonaAccount: prepared.enzona_account,
+          enzonaCardUuid: prepared.enzona_card_uuid,
+        });
+      } catch {
+        // syncCardAfterSend swallows its own errors; belt and braces.
+      }
     }
 
     return NextResponse.json(

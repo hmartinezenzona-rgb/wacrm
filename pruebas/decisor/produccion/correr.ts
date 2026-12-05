@@ -1,6 +1,8 @@
-// Runs the LIVE (production) `Decisor` code node offline. Sibling of `../correr.ts`, but pointed at
-// `./decisor.jscode`, which is a verbatim copy of the node deployed in production (Oct-19 bot plus
-// the fixes of 2026-10-27), a different lineage from the staging copy in the parent directory.
+// Runs the LIVE (production) `Decisor` code node offline. Sibling of `../correr.ts`, pointed at
+// `./decisor.jscode`. WU9.3 rebased this copy onto the live production node (md5 5df386e3, deployed
+// 2026-12-03) plus the pedido-borrador block; the previous vendored copy (45374132) was the stale
+// Oct-19 lineage, which production no longer runs. The rebased content equals the staging copy, so
+// the production suite mirrors the staging behavioural spec.
 // The `.jscode` extension is deliberate: prettier must not reformat a deployed payload.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -16,13 +18,17 @@ export type Entradas = EntradasBase & {
 
 export type { Salida };
 
-/** md5 of the node code as vendored from the live production workflow on 2026-10-28. */
+/** md5 of the node deployed in production (2026-12-03) that this copy is rebased onto. */
 export const DECISOR_PRODUCCION_MD5_VENDORIZADO =
-  '747db79b70cab7dc043a37ebc5efc8f2';
+  '5df386e39a879305a99d23025540e1b4';
 
-/** md5 of the copy in this repo as it stands (updated with every deliberate change). */
+/**
+ * md5 of the rebased production copy (live base + the pedido-borrador block). Equal to the
+ * staging copy as of WU9.3; a test asserts the file still hashes to this, so a formatter run or a
+ * half-applied edit fails loudly instead of silently diverging from the deployed node.
+ */
 export const DECISOR_PRODUCCION_MD5_ESPERADO =
-  '45374132e86ef9beb3c914f0e3cd1659';
+  '6fbb93d8f61ee38db0a9a7e3336521bc';
 
 export const ORIGEN_PRODUCCION = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -59,6 +65,8 @@ function stub(e: Entradas) {
     'Cruzar deposito con MMG': e.mmg ?? {},
     'Merge beneficiario': e.beneficiario ?? {},
     'Ultima cotizacion': e.cotizacion ?? {},
+    // WU11 ingests the order draft into this node; absent, the Decisor keeps its legacy output.
+    'Pedido borrador': e.borrador ?? {},
   };
   const negocio = { ...NEGOCIO_POR_DEFECTO, ...(e.negocio ?? {}) };
 

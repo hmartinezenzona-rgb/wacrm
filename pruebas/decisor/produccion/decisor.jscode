@@ -4,13 +4,8 @@ const ctx = $('Contexto conversacion').first().json;
 const HORA_ABRE_MIN = ctx.horario_abre_min, HORA_CIERRA_MIN = ctx.horario_cierra_min;
 const HORA_ABRE_TXT = ctx.horario_abre_texto, HORA_CIERRA_TXT = ctx.horario_cierra_texto;
 const h = $('Historial contacto').first().json;
-const s = { ...$('Snapshot final').first().json }; // shallow copy: the team-data guard below may blank fields
+const s = $('Snapshot final').first().json;
 const texto = (s.texto_completo || '').trim();
-// (368) Facts about the bot's own earlier messages, from `Historial contacto.repeticion`. An old node without the field
-// gives null, and everything below behaves exactly as before.
-const repeticion = (h && h.repeticion && typeof h.repeticion === 'object') ? h.repeticion : null;
-// The hours line is said ONCE per conversation per Guyana day: later turns (deposits included) do not repeat it.
-const horarioYaDicho = !!(repeticion && repeticion.horario_ya_dicho_hoy === true);
 // El 11-ago el bot le pidio los datos del beneficiario CUATRO veces en cinco
 // minutos a 5926299943, que habia dicho TRES veces que estaba esperando a que
 // se los mandaran. No es sordera del modelo: nadie se lo estaba diciendo.
@@ -38,35 +33,33 @@ if (tel && !tel.startsWith('+')) { tel = '+' + tel; }
 // que llamarla aqui es valido y evita mover 60 lineas de sitio.
 const accionAdmin = rutaAdminAccion(ctx, texto, tel);
 if (accionAdmin) { return accionAdmin; }
-// CAPTURE MODE (375, owner 2026-11-15): while a person of the team attends the chat the bot does not answer, but the data
-// the customer sends must still be stored, for EVERY kind of send, so the operations panel is filled when the person finishes
-// and nobody asks the customer again. When the chat is human-attended AND this batch carries data, the turn goes to the agent
-// with `captura: true`: the agent only calls its registration tools and the workflow never sends its answer (the IF node
-// "Respuesta valida?" refuses any answer of a capture turn; the model is not trusted for that). A batch without data, a hidden
-// chat and an admin's own messages stay silent exactly as before.
-const g375Humano = ctx.bot_pausado ? 'bot pausado a mano en esta conversacion'
-  : ((ctx.asignado && !ctx.cierra_cortesia) ? 'chat asignado a humano'
-  : (ctx.humano_reciente ? 'un humano del equipo acaba de escribir' : null));
-const g375TraeDatos = (() => {
-  const dig = texto.replace(/(?<=\d)[ \t\-_.()  ]+(?=\d)/g, '');
-  return /\d{6,}/.test(dig) || /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(texto)
-    || !!s.tarjeta || !!s.celular || !!s.datos_zelle || !!s.foto_carnet_wamid
-    || /\b(calle|entre|esquina|edificio|apto|apartamento|reparto|municipio|provincia|direcci[oó]n|a nombre de|titular|se llama)\b/i.test(texto);
-})();
-const g375Captura = !!g375Humano && !ctx.oculta && !ctx.es_admin && g375TraeDatos;
-if (ctx.bot_pausado && !g375Captura) { return [{ json: { ruta: 'silencio', motivo: 'bot pausado a mano en esta conversacion' } }]; }
+if (ctx.bot_pausado) { return [{ json: { ruta: 'silencio', motivo: 'bot pausado a mano en esta conversacion' } }]; }
 if (ctx.oculta) { return [{ json: { ruta: 'silencio', motivo: 'chat oculto por el operador' } }]; }
-  if (ctx.asignado && !ctx.cierra_cortesia && !g375Captura) { return [{ json: { ruta: 'silencio', motivo: 'chat asignado a humano' } }]; }
+  if (ctx.asignado && !ctx.cierra_cortesia) { return [{ json: { ruta: 'silencio', motivo: 'chat asignado a humano' } }]; }
 // Ventana de silencio: si una persona del equipo acaba de escribir, el bot
 // se calla 5 minutos para no pisarle la conversacion ni contradecirla.
 // Pasada la ventana retoma solo, sin que nadie tenga que liberar nada.
-if (ctx.humano_reciente && !g375Captura) { return [{ json: { ruta: 'silencio', motivo: 'un humano del equipo acaba de escribir' } }]; }
+if (ctx.humano_reciente) { return [{ json: { ruta: 'silencio', motivo: 'un humano del equipo acaba de escribir' } }]; }
+// DEPOSITO DE REVENDEDOR (398, Decision 20). Un revendedor deposita dinero que se
+// suma a su total: no se abre operacion ni se pide beneficiario. La rama es
+// determinista —el texto sale del veredicto del cruce, no del modelo— y por eso
+// va antes de todo lo que arma el guion de cliente. `Contexto conversacion` marca
+// `es_revendedor` desde la etiqueta Revendedor. Va despues de las guardas y del
+// comando de admin, y antes del silencio de admin: el admin tiene precedencia.
+const accionRevendedor = rutaRevendedorDeposito(ctx, s, tel);
+if (accionRevendedor) { return accionRevendedor; }
 // UN ADMIN SIN ACCION RECONOCIDA NO ES UN CLIENTE (18-ago-2026, doc 44).
 // Va ANTES de la rama de cortesia a proposito: hasta hoy, un admin que escribia
 // 'hola' en un chat asignado con cortesia pendiente entraba en la rama del
 // modelo (comprobado: CTRL-06 y CTRL-12 daban `agente`). El plano de control no
 // se conversa: si no es una orden reconocida, silencio.
 if (ctx.es_admin) { return [{ json: { ruta: 'silencio', motivo: 'mensaje del admin' } }]; }
+// REVENDEDOR SIN COMPROBANTE (25-nov-2026, decision del dueno). Los revendedores ya no llevan
+// la etiqueta Admin: sin ese silencio, un mensaje suyo caia en el guion de cliente —cotizar,
+// pedir tarjeta o beneficiario—, que no aplica a quien solo manda comprobantes para sumar su
+// total. La rama de revendedor de arriba ya atendio el comprobante; lo que no es comprobante
+// no se conversa. Las guardas de arriba y el admin siguen mandando.
+if (ctx.es_revendedor) { return [{ json: { ruta: 'silencio', motivo: 'mensaje de revendedor sin comprobante' } }]; }
 // EL BOT CIERRA EL AGRADECIMIENTO (086, idea de Osmany).
 // Hasta hoy, en un chat que llevaba una persona el bot callaba SIEMPRE. Inelvis
 // escribio "Gracia" con su remesa ya entregada, nadie contesto, y el vigilante
@@ -130,6 +123,68 @@ function notaIdioma(muestra, texto) {
   return null;
 }
 
+
+function montoDepositoRevendedor(cruce, s) {
+  // Monto del deposito para el aviso. Un deposito de revendedor no tiene
+  // operacion, pero `Cruzar deposito con MMG` SI trae `total_verificado` (la
+  // suma que el cruce dio por buena). Si no, la suma leida de la rafaga o el
+  // monto leido del comprobante, que es lo unico que hay en un reclamado o en
+  // un duplicado. Devuelve null si no hay un numero positivo: nunca se imprime
+  // undefined, NaN ni un monto cero.
+  const valido = (x) => { const v = Number(x); return Number.isFinite(v) && v > 0 ? v : null; };
+  return valido(cruce && cruce.total_verificado)
+    || valido(s.comprobantes_total)
+    || valido(s.comprobante && s.comprobante.monto);
+}
+
+function formatoMontoDeposito(m) {
+  // GYD en formato espanol determinista: punto de miles, coma decimal y sin
+  // decimales cuando el monto es entero. No depende del ICU del runtime (el
+  // agrupado de es-ES varia para numeros de cuatro cifras entre versiones).
+  const redondeado = Math.round(m * 100) / 100;
+  const partes = String(redondeado).split('.');
+  const entero = partes[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return partes[1] ? (entero + ',' + partes[1]) : entero;
+}
+
+function rutaRevendedorDeposito(ctx, s, tel) {
+  // Devuelve la respuesta fija de un deposito de revendedor, o null. Solo actua
+  // con un comprobante de ESTE turno: una conversacion normal de un revendedor
+  // sigue su curso. El admin manda: su rama ya salio arriba y aqui se descarta.
+  if (!ctx.es_revendedor || ctx.es_admin) { return null; }
+  if (!s.comprobante && !s.comprobante_duplicado) { return null; }
+  let texto;
+  if (s.comprobante_duplicado) {
+    // Ya se registro antes: no se cuenta dos veces y no hay nada que verificar.
+    const montoDup = montoDepositoRevendedor(null, s);
+    texto = montoDup
+      ? ('Ese depósito ya lo tenía registrado por ' + formatoMontoDeposito(montoDup) + ' GYD.')
+      : 'Ese depósito ya lo tenía registrado.';
+  } else {
+    let cruce = null;
+    try { cruce = $('Cruzar deposito con MMG').first().json ?? null; } catch (e) {}
+    const veredicto = String((cruce && cruce.resultado) || '');
+    const monto = montoDepositoRevendedor(cruce, s);
+    if (veredicto === 'verificado' || veredicto === 'verificado_incompleto' || veredicto === 'verificado_de_mas') {
+      texto = monto
+        ? ('Depósito verificado por ' + formatoMontoDeposito(monto) + ' GYD. Ya lo sumé a tu total.')
+        : 'Depósito verificado. Ya lo sumé a tu total.';
+    } else if (veredicto === 'ya_reclamado') {
+      texto = monto
+        ? ('Ese depósito ya lo tenía registrado por ' + formatoMontoDeposito(monto) + ' GYD.')
+        : 'Ese depósito ya lo tenía registrado.';
+    } else if (veredicto === 'sin_correo' || veredicto === 'sin_referencia') {
+      texto = 'Todavía no aparece en el banco. En cuanto lo vea te lo confirmo.';
+    } else {
+      // monto_no_coincide, deposito_antiguo, deposito_anulado, no_aplica o sin cruce.
+      texto = 'Reviso ese comprobante y te confirmo.';
+    }
+  }
+  // `comando`/`verificar` es la respuesta fija que ya usa el admin: el nodo SQL
+  // devuelve `objetivo` y el envio no vuelve a comprobar `es_admin` (leido en el
+  // snapshot del workflow). Asi no hace falta un nodo ni una ruta nuevos.
+  return [{ json: { ruta: 'comando', comando: 'verificar', objetivo: texto, valor: null, telefono_e164: tel } }];
+}
 
 function rutaAdminAccion(ctx, texto, tel) {
   // Devuelve una ACCION ADMINISTRATIVA RECONOCIDA, o null. El `silencio` de
@@ -209,8 +264,6 @@ function rutaAdminAccion(ctx, texto, tel) {
 }
 // Datos del beneficiario ACUMULADOS a lo largo de la conversacion (no solo de este lote).
 // La tarjeta puede haber llegado en una imagen hace 3 mensajes y el celular ahora.
-// Cash send (USD in hand in Cuba): the card notes do not apply; one cash note is emitted instead.
-const rielEfectivo = String(ctx.riel_operacion || '') === 'efectivo_usd';
 let tarjetaCtx = s.tarjeta, celularCtx = s.celular, veniaDeAntes = false;
 let zelleNomCtx = s.zelle_nombre, zelleCtaCtx = (s.zelle_nombre_cuenta || s.zelle_correo || s.zelle_celular);
 try {
@@ -225,59 +278,27 @@ try {
     if (mb.zelle_cuenta_final) zelleCtaCtx = mb.zelle_cuenta_final;
   }
 } catch (e) {}
-// TEAM-GIVEN DATA IS NEVER THE CUSTOMER'S RECIPIENT (2026-11-06). On 2026-11-05 a team member wrote the Zelle account where an
-// overpayment had to be returned; the customer then sent an image with that same account, the Decisor ordered the registration and
-// a Zelle send was opened. `ctx.conversacion_no_vista` carries what the team said ("Companero del equipo: ..." / "Cliente: ..."
-// lines; an unlabelled line continues the previous speaker). Any detected datum that also appears in a TEAM line is dropped here,
-// so no later note orders a registration tool for it; one note (emitted next to the team note) forbids using it.
-const claveDato = (x) => {
-  const t = String(x ?? '').trim().toLowerCase();
-  if (!t) return '';
-  if (t.includes('@')) return t;
-  let d = t.replace(/\D/g, '');
-  if (d.length === 11 && d.startsWith('1')) d = d.slice(1);
-  if (d.length === 10 && d.startsWith('53')) d = d.slice(2);
-  return d;
-};
-const datosDelEquipo = (() => {
-  const claves = new Set();
-  let esEquipo = false;
-  for (const linea of String(ctx.conversacion_no_vista || '').split(/\r?\n/)) {
-    const m = linea.match(/^\s*(compa[nñ]ero(?: del equipo)?|equipo|cliente|bot|asistente|agente)\s*:/i);
-    if (m) esEquipo = /^(compa|equipo)/i.test(m[1]);
-    if (!esEquipo) continue;
-    for (const c of (linea.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || [])) claves.add(claveDato(c));
-    for (const c of (linea.match(/\d[\d\s().-]*\d/g) || [])) { const k = claveDato(c); if (k.length >= 8) claves.add(k); }
-  }
-  return claves;
-})();
-const esDelEquipo = (x) => !!x && datosDelEquipo.has(claveDato(x));
-let datoDelEquipo = false;
-if (datosDelEquipo.size) {
-  const quita = (x) => { if (esDelEquipo(x)) { datoDelEquipo = true; return true; } return false; };
-  const lista = (a) => (Array.isArray(a) ? a.filter((x) => !quita(x)) : a);
-  const ctaCtxEquipo = quita(zelleCtaCtx);
-  const celularZelleEquipo = quita(s.zelle_celular), correoZelleEquipo = quita(s.zelle_correo);
-  s.zelle_celulares = lista(s.zelle_celulares); s.zelle_correos = lista(s.zelle_correos);
-  if (celularZelleEquipo) s.zelle_celular = null;
-  if (correoZelleEquipo) s.zelle_correo = null;
-  if (ctaCtxEquipo || quita(s.zelle_nombre_cuenta)) { zelleCtaCtx = null; s.zelle_nombre_cuenta = null; }
-  if (!zelleCtaCtx && !s.zelle_celular && !s.zelle_correo && !(s.zelle_celulares || []).length && !(s.zelle_correos || []).length && (ctaCtxEquipo || celularZelleEquipo || correoZelleEquipo)) {
-    s.datos_zelle = false; s.zelle_varios = false; s.zelle_nombre = null; zelleNomCtx = null;
-  }
-  if (quita(tarjetaCtx)) { tarjetaCtx = null; s.tarjeta = null; } else if (quita(s.tarjeta)) s.tarjeta = null;
-  if (quita(celularCtx)) { celularCtx = null; s.celular = null; } else if (quita(s.celular)) s.celular = null;
-  if (Array.isArray(s.tarjetas)) { s.tarjetas = lista(s.tarjetas); if (s.tarjetas.length < 2) s.multi_beneficiario = false; }
-  if (Array.isArray(s.celulares)) s.celulares = lista(s.celulares);
-}
-// SEVERAL ZELLE ACCOUNTS (ported 2026-11-05): never pick a name-account pair blindly. On 26-Oct the Snapshot carried one
-// account's name and two numbers; the first number belonged to the other account and the tool was forced with a mixed pair.
-// With more than one account nothing is registered until each pair is confirmed with the customer.
+// PEDIDO BORRADOR (F1). Cuando el nodo de ingesta dice ok y el modo de ESTA conversacion es
+// `activo`, el borrador es la unica verdad: el contexto lleva su tabla y UNA nota de instrucciones,
+// y NO se emite ninguna prosa de beneficiario, reparto ni registrar_envio (spec agent-surface:
+// "Draft rendered as a table" y "no legacy prose notes"). Nodo ausente (antes de WU11) o cualquier
+// otro modo (`off`, `sombra`, `ok:false`): comportamiento byte a byte identico a hoy; por eso la
+// lectura va dentro de un try/catch.
+let borrador = null;
+try {
+  const pb = $('Pedido borrador').first().json;
+  const b = pb && pb.borrador;
+  if (b && b.ok === true && b.modo === 'activo') { borrador = b; }
+} catch (e) {}
+const NOTA_BORRADOR = 'PEDIDO EN BORRADOR: es la verdad. Pide SOLO lo que esta en FALTANTES y DUDAS, nombrando los ultimos 4 de la tarjeta; pregunta a donde va el sobrante y para que es cada numero sin dueno; numeros de audio: pide confirmacion. Cambios del cliente -> editar_pedido. Para confirmar un celular repetido cita el id del mensaje del cliente (mensajes_cliente). PISTAS_CORRECCION -> aplica mover_dato con esos ultimos 4. Si cambio=true muestra resumen_cliente tal cual.';
+// (2026-10-27) VARIAS CUENTAS ZELLE: no elegir una pareja nombre-cuenta a ciegas.
+// El caso del 26-oct: el Snapshot traia el nombre de una cuenta y dos numeros; el
+// primer numero era el de la otra cuenta y el Decisor forzo la tool con el nombre
+// de una y el numero de la otra. Con mas de una cuenta no se registra nada hasta
+// confirmar cada pareja con el cliente.
 const zelleCuentas = Array.from(new Set([...(s.zelle_correos || []), ...(s.zelle_celulares || [])]));
 const zelleVarios = !!s.zelle_varios || zelleCuentas.length > 1;
 if (zelleVarios) { zelleNomCtx = null; zelleCtaCtx = null; }
-// Resolver state (optional): the planned split of one deposit between services, when the context node supplies it.
-const R = (ctx.servicio_resuelto && typeof ctx.servicio_resuelto === 'object') ? ctx.servicio_resuelto : null;
 // RECARGA EN CURSO (13-ago-2026): hoy la recarga de la promo de Etecsa entro
 // como "Remesa" y el bot pidio LA TARJETA (Yilian, +5926595697). La senal
 // persistente la trae `Contexto conversacion` (recarga_en_curso): el cliente
@@ -305,8 +326,8 @@ const cubanoRegistrado = !!(tarjetaCtx && celularCtx) && regBen.some((b) => b.t 
 // (gate 82, 2026-10-02) REPARTO EN CURSO, MONTO EN GYD DE UN REPARTO Y MINIMOS DE DEPOSITO.
 // Staging test 2 (2026-10-02 03:36 UTC): two cards, one phone, "5 mil a cada una". With the reparto
 // saved, the later bursts are not multi_beneficiario, and the accumulated card + phone (Merge
-// beneficiario) sent the model to gestionar_beneficiario, which replaced the reparto by one card.
-// Migration 184 refuses that in the DB; this note keeps the model on registrar_reparto_multiple.
+// beneficiario) sent the model to a single-card writer, which replaced the reparto by one card.
+// Migration 184 refuses that in the DB; this note keeps the model on registrar_envio.
 // The amount "5 mil a cada una" was ignored: the deposit minimums were not in the context, so the
 // model could not tell that 5,000 GYD per card only fits a CUP remesa (Clasica/Tropical start at
 // 13,000). The minimums come from cerebro_config through `Contexto conversacion` (ctx.minimos).
@@ -328,32 +349,36 @@ const g82NotaReparto = () => {
   });
   return 'REPARTO EN CURSO entre ' + g82Slots.length + ' tarjetas. Guardado ahora: ' + lineas.join('; ') + '. '
     + (faltas.length ? 'FALTA: ' + faltas.join(', ') + '. Pidelo con naturalidad, UNA pregunta por mensaje. '
-                     : 'Esta COMPLETO: confirmaselo al cliente con todos los datos, uno por linea (Etiqueta: valor), sin negrita. ')
-    + 'Cualquier dato de estas tarjetas (celular, monto) se guarda con registrar_reparto_multiple, por posicion,'
-    + ' con cadena vacia en lo que no cambia. PROHIBIDO llamar gestionar_beneficiario mientras haya un reparto: no'
+                     : 'Esta COMPLETO: confirmaselo al cliente con todos los datos en *negrita*. ')
+    + 'Cualquier dato de estas tarjetas (celular, monto) se guarda con registrar_envio, una parte por tarjeta y en el'
+    + ' orden de las posiciones, con los datos que ya tengas. PROHIBIDO usar otra herramienta para completar el reparto: no'
     + ' completa el reparto. Si el cliente dice que un dato vale para todas ("el celular es el mismo para las dos"),'
     + ' ponlo en TODAS las posiciones. Si da una tarjeta que no esta en el reparto o parece cambiar de idea, PREGUNTALE'
-    + ' antes de guardar nada.'
-    + ((zelleNomCtx || zelleCtaCtx || s.datos_zelle)
-        ? ' ADEMAS este envio lleva ZELLE: registrar_reparto_multiple solo guarda las tarjetas del servicio CUP y NO reparte el deposito. Si el deposito ya esta registrado, llama TAMBIEN a repartir_envio con TODAS las partes en GYD (por ejemplo "cup 13000, zelle 13000"); las partes deben sumar lo depositado.'
-        : '');
+    + ' antes de guardar nada.';
 };
 const g82Min = (() => {
   const m = ctx.minimos || {};
   const n = (k) => { const v = Number(m[k]); return Number.isFinite(v) && v > 0 ? v : null; };
-  return { cup: n('minimo_gyd_cup'), usd: n('minimo_gyd_usd'), zelle: n('zelle_minimo_gyd'), efectivo: n('minimo_gyd_efectivo_usd'),
+  // (307) Los servicios en USD llevan su minimo en USD; el monto en GYD lo da la tasa del dia.
+  return { cup: n('minimo_gyd_cup'), usd: n('minimo_gyd_usd'),
+           usdClasica: n('minimo_usd_clasica') || 20,
+           usdTropical: n('minimo_usd_tropical') || 20,
+           usdZelle: n('minimo_usd_zelle') || 50,
+           usdEfectivo: n('minimo_usd_efectivo') || 100,
            recarga: n('minimo_gyd_recarga'), recargaHasta: n('minimo_gyd_recarga_hasta'), tramite: n('minimo_gyd_tramite') };
 })();
-const g82MinimosTxt = (g82Min.cup && g82Min.usd)
-  ? ('MINIMOS DE DEPOSITO (en GYD, lo que deposita el cliente; salen de la base): remesa en CUP ' + g82N(g82Min.cup)
-     + '; tarjeta Clasica o Tropical (USD) ' + g82N(g82Min.usd)
-     + (g82Min.zelle ? '; Zelle ' + g82N(g82Min.zelle) : '')
-     + (g82Min.efectivo ? '; entrega de efectivo en USD ' + g82N(g82Min.efectivo) : '')
-     + (g82Min.recarga ? '; recargas ' + g82N(g82Min.recarga)
-        + (g82Min.recargaHasta && g82Min.recargaHasta !== g82Min.recarga ? ' a ' + g82N(g82Min.recargaHasta) + ' segun la promocion' : '') : '')
-     + (g82Min.tramite ? '; traducciones y extensiones de visa ' + g82N(g82Min.tramite) : '')
-     + '. Por debajo del minimo de su servicio NO se hace: dilo tal cual. Si un monto encaja en mas de un servicio y el'
-     + ' cliente no dijo cual, PREGUNTA, una sola pregunta.')
+const g82MinimosTxt = g82Min.cup
+  ? ('MINIMOS DE DEPOSITO (salen de la base): remesa en CUP ' + g82N(g82Min.cup) + ' GYD'
+     + '; tarjeta Clasica ' + g82N(g82Min.usdClasica) + ' USD'
+     + '; tarjeta Tropical ' + g82N(g82Min.usdTropical) + ' USD'
+     + '; Zelle ' + g82N(g82Min.usdZelle) + ' USD'
+     + '; entrega de efectivo en USD ' + g82N(g82Min.usdEfectivo) + ' USD'
+     + (g82Min.recarga ? '; recargas ' + g82N(g82Min.recarga) + ' GYD'
+        + (g82Min.recargaHasta && g82Min.recargaHasta !== g82Min.recarga ? ' a ' + g82N(g82Min.recargaHasta) + ' GYD segun la promocion' : '') : '')
+     + (g82Min.tramite ? '; traducciones y extensiones de visa ' + g82N(g82Min.tramite) + ' GYD' : '')
+     + '. En los servicios en USD el monto a depositar en GYD sale de la tasa del dia: dilo en USD y, si hace falta,'
+     + ' pasa el monto con la tasa que te dan las herramientas. Por debajo del minimo de su servicio NO se hace: dilo tal cual.'
+     + ' Si un monto encaja en mas de un servicio y el cliente no dijo cual, PREGUNTA, una sola pregunta.')
   : '';
 // Amounts the customer wrote in this burst. Cards (16 digits, also in groups of 4) and Cuban phones
 // are removed first, so their digit groups are never read as amounts.
@@ -390,7 +415,7 @@ if (g82EnReparto && g82Montos.length && !g82MonedaDicha) {
   } else if (!(g82Min.cup && g82Min.usd)) {
     g82NotaMonto = base + 'Por tarjeta: ' + porTarjeta.map((v, i) => (i + 1) + ') ' + g82N(v) + ' GYD').join('; ')
       + '. Si no sabes si es CUP o USD (Clasica/Tropical), PREGUNTALO; si es CUP, conviertelo con calcular_envio, guardalo con'
-      + ' registrar_reparto_multiple y confirmaselo.';
+      + ' registrar_envio (una parte por tarjeta, con su monto_gyd) y confirmaselo.';
   } else {
     // Final owner rule (2026-10-02): VALIDITY is per deposit, CURRENCY is per card. The whole reparto is
     // one deposit, so only a TOTAL below the CUP minimum is refused ("3 mil a cada una" = 6,000 GYD is a
@@ -411,7 +436,7 @@ if (g82EnReparto && g82Montos.length && !g82MonedaDicha) {
         + ' GYD), asi que se reparte tal como lo pide el cliente aunque una tarjeta reciba menos de esa cifra.');
       if (cup.length) partes.push('Para ' + pos(cup) + ' el monto no llega al minimo de ningun otro servicio (Clasica/Tropical '
         + g82N(g82Min.usd) + ' GYD), asi que es remesa en CUP: conviertelo a CUP con calcular_envio, guarda los CUP en su'
-        + ' posicion con registrar_reparto_multiple (m1, m2...) y confirmaselo al cliente: GYD que deposita y CUP que recibe.'
+        + ' posicion con registrar_envio (una parte por tarjeta, con su monto_gyd) y confirmaselo al cliente: GYD que deposita y CUP que recibe.'
         + ' PROHIBIDO dejar el monto sin guardar y sin decir nada.');
       if (duda.length) partes.push('Para ' + pos(duda) + ' el monto puede ser remesa en CUP o tarjeta Clasica/Tropical en USD'
         + ' (minimo ' + g82N(g82Min.usd) + ' GYD): PREGUNTA en una linea si lo quiere en CUP o en USD antes de guardar ese monto.');
@@ -419,37 +444,67 @@ if (g82EnReparto && g82Montos.length && !g82MonedaDicha) {
     g82NotaMonto = base + 'Por tarjeta: ' + lista + '. ' + partes.join(' ');
   }
 }
-// (359, 2026-11-07) REPARTO VS DEPOSITO VERIFICADO. ctx.reparto_cuadre comes from the database (cerebro_reparto_cuadre): present only
-// when the open operation has a reparto AND a verified deposit. Then the Decisor does NOT guess per-card amounts from the customer's
-// words (96d81952: "10.000 mas para ponerle 5 a cada tarjeta" became 10,000 GYD per card; f80a33a0: "15mil a cada una" became 45,000
-// GYD): it states what the database knows. Flat estado -> instruction mapping, nothing for the model to weigh (DeepSeek thinking
-// mode, see the deliberative-language notes below). Without the field (older Contexto, deposit not verified) nothing changes.
-const g359 = (ctx && ctx.reparto_cuadre && typeof ctx.reparto_cuadre === 'object') ? ctx.reparto_cuadre : null;
-const g359Valido = !!g359 && Number.isFinite(Number(g359.total_cup)) && Number(g359.total_cup) > 0 && Number(g359.tarjetas) >= 2;
-let g359Nota = '';
-if (g359Valido) {
-  const dif = Math.abs(Number(g359.diferencia_cup) || 0);
-  g359Nota = 'REPARTO Y DEPOSITO: el deposito verificado es ' + g82N(g359.base_gyd) + ' GYD = ' + g82N(g359.total_cup) + ' CUP (o '
-    + g82N(g359.total_usd) + ' USD en tarjeta Clasica/Tropical). Entre ' + Number(g359.tarjetas) + ' tarjetas a partes iguales serian '
-    + g82N(g359.por_tarjeta_igual_cup) + ' CUP cada una.'
-    + ({
-      excede: ' Los montos guardados suman mas que el deposito: PREGUNTA al cliente como repartir ese total; no confirmes montos.',
-      sobra: ' Sobran ' + g82N(dif) + ' CUP: pide al cliente que reparta todo el deposito o que diga que hacer con ese monto.',
-      faltan_montos: ' Quedan ' + g82N(dif) + ' CUP por asignar.',
-    }[String(g359.estado)] || '')
-    + (g82Montos.length
-      ? ' El cliente escribio montos: un monto sin moneda tiene que caber en el total del deposito (' + g82N(g359.total_cup)
-        + ' CUP) y registrar_reparto_multiple rechaza lo que pase de ahi. Si no te dice cuanto va a cada tarjeta, PREGUNTA, no inventes montos por tarjeta en GYD.'
-      : '');
-}
-const recargaEnCurso = !!ctx.recarga_en_curso && !tarjetaCtx && !s.datos_zelle && !s.multi_beneficiario;
+// S4 (269): `ctx.servicio_resuelto` is the resolver v2 state (cerebro_resolver_servicio): the single source of the service
+// notes (operations, the agent's declared intent, deposit coverage). The legacy fields (riel_operacion, recarga_en_curso,
+// combo_en_curso, visa_en_curso, servicio_pendiente) stay as aliases for ONE release and are read only when it is absent.
+const R = (ctx.servicio_resuelto && typeof ctx.servicio_resuelto === 'object') ? ctx.servicio_resuelto : null;
+const rielR = R && R.en_curso ? String(R.en_curso) : null;
+const declaradoR = R && R.evidencia && R.evidencia.declarado ? String(R.evidencia.declarado) : null;
+// S4/277 (Marlene 4afda26a): reconcile a multi-part send whose deposit differs from the agreed total. Parts come from the planned split
+// (servicio_resuelto.reparto_planeado, the database's plan) or, as a legacy alias, from ctx.envio_mixto. A part is a candidate when changing
+// ONLY that part by the difference gives a whole-USD amount (the part carries its USD).
+const planR = R && R.reparto_planeado && typeof R.reparto_planeado === 'object' && Array.isArray(R.reparto_planeado.partes) && R.reparto_planeado.partes.length >= 2 ? R.reparto_planeado : null;
+const reconciliarPartes = (partes, depositado, permitirSinParte) => {
+  if (!Array.isArray(partes) || partes.length < 2 || depositado === null || depositado === undefined) return null;
+  const total = partes.reduce((a, p) => a + Number(p.monto_gyd || 0), 0);
+  const delta = Number(depositado) - total;
+  if (!delta) return null;
+  const candidatas = [];
+  partes.forEach((p) => {
+    const antes = Number(p.monto_gyd || 0);
+    const nuevo = antes + delta;
+    const usd = Number(p.usd || 0);
+    if (nuevo <= 0 || !(usd > 0)) return;
+    const usdNuevo = nuevo / (antes / usd);
+    if (Math.abs(usdNuevo - Math.round(usdNuevo)) < 1e-9) { candidatas.push({ servicio: String(p.servicio || 'parte'), antes, nuevo, usdAntes: usd, usdNuevo: Math.round(usdNuevo) }); }
+  });
+  return (candidatas.length || permitirSinParte) ? { total, delta, partes, candidatas } : null;
+};
+const notaReconPartes = (rc, depositado, moneda, quien) => {
+  // P2: facts only (amounts, covered and pending parts, exact fits). The agent decides with the customer which tool to use.
+  const fmtP = (n) => Number(n).toLocaleString('en-US');
+  const usdP = (usd) => (usd ? ' (' + usd + ' USD)' : '');
+  const pri = rc.candidatas[0];
+  const lista = rc.partes.map((p) => p.servicio + ' ' + fmtP(p.monto_gyd) + usdP(p.usd)).join(' + ');
+  let cubre = '';
+  if (rc.delta < 0) {
+    let acum = 0;
+    const cubiertas = [];
+    const pendientes = [];
+    rc.partes.forEach((p) => { const m = Number(p.monto_gyd || 0); if (pendientes.length === 0 && acum + m <= depositado) { acum += m; cubiertas.push(p); } else { pendientes.push(p); } });
+    const f = (p) => p.servicio + ' ' + fmtP(p.monto_gyd);
+    cubre = (cubiertas.length ? 'En el orden acordado el deposito cubre ' + cubiertas.map(f).join(' + ') + ' (' + fmtP(acum) + ')' + (depositado - acum > 0 ? ', sobran ' + fmtP(depositado - acum) + ' sin asignar' : '') : 'El deposito no alcanza a cubrir ni la primera parte')
+      + '; pendiente: ' + pendientes.map(f).join(' + ') + '. ';
+  } else {
+    cubre = 'Sobran ' + fmtP(rc.delta) + ' ' + moneda + ' sobre el total acordado. ';
+  }
+  return 'DEPOSITO DISTINTO DE LO ACORDADO EN VARIAS PARTES: ' + quien + ' *' + fmtP(depositado) + ' ' + moneda + '* y lo acordado sumaba *' + fmtP(rc.total)
+    + ' ' + moneda + '* (' + lista + '), o sea ' + fmtP(Math.abs(rc.delta)) + (rc.delta < 0 ? ' de menos' : ' de mas') + '. ' + cubre
+    + (pri
+      ? 'Cuadraria exacto si cambia una sola parte: ' + rc.candidatas.map((c) => c.servicio + ' pasaria de ' + fmtP(c.antes) + usdP(c.usdAntes) + ' a ' + fmtP(c.nuevo) + usdP(c.usdNuevo)).join('; o ') + '. '
+      : 'Ninguna parte sola cuadra exacto con la diferencia. ')
+    + 'Nada se ha transferido ni repartido todavia con este deposito.';
+};
+const recargaEnCurso = R ? rielR === 'recarga' : (!!ctx.recarga_en_curso && !tarjetaCtx && !s.datos_zelle && !s.multi_beneficiario);
+// (435) SALDO MOVIL en curso: one Cuban number receives every package.
+const saldoEnCurso = R ? rielR === 'saldo' : false;
 // (207/104, 4-oct-2026) RECARGA ANOTADA: taken ahead of a confirmed promo ('DD/MM' of its start), done that day.
 const anotadaPara = ctx.recarga_anotada_para || null;
 // (209/106, 4-oct-2026) COMBO DE COMIDA en curso: open combo or asked for one. A recharge in progress wins, as in the DB.
-const comboEnCurso = !!ctx.combo_en_curso && !recargaEnCurso && !tarjetaCtx && !s.datos_zelle;
+const comboEnCurso = R ? rielR === 'combo' : (!!ctx.combo_en_curso && !recargaEnCurso && !tarjetaCtx && !s.datos_zelle);
 const comboCompleto = !!ctx.combo_completo;
 // (213/112, 4-oct-2026) EXTENSION DE VISA en curso: needs no destination data; the customer fills the form.
-const visaEnCurso = !!ctx.visa_en_curso && !recargaEnCurso && !comboEnCurso && !tarjetaCtx && !s.datos_zelle;
+const visaEnCurso = R ? rielR === 'visa' : (!!ctx.visa_en_curso && !recargaEnCurso && !comboEnCurso && !tarjetaCtx && !s.datos_zelle);
 const notas = [];
 // IDIOMA DE LA CONVERSACION (14-ago-2026). El 14-ago, a mitad de una
 // conversacion entera en ingles, el bot contesto en español. El lote era
@@ -517,8 +572,7 @@ try {
   }
 } catch (e) {}
 if (g82MinimosTxt && (/m[ií]nimo/i.test(texto) || g82Montos.length)) notas.push(g82MinimosTxt);
-if (g359Nota) notas.push(g359Nota);
-else if (g82NotaMonto) notas.push(g82NotaMonto);
+if (g82NotaMonto) notas.push(g82NotaMonto);
 // MINIMO DE ZELLE, DICHO POR EL SISTEMA (14-ago-2026, Osmany).
 // El UNICO minimo que conocia el bot era el de las recargas, asi que ante un
 // "cuanto es lo minimo?" o ante alguien pidiendo menos de la cuenta se lo
@@ -539,6 +593,8 @@ try {
 // un 'NO hay tool que llamar' del bloque del comprobante se llevo por delante la
 // orden de registrar el beneficiario Zelle y el deal quedo sin destinatario.
 const toolsPendientes = [];
+// El cliente solo acusa recibo (ok/perfecto/gracias): no repetir el desglose.
+const soloAcuse = /^(ok|okay|perfecto|gracias|listo|de acuerdo|bien|dale|👍)[.! ]*$/i.test(texto);
 // La memoria del agente solo guarda lo que el propio agente contesto. Si un
 // companero atendio a mano, o si el bot callo por la ventana de silencio, todo
 // eso le es invisible y al retomar repetiria preguntas o contradiria acuerdos.
@@ -548,13 +604,8 @@ if (ctx.conversacion_no_vista) {
     + String.fromCharCode(10) + ctx.conversacion_no_vista + String.fromCharCode(10)
     + 'CONTINUA DESDE AHI. PROHIBIDO repetir algo que ya se pregunto o se respondio ahi. PROHIBIDO contradecir lo que tu companero le dijo al cliente: si el prometio o descarto algo, eso manda sobre lo que tu creas. PROHIBIDO presentarte otra vez. Si lo que dijo tu companero te deja dudas sobre como seguir, es mejor ofrecer pasarlo con un operador que inventar.');
 }
-if (datoDelEquipo) {
-  notas.push('ESOS DATOS LOS DIO EL EQUIPO (un companero los escribio en este chat): no son de un beneficiario del cliente. PROHIBIDO registrarlos, PROHIBIDO abrir un envio con ellos y PROHIBIDO preguntar por ellos. Responde solo a lo que dice el cliente.');
-}
 const hora = new Date().toLocaleString('es-ES', { timeZone: 'America/Guyana', weekday: 'long', hour: '2-digit', minute: '2-digit' });
-// (2026-11-07) The LAST greeting wins: "Buenos dias ... buenas tardes ya" is a self-correction.
-// (2026-11-10) The singular counts too: "buen dia", "buena tarde", "buena noche".
-const saludoCliente = (texto.match(/buen[oa]?s?\s+(d[ií]as?|tardes?|noches?)/gi) || [null]).slice(-1)[0];
+const saludoCliente = (texto.match(/buen[oa]s\s+(d[ií]as|tardes|noches)/i) || [null])[0];
 const salu2 = /\b(hola|buenas|hey|que tal|qué tal)\b/i.test(texto);
 // PRESENTACION: una vez al dia. SALUDO: siempre que el cliente salude.
 const franja = saludoCliente ? ('la MISMA franja que uso el cliente ("' + saludoCliente + '"), aunque la hora del negocio sea otra') : ('la franja que corresponda a la hora del negocio (' + hora + ')');
@@ -565,51 +616,15 @@ if (h && h.primer_del_dia) {
 } else {
   notas.push('YA te presentaste hoy con este cliente y ahora no te ha saludado: ve DIRECTO a lo que pide, sin saludo ni presentacion. Hora del negocio por si la necesitas: ' + hora + '.');
 }
-// (style) FOLLOW-UP TURN: the customer already received a quote, so the answer must not re-list it. Production
-// has no message counter, so the signal is the node `Ultima cotizacion` (last agent message of the last 6 hours
-// carrying a quoted amount). Not fired when the customer asks for a new quote.
-let cotizacionPrevia = null;
-try { cotizacionPrevia = $('Ultima cotizacion').first().json.ultima_cotizacion || null; } catch (e) {}
+// (estilo) TURNO DE SEGUIMIENTO: el cliente ya tiene la cotizacion y los datos; no se le repite la
+// tabla. La nota es interna; el modelo solo ve las reglas, no el texto de la nota.
 const pideCotizacion = /(cuanto|cuánto|que|qué)\s+(le\s+)?(llega|llegan|llegaria|llegaría|llegarian|llegarían|recibe|reciben|recibiria|recibiría)/i.test(texto) || /(cuanto|cuánto)\s+(tengo que |debo |debe |deberia |debería |tendria |tendría |seria |sería |hay que |necesito )*(depositar|enviar|mandar|poner|dar)/i.test(texto);
-// The customer only acknowledges (ok/perfecto/gracias): do not repeat what was already confirmed.
-const soloAcuse = /^(ok|okay|perfecto|gracias|listo|de acuerdo|bien|dale|👍)[.! ]*$/i.test(texto);
-// (368) NO RE-ASK: the bot already asked for a datum less than 30 minutes ago and the customer only acknowledged it
-// ("ok", "aa ok", "gracias", "en un momento"...) or wrote something that does not touch it. Asking again is the repetition
-// measured on 2026-10-30..11-13 (conv 9ea48754: "Ok" and "Aa ok" were each answered with another ask).
-const ultimoPedido = (repeticion && repeticion.ultimo_pedido_bot && typeof repeticion.ultimo_pedido_bot === 'object') ? repeticion.ultimo_pedido_bot : null;
-const lineasCliente = texto.split(/\n+/).map(l => l.trim()).filter(Boolean);
-const ACUSE_LINEA = /^(?:(?:a+h*\s+)?(?:ok(?:ey|ay)?|dale|gracias|muchas gracias|listo|vale|bien|perfecto|si|sí|ya|de acuerdo|en un momento|un momento|ahorita|ya te (?:lo|los|la|las) (?:paso|mando|envio|envío)|👍)[\s.,!]*)+$/i;
-const soloAcuseLote = lineasCliente.length > 0 && lineasCliente.every(l => ACUSE_LINEA.test(l));
-const TEMAS_PEDIDO = /tarjeta|celular|tel[eé]fono|n[uú]mero|nombre|direcci[oó]n|carnet|foto|cuenta|beneficiari/i;
-const datoNuevo = !!(s.tarjeta || s.celular || s.comprobante || (s.tarjetas || []).length || (s.celulares || []).length);
-const tocaElDato = datoNuevo || /\d{6,}/.test(texto) || /^\[/m.test(texto) || TEMAS_PEDIDO.test(texto);
-const pedidoReciente = !!(ultimoPedido && typeof ultimoPedido.texto === 'string' && ultimoPedido.texto && typeof ultimoPedido.hace_min === 'number' && ultimoPedido.hace_min < 30);
-const noRepetirPedido = pedidoReciente && !datoNuevo && (soloAcuseLote || (TEMAS_PEDIDO.test(ultimoPedido.texto) && !tocaElDato));
-if (noRepetirPedido) {
-  notas.push('NO REPITAS LA PETICION: hace ' + ultimoPedido.hace_min + ' min ya le pediste esto al cliente ("' + ultimoPedido.texto.slice(0, 160) + '") y ' + (soloAcuseLote ? 'ahora solo acuso recibo' : 'ahora escribe de otra cosa') + '. PROHIBIDO pedirselo otra vez en este mensaje, ni con otras palabras. ' + (soloAcuseLote ? 'Si no hay nada nuevo que responder, contesta con un acuse muy corto (una frase) o no anadas nada.' : 'Responde solo a lo que pregunta ahora, en 1-2 frases.') + ' Si mas adelante manda el dato, lo confirmas como siempre.');
+const huboRespuestaAgente = Array.isArray(ctx.cierra_cortesia) && Number(ctx.cierra_cortesia.length) < Number(ctx.mensajes_cliente || 0);
+if (Number(ctx.mensajes_cliente) > 1 && !pideCotizacion && (huboRespuestaAgente || ctx.tiene_beneficiario)) {
+  notas.push('TURNO DE SEGUIMIENTO (BREVEDAD): NO re-listes la cotizacion, las tasas, los minimos ni la tabla; NO repitas el desglose ni la pregunta anterior. Responde solo a lo nuevo en 1-2 frases, sin tabla. Pide SOLO el dato que falta, por ejemplo "la tarjeta" o "el celular"; PROHIBIDO "los datos de quien recibe" o pedir el paquete entero. Si el cliente pide confirmacion, di el total y el dato que falta, sin "Total a depositar".');
 }
-if (cotizacionPrevia && !pideCotizacion) {
-  notas.push('TURNO DE SEGUIMIENTO (BREVEDAD): NO re-listes la cotizacion, las tasas, los minimos ni la tabla; NO repitas el desglose ni la pregunta anterior. Responde solo a lo nuevo en 1-2 frases, sin tabla. ' + (noRepetirPedido ? 'NO pidas ningun dato en este mensaje (ya se pidio hace poco; ver la nota NO REPITAS LA PETICION).' : 'Pide SOLO el dato que falta, por ejemplo "la tarjeta" o "el celular"; PROHIBIDO "los datos de quien recibe" o pedir el paquete entero. Si el cliente pide confirmacion, di el total y el dato que falta, sin "Total a depositar".') + '');
-}
-// (T5, 2026-11-13) DECLARACION PENDIENTE. ctx.declaracion_pendiente comes from the database (cerebro_declaracion_pendiente): the customer asked
-// for servicio_actual and a DIFFERENT service was quoted in the same turn, but it is unclear whether he wants both. The bot asks once; this
-// question wins over re-asking pending data. Not shown when the batch already answers it: it names the pending service (data or yes/no about it)
-// or is a bare "no". A bare "si" gets the confirm variant. Without the field (or with an incomplete one) nothing changes.
-const gDecl = (ctx && ctx.declaracion_pendiente && typeof ctx.declaracion_pendiente === 'object') ? ctx.declaracion_pendiente : null;
-if (gDecl && gDecl.servicio && gDecl.servicio_actual && Number(gDecl.monto_gyd) > 0 && Number(gDecl.monto_actual_gyd) > 0) {
-  const dSrv = String(gDecl.servicio), dAct = String(gDecl.servicio_actual);
-  const dEsc = dSrv.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const dNombra = new RegExp('(^|[^a-z0-9])' + dEsc + '([^a-z0-9]|$)', 'i').test(texto);
-  const dNo = /^\s*(no|nop|nel|no gracias|no, gracias)[\s.!]*$/i.test(texto);
-  const dSi = /^\s*(si|sí|sii+|claro|dale|ok si|si por favor|sí por favor)[\s.!]*$/i.test(texto);
-  const dPartes = dAct + ' ' + g82N(gDecl.monto_actual_gyd) + ', ' + dSrv + ' ' + g82N(gDecl.monto_gyd);
-  if (!dNombra && !dNo) {
-    notas.push('DECLARACION PENDIENTE: el cliente pidio ' + dAct + ' (' + g82N(gDecl.monto_actual_gyd) + ' GYD) y se cotizo ' + dSrv + ' (' + g82N(gDecl.monto_gyd) + ' GYD), pero no esta claro que quiera ambos. '
-      + (dSi
-        ? 'El cliente acaba de decir que si: llama repartir_envio con ambas partes ("' + dPartes + '") y confirmaselo; NO vuelvas a preguntar.'
-        : 'PREGUNTA al cliente si tambien quiere ' + dSrv + '. Esta pregunta tiene prioridad sobre pedir datos pendientes: en este mensaje haz UNA sola pregunta, esta, y no pidas ningun otro dato. Si dice que si, llama repartir_envio con ambas partes ("' + dPartes + '"); si dice que no, no registres nada de ' + dSrv + '.'));
-  }
-}
+// La invitacion al grupo la envia el webhook como mensaje interactivo (CTA URL) en el primer mensaje del
+// cliente (2026-11-24). El Decisor ya no agrega el texto ni el enlace.
 // (gate 83, 2026-10-02) MONTO DE DESTINO: an amount with the destination currency attached is what the
 // beneficiary RECEIVES, whatever the verb (owner: "si el cliente dice que quiere recibir X en una moneda, eso
 // lleva calculo inverso"). Production test 2026-10-02 13:03 UTC (exec 304592): "quiero enviar 15 mil CUP" was
@@ -653,26 +668,49 @@ if (g83Destinos.length === 1) {
       + ' desde 1,000 USD tienen otra tarifa (llama de nuevo con via=clasica o via=tropical si la elige). Dila y pregunta por cual lo quiere (en efectivo la tasa es otra).') + ' PROHIBIDO calcular_usd_desde_gyd con ese numero.');
   }
 }
-// DIRECCION DEL CALCULO: la decide el CODIGO leyendo lo que pregunta el cliente,
-// para no pedirle al modelo que delibere sobre que tool usar.
-// Origen SIEMPRE es GYD (o MXN/USD); destino SIEMPRE CUP. Nadie envia CUP.
+// LADO DEL MONTO: el CODIGO decide de que lado de la cotizacion esta la cifra, leyendo lo que
+// pregunta el cliente, para no pedirle al modelo que delibere. Eso SI es deducible de la frase.
+//
+// Lo que el codigo NO puede decidir es la MONEDA DE DESTINO. El cliente deposita siempre GYD, pero
+// lo que RECIBE quien recibe lo ELIGE el, y hay varias vias: tarjeta en pesos cubanos, Zelle,
+// Clasica, Tropical, efectivo en Cuba, Mexico. Hasta el 18-oct-2026 esta nota asumia CUP y DICTABA
+// la frase ("Por *X GYD* llegan *Y CUP* a Cuba."), que es exactamente lo que el bot repetia en los
+// casos de oro reg-27065 y reg-28021 — y contradecia, en el MISMO contexto, a la nota de mas abajo
+// "TODAVIA NO SE SABE POR QUE VIA RECIBE". El comentario que presidia este bloque ("destino SIEMPRE
+// CUP") era la premisa de cuando el negocio se probaba y solo habia una via.
+// Principio del dueno: "No adivines. Para cotizar hay que saber que quiere el cliente: si no lo
+// sabes, preguntas."
+const rielOp = R ? rielR : (ctx.riel_operacion ? String(ctx.riel_operacion) : null);
 try {
   const t = texto.toLowerCase();
   const pideLlegada = /(cuanto|cuánto|que|qué)\s+(le\s+)?(llega|llegan|llegaria|llegaría|llegarian|llegarían|recibe|reciben|recibiria|recibiría)/.test(t) || /(llega|llegan|recibe)\s+(a\s+cuba|alla|allá)/.test(t);
   const pideDeposito = /(cuanto|cuánto)\s+(tengo que |debo |debe |deberia |debería |tendria |tendría |seria |sería |hay que |necesito )*(depositar|enviar|mandar|poner|dar)/.test(t) || /para que (le )?(lleguen|llegue|reciba|reciban)/.test(t) || /quiero que (le )?(lleguen|llegue|reciba)/.test(t);
   const numeros = (texto.replace(/(?<=\d)[ ,.](?=\d)/g, '').match(/\b\d{3,7}\b/g) || []);
   const mil = /(\d+)\s*(mil|k)\b/i.test(t);
-  const pesosSinApellido = /\b\d+(?:[.,]\d+)?\s*(mil|k)?\s*pesos\b/i.test(texto) && !/pesos\s+cubanos?/i.test(texto) && !/pesos\s+(guyaneses|gy|gyd)/i.test(texto);
-  const PESOS_GYD = ' El cliente dijo "X pesos" sin apellido: son GYD que DEPOSITA (minimo 5,000 GYD); NO preguntes CUP vs GYD ni uses calcular_inverso.';
   if (!g83Destinos.length && (pideLlegada || pideDeposito) && (numeros.length || mil)) {
-    if (pideDeposito && !pideLlegada) {
-      notas.push('CALCULO A HACER (ya resuelto por el sistema, no lo replantees): el cliente pide que LLEGUEN ese monto a Cuba, o sea es el monto de DESTINO en CUP. Usa calcular_inverso con ese numero. Al responder di: "Para que lleguen *X CUP* necesita depositar *Y GYD*."');
-    } else if (pideLlegada) {
-      notas.push('CALCULO A HACER (ya resuelto por el sistema, no lo replantees): el cliente pregunta CUANTO LLEGA, o sea el monto que dijo es lo que EL DEPOSITA, en GYD, aunque la transcripcion diga otra moneda. Usa calcular_envio con ese numero. Al responder di: "Por *X GYD* llegan *Y CUP* a Cuba."' + (pesosSinApellido ? PESOS_GYD : ''));
+    // Las vias de REMESA y su calculador en cada sentido. Las otras operaciones (recarga, combo,
+    // visa, saldo) no se cotizan asi: sus propias notas son duenas de sus montos.
+    const VIAS = {
+      cuban_card: { nombre: 'la tarjeta en pesos cubanos (CUP)', deposita: 'calcular_envio con ese numero', destino: 'calcular_inverso con ese numero' },
+      zelle: { nombre: 'Zelle', deposita: 'calcular_usd_desde_gyd con via=zelle', destino: 'calcular_usd con via=zelle' },
+      clasica: { nombre: 'la tarjeta Clasica', deposita: 'calcular_usd_desde_gyd con via=clasica', destino: 'calcular_usd con via=clasica' },
+      tropical: { nombre: 'la tarjeta Tropical', deposita: 'calcular_usd_desde_gyd con via=tropical', destino: 'calcular_usd con via=tropical' },
+      efectivo_usd: { nombre: 'efectivo en Cuba', deposita: "consultar_servicio('efectivo_usd') y SOLO lo que devuelva, que tiene su propia tasa", destino: "consultar_servicio('efectivo_usd') y SOLO lo que devuelva, que tiene su propia tasa" },
+      mexico: { nombre: 'la entrega en Mexico', deposita: 'calcular_usd_desde_gyd con via=mexico', destino: 'calcular_usd con via=mexico' },
+    };
+    const esDestino = pideDeposito && !pideLlegada;
+    const pesosSinApellido = /\b\d+(?:[.,]\d+)?\s*(mil|k)?\s*pesos\b/i.test(texto) && !/pesos\s+cubanos?/i.test(texto) && !/pesos\s+(guyaneses|gy|gyd)/i.test(texto);
+    const via = rielOp ? VIAS[rielOp] : (pesosSinApellido && !esDestino ? VIAS.cuban_card : null);
+    const lado = esDestino
+      ? 'el cliente pide que LLEGUEN ese monto, o sea es el monto de DESTINO, NO lo que deposita'
+      : 'el cliente pregunta CUANTO LLEGA, o sea el monto que dijo es lo que EL DEPOSITA, en GYD, aunque la transcripcion diga otra moneda';
+    if (!rielOp || via) {
+      const base = 'LADO DEL MONTO (lo resolvio el sistema, no lo replantees): ' + lado + '. ';
+      notas.push(via
+        ? base + 'La via de esta operacion ya esta elegida: ' + via.nombre + '. Cotiza con ' + (esDestino ? via.destino : via.deposita) + '.'
+          + (pesosSinApellido && !esDestino ? ' El cliente dijo "X pesos" sin apellido: son GYD que DEPOSITA (minimo 5,000 GYD); NO preguntes CUP vs GYD ni uses calcular_inverso.' : '')
+        : base + 'La VIA NO SE SABE: nadie ha dicho por donde recibe quien recibe, y hay varias. PROHIBIDO asumir una y PROHIBIDO dar una cifra todavia. Pregunta primero en que moneda quiere que le llegue y, cuando lo diga, cotiza con la herramienta de ESA via.');
     }
-  } else if (!g83Destinos.length && pesosSinApellido && !pideDeposito && (!ctx.riel_operacion || String(ctx.riel_operacion) === 'cuban_card')) {
-    // "X pesos" sin apellido en una sola remesa: GYD que DEPOSITA, por la via de la tarjeta en CUP.
-    notas.push('CALCULO A HACER (ya resuelto por el sistema, no lo replantees): la via es CUP (tarjeta en pesos) y el monto que dijo es lo que EL DEPOSITA, en GYD. Usa calcular_envio con ese numero. Al responder di: "Por *X GYD* llegan *Y CUP* a Cuba."' + PESOS_GYD);
   }
 } catch (e) {}
 
@@ -688,9 +726,6 @@ const ce = (ctx.cierre_especial && typeof ctx.cierre_especial === 'object') ? ct
 const hoyCerrado = ce.hoy_motivo || null;
 const proximoHabil = ce.proximo_habil || null;
 const avisoCierre = ce.proximo_cierre || null;
-// Turno con deposito o transferencia: comprobante, envio por verificar o listo para transferir, o el cliente los nombra.
-const turnoConDeposito = !!s.comprobante || !!(h && (h.etapa_envio_abierto === 'Por verificar' || h.etapa_envio_abierto === 'Lista para transferir')) || /deposit|transfer|comprobante|transid/i.test(texto);
-const LINEA_HORARIO_OBLIGATORIA = turnoConDeposito && !horarioYaDicho ? ' OBLIGATORIO: este turno trata de un deposito o una transferencia, asi que tu respuesta DEBE incluir la linea del horario: "queda registrado y se procesa a partir de las ' + HORA_ABRE_TXT + ' (hora de Guyana)". Sin esa linea la respuesta esta incompleta.' : '';
 const abierto = diaGy !== 0 && minGy >= HORA_ABRE_MIN && minGy < HORA_CIERRA_MIN && !hoyCerrado;
 // PROXIMO A CERRAR va PRIMERO y NO depende de `abierto`: lo calcula el SQL de
 // `Contexto conversacion` con el reloj de la BASE y la clave de configuracion
@@ -701,14 +736,12 @@ const abierto = diaGy !== 0 && minGy >= HORA_ABRE_MIN && minGy < HORA_CIERRA_MIN
 // Si por desfase de relojes llegaran los dos a la vez, gana este: los dos dicen
 // "sigue atendiendo pero no prometas la transferencia", asi que el fallo es benigno.
 if (ctx.por_cerrar && !hoyCerrado) {
-  notas.push('PROXIMO A CERRAR: hoy ya vamos cerrando (' + hora + ' en Guyana; se cierra a las ' + HORA_CIERRA_TXT + '). SIGUE ATENDIENDO CON NORMALIDAD: cotiza, pide los datos, registra el deposito y confirma que esta verificado, igual que siempre. Lo UNICO que cambia es la promesa de la TRANSFERENCIA: PROHIBIDO decir "en breve" o "enseguida", porque hoy ya no sale. Di en UNA sola linea natural que su envio queda registrado y se procesa a partir de las ' + HORA_ABRE_TXT + ' (hora de Guyana) del siguiente dia habil.' + (proximoHabil ? ' El siguiente dia habil es ' + proximoHabil + (avisoCierre ? ' (' + avisoCierre + '): dilo asi y avisale de ese cierre en la misma linea.' : '.') : ' Si hoy es sabado, el siguiente dia habil es el LUNES, porque el domingo esta cerrado.'));
-} else if ((hoyCerrado || !abierto) && horarioYaDicho) {
-  notas.push('FUERA DE HORARIO (YA AVISADO HOY): NO repitas que estamos fuera de horario, ni la hora de apertura, ni "queda registrado y se procesa a partir de las ' + HORA_ABRE_TXT + '": ya se lo dijiste hoy en esta conversacion. Atiende normal: cotiza, registra y responde igual que siempre. Solo si el cliente pregunta cuando se hace la transferencia, contestale en una frase. PROHIBIDO decir "en breve" o "enseguida" para la transferencia, porque no se va a hacer hasta que abran.');
+  notas.push('PROXIMO A CERRAR: hoy ya vamos cerrando (' + hora + ' en Guyana; se cierra a las ' + HORA_CIERRA_TXT + '). SIGUE ATENDIENDO CON NORMALIDAD: cotiza, pide los datos, registra el deposito y confirma que esta verificado, igual que siempre. Lo UNICO que cambia es la promesa de la TRANSFERENCIA: PROHIBIDO decir "en breve" o "enseguida", porque hoy ya no sale. Di en UNA sola linea natural que, una vez hecho su servicio, se le notifica por aca. PROHIBIDO prometer hora, dia, "enseguida" o "a primera hora".' + (proximoHabil ? ' El siguiente dia habil es ' + proximoHabil + (avisoCierre ? ' (' + avisoCierre + '): dilo asi y avisale de ese cierre en la misma linea.' : '.') : ' Si hoy es sabado, el siguiente dia habil es el LUNES, porque el domingo esta cerrado.'));
 } else if (hoyCerrado) {
   const diaHoyTxt = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'][diaGy];
-  notas.push('FUERA DE HORARIO: HOY NO SE TRABAJA EN TODO EL DIA (' + hoyCerrado + '; ' + hora + ' en Guyana). Agrega UNA sola linea natural avisandolo y SIGUE ATENDIENDO NORMAL: cotiza, registra y responde igual que siempre. Dilo asi o casi igual (frase del dueno): "Hoy ' + diaHoyTxt + ' no estamos trabajando ' + hoyCerrado + '; por aqui le atendemos igual y lo pendiente queda registrado y se procesa ' + (proximoHabil || 'el proximo dia habil') + ' a partir de las ' + HORA_ABRE_TXT + ' (hora de Guyana)." PROHIBIDO decir que no puedes atender. PROHIBIDO decir "en breve" o "enseguida".' + LINEA_HORARIO_OBLIGATORIA);
+  notas.push('FUERA DE HORARIO: HOY NO SE TRABAJA EN TODO EL DIA (' + hoyCerrado + '; ' + hora + ' en Guyana). Agrega UNA sola linea natural avisandolo y SIGUE ATENDIENDO NORMAL: cotiza, registra y responde igual que siempre. Dilo asi o casi igual: "Hoy ' + diaHoyTxt + ' no estamos trabajando ' + hoyCerrado + '; por aqui le atendemos igual y, una vez hecho su servicio, se le notifica por aca." PROHIBIDO prometer dia u hora. PROHIBIDO decir que no puedes atender. PROHIBIDO decir "en breve" o "enseguida".');
 } else if (!abierto) {
-  notas.push('FUERA DE HORARIO: ahora mismo el negocio esta cerrado (' + hora + ' en Guyana). Agrega UNA sola linea natural avisando de que estamos fuera de horario y SIGUE ATENDIENDO NORMAL: cotiza, registra y responde igual que siempre. El horario real es de lunes a sabado de ' + HORA_ABRE_TXT + ' a ' + HORA_CIERRA_TXT + ' hora de Guyana, y los domingos cerrado. PROHIBIDO inventarse otros horarios o decir que no se puede atender. Y OJO CON LO QUE PROMETES: PROHIBIDO decir "en breve" o "enseguida" para la transferencia, porque no se va a hacer hasta que abran. Di que queda registrado y se procesa a partir de las ' + HORA_ABRE_TXT + ' (hora de Guyana).' + (avisoCierre ? ' OJO: ' + avisoCierre + ', asi que abrimos ' + proximoHabil + ': di que queda registrado y se procesa ' + proximoHabil + ' a partir de las ' + HORA_ABRE_TXT + ' (hora de Guyana) y avisale de ese cierre en la misma linea.' : '') + LINEA_HORARIO_OBLIGATORIA);
+  notas.push('FUERA DE HORARIO: ahora mismo el negocio esta cerrado (' + hora + ' en Guyana). Agrega UNA sola linea natural avisando de que estamos fuera de horario y SIGUE ATENDIENDO NORMAL: cotiza, registra y responde igual que siempre. El horario real es de lunes a sabado de ' + HORA_ABRE_TXT + ' a ' + HORA_CIERRA_TXT + ' hora de Guyana, y los domingos cerrado. PROHIBIDO inventarse otros horarios o decir que no se puede atender. Y OJO CON LO QUE PROMETES: estando cerrado NO digas "en breve" ni "enseguida" para la transferencia, porque no se va a hacer hasta que abran. Di que, una vez hecho su servicio, se le notifica por aca; PROHIBIDO prometer hora de apertura o "en cuanto abramos" como si fuera una promesa de entrega.' + (avisoCierre ? ' OJO: ' + avisoCierre + ', asi que abrimos ' + proximoHabil + ': di que se hace ' + proximoHabil + ' a partir de las ' + HORA_ABRE_TXT + ' y avisale de ese cierre en la misma linea.' : ''));
 } else {
   // ANCLA POSITIVA DE HORARIO (14-ago-2026). Hasta hoy este if/else-if no tenia
   // rama para "abierto": cuando el negocio estaba abierto el contexto NO decia
@@ -733,93 +766,45 @@ if (ctx.por_cerrar && !hoyCerrado) {
 const aus = (ce.ausencia && typeof ce.ausencia === 'object') ? ce.ausencia : null;
 if (aus && aus.motivo && aus.hasta_texto && abierto) {
   if (h && h.primer_del_dia) {
-    notas.push('AUSENCIA TEMPORAL: ahora mismo los encargados no estan disponibles (' + aus.motivo + '); regresan ' + aus.hasta_texto + ' hora de Guyana. Los ausentes son LOS ENCARGADOS, no tu: tu sigues aqui. Agrega UNA sola linea natural avisandolo y SIGUE ATENDIENDO NORMAL: cotiza, pide los datos, registra y responde igual que siempre. Dilo asi o casi igual: "Ahora mismo los encargados no estan disponibles ' + aus.motivo + '; regresan ' + aus.hasta_texto + '. Por aqui le seguimos atendiendo y lo suyo queda registrado y se procesa a partir de que regresen." PROHIBIDO decir que no puedes atender. PROHIBIDO decir "en breve" o "enseguida" para la transferencia antes de que regresen.');
+    notas.push('AUSENCIA TEMPORAL: ahora mismo los encargados no estan disponibles (' + aus.motivo + '); regresan ' + aus.hasta_texto + ' hora de Guyana. Los ausentes son LOS ENCARGADOS, no tu: tu sigues aqui. Agrega UNA sola linea natural avisandolo y SIGUE ATENDIENDO NORMAL: cotiza, pide los datos, registra y responde igual que siempre. Dilo asi o casi igual: "Ahora mismo los encargados no estan disponibles ' + aus.motivo + '; regresan ' + aus.hasta_texto + '. Por aqui le seguimos atendiendo y lo suyo se hace en cuanto ellos regresen." PROHIBIDO decir que no puedes atender. PROHIBIDO decir "en breve" o "enseguida" para la transferencia antes de que regresen.');
   } else {
     // The full notice was already given today; only the guard remains. This is the root fix for
     // the repeated away notice measured on 2026-10-25/26.
     notas.push('AUSENCIA YA AVISADA HOY: NO repitas que los encargados no estan disponibles, ni el motivo, ni la hora de regreso. Si el cliente pregunta si hay posibilidad hoy, di en UNA frase "Hoy no se lo puedo prometer" o "no depende de mi", sin repetir el motivo. Si el deposito ya esta verificado, dilo; no prometas una hora exacta. Si no pregunta, atiende normal y no menciones la ausencia.');
   }
 }
-if (s.multi_beneficiario) {
+// (2026-11-30) MEZCLA ZELLE + TARJETA: la llena el bot por partes y el plan se arma antes
+// del deposito con repartir_envio, igual que el envio mixto que ya funciona (277/369). Esta
+// nota va ANTES de la cadena de beneficiario: con una tarjeta de 16 digitos la cadena toma su
+// rama (y con varias tarjetas la rama de varios beneficiarios) y la nota se perdia.
+const mezclaZelle = !!(s.datos_zelle && !zelleVarios && (tarjetaCtx || celularCtx));
+if (mezclaZelle && !borrador) {
+  const cuentaMezcla = [s.zelle_nombre ? 'nombre ' + s.zelle_nombre : null,
+                        s.zelle_celular ? 'celular de EEUU ' + s.zelle_celular : null,
+                        s.zelle_correo ? 'correo ' + s.zelle_correo : null].filter(Boolean).join(' y ');
+  notas.push('MEZCLA DE VIAS EN EL MISMO ENVIO: llegaron datos de Zelle (' + cuentaMezcla + ') y TAMBIEN datos cubanos (tarjeta o celular). ESTO LO REGISTRAS TU, no lo pases a una persona, y en UNA sola llamada: llama registrar_envio con las DOS partes y los datos de cada destinatario: de Zelle, nombre y cuenta; de la parte cubana, SOLO tarjeta y celular (NUNCA nombre; el celular se pide siempre pero si el cliente no lo da se registra igual). NO pongas tu los montos: cada parte toma el monto de la cotizacion que ya diste; si mandas numeros, igual manda la cotizacion. La misma tool deja el plan y, si el deposito ya esta, lo reparte. Al confirmar, la parte cubana va con tarjeta y celular, sin nombre. Si responde ok=false, lee faltantes y pide exactamente eso. No uses modificar_operacion para esto. PROHIBIDO decir que quedo cubierto antes de que la tool devuelva ok. PROHIBIDO llamar derivar_humano por esta mezcla.');
+  toolsPendientes.push('registrar_envio con las dos partes y los datos de cada destinatario');
+}
+if (borrador) {
+  // Conversacion manejada por el borrador: su tabla y su nota sustituyen TODA la prosa legacy.
+  if (borrador.tabla) { notas.push(String(borrador.tabla)); }
+  notas.push(NOTA_BORRADOR);
+} else if (s.multi_beneficiario && !mezclaZelle) {
   const nt = (s.tarjetas || []).length;
-  // PAIRS BY ARRIVAL ORDER (2026-11-14, exec 739599; any order since 2026-11-15, owner: the bot must take the data in whatever
-  // order it comes). The raw batch (`Armar snapshot`) and the vision readings (`Parsear vision`) keep the arrival order.
-  //   * all the cards and then all the phones (or the reverse), same count: paired by position;
-  //   * any other order: a phone belongs to the card right before it, or else to the card right after it;
-  //   * what cannot be paired that way is NAMED, so the bot asks only about that card or that phone.
-  // A workflow without those nodes, or a batch whose order cannot be read, keeps the old note, which asks for everything.
-  const g375Orden = (() => {
-    try {
-      const tj = s.tarjetas || [], ce = s.celulares || [];
-      if (tj.length < 2 || tj.length > 3) return null;
-      const eventos = $('Armar snapshot').first().json.eventos || [];
-      let vis = [];
-      try { vis = $('Parsear vision').all().map((i) => i.json); } catch (e) {}
-      const sec = [], vistos = new Set();
-      const anota = (tipo, v) => { if (v && !vistos.has(v)) { vistos.add(v); sec.push({ tipo, v, par: null }); } };
-      for (const ev of eventos) {
-        if (ev.tipo === 'text') {
-          const dig = String(ev.contenido ?? '').replace(/(?<=\d)[ \t\-_.  ]+(?=\d)/g, '');
-          for (const m of dig.matchAll(/\d+/g)) {
-            const r = m[0];
-            const t16 = tj.find((x) => r === x);
-            const c8 = ce.find((x) => r === x || ((r.length === 10 || r.length === 11) && /^(53|053)/.test(r) && r.endsWith(x)));
-            if (t16) anota('T', t16); else if (c8) anota('C', c8);
-          }
-        } else {
-          const v = vis.find((x) => x && x.wamid && x.wamid === ev.whatsapp_message_id);
-          if (!v) continue;
-          const t16 = String(v.numero_tarjeta ?? '').replace(/\D/g, '');
-          if (tj.includes(t16)) anota('T', t16);
-          const c8 = String(v.celular ?? '').replace(/\D/g, '').slice(-8);
-          if (ce.includes(c8)) anota('C', c8);
-        }
-      }
-      const T = sec.filter((x) => x.tipo === 'T'), C = sec.filter((x) => x.tipo === 'C');
-      if (T.length !== tj.length || C.length !== ce.length) return null;   // the order of some datum could not be read
-      const forma = sec.map((x) => x.tipo).join('');
-      if (/^T+C+$/.test(forma) || /^C+T+$/.test(forma)) {
-        if (T.length === C.length) T.forEach((x, k) => { x.par = C[k].v; C[k].par = x.v; });
-      } else {
-        sec.forEach((x, k) => {
-          if (x.tipo !== 'C') return;
-          const ant = sec[k - 1], sig = sec[k + 1];
-          const libre = (y) => y && y.tipo === 'T' && !y.par;
-          const due = libre(ant) ? ant : (libre(sig) ? sig : null);
-          if (due) { due.par = x.v; x.par = due.v; }
-        });
-      }
-      return {
-        pares: T.filter((x) => x.par).map((x) => ({ tarjeta: x.v, celular: x.par })),
-        sinCelular: T.filter((x) => !x.par).map((x) => x.v),
-        sinDueno: C.filter((x) => !x.par).map((x) => x.v),
-      };
-    } catch (e) { return null; }
-  })();
-  if (g375Orden && g375Orden.pares.length) {
-    const lista = g375Orden.pares.map((p, k) => (k + 1) + ') tarjeta ' + p.tarjeta + ' con celular ' + p.celular).join('; ');
-    const resto = (g375Orden.sinCelular.length ? ' Sin celular todavia: tarjeta ' + g375Orden.sinCelular.join(', ') + (g375Orden.sinDueno.length ? '' : '; pide SOLO ese celular.') : '')
-      + (g375Orden.sinDueno.length ? ' Celular sin dueno claro: ' + g375Orden.sinDueno.join(', ') + '; pregunta SOLO de cual tarjeta es ese celular.' : '');
-    notas.push('ENVIO A VARIOS BENEFICIARIOS: el cliente dio ' + nt + ' tarjetas y, por el orden en que llegaron, ya se sabe de quien es cada celular: ' + lista + '.' + resto + ' PROHIBIDO preguntar o volver a pedir un celular que ya esta emparejado en esta lista. NO se registro nada automaticamente. ESTO LO ATIENDES TU: NO llames derivar_humano. Llama registrar_reparto_multiple YA con cada tarjeta Y su celular (cadena vacia en lo que falte) y otra vez con cada dato nuevo; pide SOLO lo que la herramienta diga que FALTA, UNA pregunta por mensaje. Al confirmar muestra cada persona con su Tarjeta y su Celular, para que el cliente lo corrija si alguno no es asi. Si el cliente quiere repartir entre MAS DE 3 personas, ahi si llama derivar_humano.');
-  } else if (g375Orden && g375Orden.sinDueno.length) {
-    notas.push('ENVIO A VARIOS BENEFICIARIOS: el cliente dio ' + nt + ' tarjetas (' + (s.tarjetas || []).join(', ') + ') y este celular sin decir de cual es (' + g375Orden.sinDueno.join(', ') + '). NO se registro nada automaticamente. ESTO LO ATIENDES TU: NO llames derivar_humano. Pregunta SOLO de cual tarjeta es ese celular (no lo vuelvas a pedir) y CUANTOS CUP recibe cada persona, UNA pregunta por mensaje. Llama registrar_reparto_multiple YA con las tarjetas (cadena vacia en lo que falte) y otra vez con cada dato nuevo; pide lo que la herramienta diga que FALTA. Si el cliente quiere repartir entre MAS DE 3 personas, ahi si llama derivar_humano.');
-  } else {
-    notas.push('ENVIO A VARIOS BENEFICIARIOS: el cliente dio ' + nt + ' tarjetas (' + (s.tarjetas || []).join(', ') + ')' + ((s.celulares || []).length ? ' y estos celulares (' + s.celulares.join(', ') + ')' : ' y ningun celular todavia') + '. NO se registro nada automaticamente. ESTO LO ATIENDES TU: NO llames derivar_humano. Faltan dos cosas y las pides con naturalidad, UNA pregunta por mensaje: el celular que corresponde a cada tarjeta, y CUANTOS CUP recibe cada persona. Llama registrar_reparto_multiple YA con lo que tengas (cadena vacia en lo que falte) y otra vez con cada dato nuevo; pide lo que la herramienta diga que FALTA. Si el cliente quiere repartir entre MAS DE 3 personas, ahi si llama derivar_humano.');
-  }
+  notas.push('ENVIO A VARIOS BENEFICIARIOS: el cliente dio ' + nt + ' tarjetas (' + (s.tarjetas || []).join(', ') + ')' + ((s.celulares || []).length ? ' y estos celulares (' + s.celulares.join(', ') + ')' : ' y ningun celular todavia') + '. NO se registro nada automaticamente. ESTO LO ATIENDES TU: NO llames derivar_humano. Faltan dos cosas y las pides con naturalidad, UNA pregunta por mensaje: el celular que corresponde a cada tarjeta, y CUANTOS CUP recibe cada persona. Llama registrar_envio YA con una parte por tarjeta y lo que tengas (sin monto_gyd si todavia no lo sabes) y otra vez con cada dato nuevo; pide lo que la herramienta diga que FALTA. Si el cliente quiere repartir entre MAS DE 3 personas, ahi si llama derivar_humano.');
   if (g82RepartoVigente) notas.push(g82NotaReparto());
 } else if (g82RepartoVigente) {
   notas.push(g82NotaReparto());
 } else if (tarjetaCtx && celularCtx && regBenDisponible && !cubanoRegistrado) {
-  notas.push('TARJETA Y CELULAR DETECTADOS PERO NO REGISTRADOS: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + '. Todavia NO estan guardados en el envio. Llama gestionar_beneficiario EN ESTE MISMO TURNO con esos datos y confirmaselos al cliente con la tarjeta y el celular COMPLETOS, uno por linea (Tarjeta: ... / Celular: ...), sin negrita. PROHIBIDO decir anotado sin haber llamado la herramienta.' + ' Muestra EXACTAMENTE estas lineas:' + String.fromCharCode(10) + 'Tarjeta: ' + tarjetaCtx + String.fromCharCode(10) + 'Celular: ' + celularCtx);
+  notas.push('TARJETA Y CELULAR DETECTADOS PERO NO REGISTRADOS: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + '. Todavia NO estan guardados en el envio. Llama registrar_envio EN ESTE MISMO TURNO con una parte para esa tarjeta y ese celular y confirmaselos al cliente con la tarjeta y el celular COMPLETOS en *negrita*. PROHIBIDO decir anotado sin haber llamado la herramienta.');
+  toolsPendientes.push('registrar_envio con una parte para la tarjeta "' + tarjetaCtx + '" y el celular "' + celularCtx + '"');
 } else if (tarjetaCtx && celularCtx) {
   if (soloAcuse) {
     notas.push('Beneficiario YA REGISTRADO automaticamente en el tablero: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + '. El cliente solo acusa recibo: responde en UNA frase corta confirmando que quedo registrado; NO repitas tarjeta ni celular si ya se confirmaron en el turno anterior.');
-  } else if (veniaDeAntes && !s.tarjeta && !s.celular) {
-    // Both came in earlier batches, so the pair was already confirmed. If one arrives in THIS batch the pair is
-    // complete for the first time and still owes the full confirmation below.
+  } else if (veniaDeAntes) {
     notas.push('Beneficiario YA REGISTRADO automaticamente en el tablero: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + ' (uno de los dos lo dio antes en esta misma conversacion; el sistema los junto). El beneficiario YA se confirmo en un turno anterior: NO repitas tarjeta ni celular; confirma solo lo nuevo (el deposito y/o el reparto).');
   } else {
-    notas.push('Beneficiario YA REGISTRADO automaticamente en el tablero: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + (veniaDeAntes ? ' (uno de los dos lo dio antes en esta misma conversacion; el sistema los junto)' : '') + '. NO llames gestionar_beneficiario (ya esta hecho, igual que el deposito). OBLIGATORIO: tu respuesta a ESTE lote DEBE incluir la confirmacion de estos datos con palabras, tarjeta y celular COMPLETOS, uno por linea (Tarjeta: ... / Celular: ...), sin negrita — aunque el lote traiga ademas un audio o texto hablando de otra cosa, la confirmacion va en el mismo mensaje. Responder solo al resto (un "aqui estoy pendiente" pelado) es un ERROR GRAVE. PROHIBIDO pedirle los datos del beneficiario: ya los dio.' + ' Muestra EXACTAMENTE estas lineas:' + String.fromCharCode(10) + 'Tarjeta: ' + tarjetaCtx + String.fromCharCode(10) + 'Celular: ' + celularCtx);
+    notas.push('Beneficiario YA REGISTRADO automaticamente en el tablero: tarjeta ' + tarjetaCtx + ' y celular ' + celularCtx + (veniaDeAntes ? ' (uno de los dos lo dio antes en esta misma conversacion; el sistema los junto)' : '') + '. NO llames registrar_envio para esto (ya esta hecho, igual que el deposito). OBLIGATORIO: tu respuesta a ESTE lote DEBE incluir la confirmacion de estos datos con palabras, tarjeta y celular COMPLETOS en *negrita* — aunque el lote traiga ademas un audio o texto hablando de otra cosa, la confirmacion va en el mismo mensaje. Responder solo al resto (un "aqui estoy pendiente" pelado) es un ERROR GRAVE. PROHIBIDO pedirle los datos del beneficiario: ya los dio.');
   }
 } else if (visaEnCurso) {
   notas.push('OPERACION EN CURSO: EXTENSION DE VISA, no remesa. NO hace falta ningun dato de destino: PROHIBIDO pedir tarjeta, celular, cuenta o datos de quien recibe. El cliente llena el formulario de la extension (https://acortar.link/extension_de_visa) y paga 5,000 GYD por persona por MMG, todo por adelantado; la captura del deposito la manda por aqui. Si confirma que quiere hacerla, llama abrir_extension_visa con cuantas personas. Despues de pagar, el equipo sube la aplicacion y le avisa.');
@@ -827,6 +812,8 @@ if (s.multi_beneficiario) {
   notas.push('OPERACION EN CURSO: COMBO DE COMIDA, no remesa. Por CADA combo hacen falta, del destinatario: nombre completo, telefono, direccion lo mas completa posible CON LA PROVINCIA (si la provincia llega aparte, guardala junto a la direccion), una referencia de como llegar o como es el lugar, y el monto de ESE combo en GYD (minimo 25,000 por combo; con varios combos, pregunta cuanto es para cada uno). Cada dato que de el cliente, escrito o por AUDIO, guardalo con registrar_destinatario_combo (una llamada por destinatario, con el numero de ese combo: 1, 2, 3... en el orden en que el cliente los dijo) y pide lo que te diga que falta. Pide en UN SOLO mensaje con TODO lo que falta de TODOS los combos (una linea corta por destinatario), nunca dato por dato. Si el cliente dice que un dato vale para varios combos (misma direccion, "sirve para ambos"), guardalo en CADA uno de esos combos: una llamada por numero de combo. PROHIBIDO pedir un telefono de contacto extra: solo el del destinatario. PROHIBIDO volver a pedir un dato que el cliente ya dio: si la herramienta no lo lista como falta, ya esta. PROHIBIDO pedir tarjeta. PROHIBIDO elegir o prometer productos: los elige una persona del equipo en una llamada DESPUES del pago.' + (comboCompleto ? ' Los datos del combo YA ESTAN COMPLETOS: no pidas mas datos de destino; si no ha pagado, pide el pago por MMG, todo por adelantado.' : ''));
 } else if (recargaEnCurso) {
   notas.push('OPERACION EN CURSO: RECARGA DE SALDO, no remesa. El unico dato de destino que hace falta es el NUMERO de telefono cubano a recargar. PROHIBIDO pedir tarjeta. PROHIBIDO pedir los datos de quien recibe. ' + (celularCtx ? ('El numero a recargar YA LO DIO: *' + celularCtx + '*. NO pidas mas datos de destino.') : 'Falta el NUMERO a recargar: pideselo.'));
+} else if (saldoEnCurso) {
+  notas.push('OPERACION EN CURSO: SALDO MOVIL, no remesa. Un solo numero cubano recibe todos los paquetes y NO lleva tarjeta. PROHIBIDO pedir tarjeta. ' + (celularCtx ? ('El numero YA LO DIO: *' + celularCtx + '*. Registralo con registrar_envio EN ESTE MISMO TURNO con una parte de servicio saldo y numeros_recarga con ese numero.') : 'Falta el NUMERO cubano: pideselo.'));
 } else {
   // ESPERA A UN TERCERO, TAMBIEN CON DATOS A MEDIAS (17-ago-2026).
   // `esperaTercero` se calcula arriba pero solo se consultaba en DOS de los tres
@@ -845,18 +832,17 @@ if (s.multi_beneficiario) {
     notas.push('EL CLIENTE DICE QUE ESTA ESPERANDO LOS DATOS DE QUIEN RECIBE: se los tiene que mandar otra persona. PROHIBIDO volver a pedirselos en este turno. PROHIBIDO preguntarle cuando se los mandan. Acusale recibo en UNA linea corta y dile que quedas pendiente. Nada mas.');
   } else {
   if (tarjetaCtx) { notas.push('Tarjeta cubana detectada: ' + tarjetaCtx + '. Falta el celular ESCRITO. OJO: si el cliente lo dicto en nota de voz, NO se lo pidas de nuevo — muestraselo por escrito y pide confirmacion (regla de numeros dictados). Solo si no lo ha dado de ninguna forma, pideselo.'); }
-  if (celularCtx && !rielEfectivo) { notas.push('Celular cubano detectado: ' + celularCtx + '. Falta la tarjeta ESCRITA. OJO: si el cliente la dicto en nota de voz, NO se la pidas de nuevo — muestrasela por escrito y pide confirmacion. Solo si no la ha dado de ninguna forma, pidesela.'); }
+  if (celularCtx) { notas.push('Celular cubano detectado: ' + celularCtx + '. Falta la tarjeta ESCRITA. OJO: si el cliente la dicto en nota de voz, NO se la pidas de nuevo — muestrasela por escrito y pide confirmacion. Solo si no la ha dado de ninguna forma, pidesela.'); }
   }
 
 // ZELLE: el beneficiario no recibe CUP en una tarjeta, recibe DOLARES.
 if (zelleVarios) {
-  notas.push('VARIAS CUENTAS ZELLE DETECTADAS: ' + zelleCuentas.join(', ') + '. NO registres ninguna todavía ni mezcles un nombre con un número. Confirma con el cliente, UNA por UNA, qué nombre va con cada cuenta y cuánto va a cada una; después registra cada cuenta por separado con registrar_beneficiario_zelle (posicion/agregar/monto). PROHIBIDO asumir que el primer nombre va con el primer número.');
+  notas.push('VARIAS CUENTAS ZELLE DETECTADAS: ' + zelleCuentas.join(', ') + '. NO registres ninguna todavía ni mezcles un nombre con un número. Confirma con el cliente, UNA por UNA, qué nombre va con cada cuenta y cuánto va a cada una; después registra cada cuenta por separado con registrar_envio (una parte de servicio zelle por cuenta, con su nombre y su zelle_cuenta). PROHIBIDO asumir que el primer nombre va con el primer número.');
 }
 if (s.datos_zelle && !zelleVarios) {
   const cuenta = [s.zelle_nombre ? 'nombre ' + s.zelle_nombre : null,
                   s.zelle_celular ? 'celular de EEUU ' + s.zelle_celular : null,
                   s.zelle_correo ? 'correo ' + s.zelle_correo : null].filter(Boolean).join(' y ');
-  // Zelle plus CUP in the same send: the Zelle note must not forbid the CUP part.
   const zelleMixto = /(resto|restante|rest|tarjeta|cup|moneda nacional|supervielle)/i.test(texto);
   // LO ACUMULADO, NO SOLO ESTE LOTE (17-ago-2026). Esta guarda preguntaba por
   // `s.tarjeta || s.celular` -el lote- mientras todo el bloque que la rodea usa
@@ -866,30 +852,17 @@ if (s.datos_zelle && !zelleVarios) {
   // 'PROHIBIDO pedirle tarjeta ni celular cubano', mas la tool de registro.
   // Ahora la misma mezcla se comporta igual venga del lote o de antes.
   if (tarjetaCtx || celularCtx) {
-    notas.push('MEZCLA DE VIAS EN EL MISMO ENVIO: llegaron datos de Zelle (' + cuenta + ') y TAMBIEN datos cubanos (tarjeta o celular). Eso lo atiende una persona: llama derivar_humano y no intentes resolverlo tu.');
+    // La nota de la mezcla ya se puso arriba (antes de la cadena de beneficiario), para que
+    // llegue tambien cuando la cadena toma la rama tarjeta+celular. Aqui no se repite.
   } else {
     // Desde la 077 el beneficiario de Zelle lo registra un NODO, igual que el
     // cubano, y ese nodo corre ANTES que esto. Si ya esta registrado, ordenar la
     // tool no sirve de nada y encima es una llamada mas que intentar — o sea, una
     // oportunidad mas de que salga el DSML. Solo se pide cuando no cuajo.
     if (!zelleRegistrado && zelleNomCtx && zelleCtaCtx) {
-      toolsPendientes.push('registrar_beneficiario_zelle con nombre "' + zelleNomCtx + '" y cuenta LITERAL "' + zelleCtaCtx + '"');
+      toolsPendientes.push('registrar_envio con una parte de servicio zelle: nombre "' + zelleNomCtx + '" y zelle_cuenta LITERAL "' + zelleCtaCtx + '"');
     }
-    // (2026-10-28) Show the data as exact lines, and never talk about the transfer while a datum is missing.
-    const lineasZelle = ['Cuenta Zelle anotada:']
-      .concat(zelleNomCtx ? ['Nombre: ' + zelleNomCtx] : [])
-      .concat(s.zelle_celular ? ['Celular: ' + s.zelle_celular] : [])
-      .concat(s.zelle_correo ? ['Correo: ' + s.zelle_correo] : [])
-      .concat(!s.zelle_celular && !s.zelle_correo && zelleCtaCtx ? ['Cuenta: ' + zelleCtaCtx] : [])
-      .join(String.fromCharCode(10));
-    const faltaZelle = !zelleNomCtx ? 'FALTA EL NOMBRE del titular' : (!zelleCtaCtx ? 'FALTA LA CUENTA (correo o celular de EEUU)' : '');
-    const zelleYaConfirmada = zelleRegistrado && !faltaZelle;
-    notas.push('DATOS DE ZELLE DETECTADOS: ' + cuenta + '. ' + (zelleMixto ? 'El cliente quiere ZELLE y ADEMAS el resto en CUP/tarjeta: NO le digas que no hay CUP ni le prohibas pedir la tarjeta; confirma la cuenta Zelle y pide la tarjeta y el celular de la parte CUP.' : 'Este cliente quiere ZELLE (no CUP ni tarjeta Clasica/Tropical). PROHIBIDO pedirle tarjeta ni celular cubano.')
-      // (2026-11-07) Registered in an earlier turn = already shown to the customer: a resent contact card must
-      // not repeat the "Cuenta Zelle anotada" block.
-      + (zelleYaConfirmada
-        ? ' ESA CUENTA YA ESTABA ANOTADA en el tablero y ya se la confirmaste antes: NO hay ninguna tool que llamar y NO repitas las lineas de la cuenta. Si hace falta, di solo "Esa cuenta ya la tengo anotada." y responde lo nuevo que diga el cliente.'
-        : ' Confirmaselos COPIADOS TAL CUAL, sin cambiar ni un caracter, uno por linea (Etiqueta: valor), sin negrita. El NOMBRE de la cuenta es OBLIGATORIO: si no lo ha dado, pideselo.' + (zelleRegistrado ? ' YA ESTA REGISTRADO EN EL TABLERO: NO hay ninguna tool que llamar para esto, solo confirmaselo con palabras.' : ' NO ESTA REGISTRADO TODAVIA. Llama registrar_beneficiario_zelle EN ESTE MISMO TURNO con lo que haya (el nombre y/o la cuenta, la cuenta LITERAL tal como esta aqui arriba) y pide lo que falte.') + (faltaZelle ? ' ' + faltaZelle + ': PROHIBIDO decir "una vez hecha su remesa", "le notificamos" ni hablar de cuando se hace: sin ese dato no se puede hacer. Termina con UNA sola pregunta, la de ese dato.' : '') + ' Muestra al cliente EXACTAMENTE estas lineas, cada una en su linea:' + String.fromCharCode(10) + lineasZelle));
+    notas.push('DATOS DE ZELLE DETECTADOS: ' + cuenta + '. ' + (zelleMixto ? "El cliente quiere ZELLE y ADEMAS el resto en CUP/tarjeta: NO le digas que no hay CUP ni le prohibas pedir la tarjeta; confirma la cuenta Zelle y pide la tarjeta y el celular de la parte CUP." : "Este cliente quiere ZELLE (no CUP ni tarjeta Clasica/Tropical). PROHIBIDO pedirle tarjeta ni celular cubano.") + ' Confirmaselos COPIADOS TAL CUAL, sin cambiar ni un caracter, en *negrita*. El NOMBRE de la cuenta es OBLIGATORIO: si no lo ha dado, pideselo.' + (zelleRegistrado ? ' YA ESTA REGISTRADO EN EL TABLERO: NO hay ninguna tool que llamar para esto, solo confirmaselo con palabras.' : ' NO ESTA REGISTRADO TODAVIA. Llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio zelle (el nombre y/o la zelle_cuenta, la cuenta LITERAL tal como esta aqui arriba) y pide lo que falte. NO pongas monto_gyd si el cliente no ha dicho cuanto envia: el monto solo puede ser el que el cliente dijo o el de una cotizacion, NUNCA el de un envio anterior ni una cifra inventada.'));
   }
 }
 }
@@ -950,40 +923,78 @@ if (s.comprobante && !s.comprobante_duplicado) {
   const sumables = !!s.comprobantes_sumables;
   const totalRafaga = Number(s.comprobantes_total ?? 0);
   const monedaRafaga = String(s.comprobante.moneda ?? 'GYD');
-  const splitDeMas = !!(R && R.reparto_pendiente && Array.isArray(R.reparto_pendiente.partes) && R.reparto_pendiente.partes.length >= 2);
-  const nomDeMas = (sv) => ({ cuban_card: 'cup', efectivo_usd: 'efectivo' }[String(sv)] || String(sv));
-  const listaDeMas = splitDeMas ? R.reparto_pendiente.partes.map((p) => nomDeMas(p.servicio) + ' ' + Number(p.monto_gyd)).join(', ') : '';
   const importeDudoso = estadoV === 'DESCONOCIDO' || alertasV.includes('no esta claro');
   // `datos` NO cambia: es el comprobante unico, igual que siempre. Meter aqui
   // la rafaga entera alteraba el texto de ramas que no tienen nada que ver
   // (ILEGIBLE, ya_reclamado...) y el banco lo saco en rojo. La rafaga solo la
   // necesita la rama del TOTAL, y se pone alli.
   const datos = JSON.stringify(s.comprobante);
+  // S4 (Marlene 4afda26a): a multi-part send (grouped operations) whose verified deposit is SHORT of the agreed total: reconcile the
+  // parts. If changing exactly one part by the difference gives a whole-USD amount (the part carries its USD), that is the proposal.
+  const reconPartes = (['verificado_incompleto', 'verificado_de_mas'].includes(veredicto))
+    ? (planR ? reconciliarPartes(planR.partes, depositado, true)
+             : reconciliarPartes(ctx.envio_mixto && Array.isArray(ctx.envio_mixto.partes) ? ctx.envio_mixto.partes : [], depositado, veredicto === 'verificado_incompleto'))
+    : null;
 
   if (varios && !(sumables && cruceOK)) {
-    notas.push('EL CLIENTE MANDO VARIOS COMPROBANTES EN LA MISMA RAFAGA y el sistema NO ha podido sumarlos y verificarlos automaticamente. No se ha dado por bueno ni uno solo. PROHIBIDO decir ninguna cifra. PROHIBIDO decir que el deposito fue recibido, verificado o confirmado. PROHIBIDO pedirle que los reenvie. Dile solo esto: que recibiste sus comprobantes, que una persona esta sumando el total y le confirma por aqui. El envio ya esta en Incidencia.');
+    notas.push('EL CLIENTE MANDO VARIOS COMPROBANTES EN LA MISMA RAFAGA y el sistema NO ha podido sumarlos y verificarlos automaticamente. No se ha dado por bueno ni uno solo. PROHIBIDO decir ninguna cifra. PROHIBIDO decir que el deposito fue recibido, verificado o confirmado. PROHIBIDO pedirle que los reenvie. Dile solo esto: que recibiste sus comprobantes, que una persona esta sumando el total y que le confirman en cuanto quede. El envio ya esta en Incidencia.');
   } else if (importeDudoso) {
     notas.push('COMPROBANTE ILEGIBLE. El importe NO se pudo leer con seguridad y el envio ya esta en Incidencia para que lo mire una persona. PROHIBIDO decir ninguna cifra. PROHIBIDO decir que el deposito fue recibido, verificado o confirmado. Dile solo esto: que recibiste su imagen, que no se lee bien, y que una persona la esta revisando. Si lo que mando no era un comprobante, pidele la captura del comprobante. Datos leidos, NO se los repitas al cliente: ' + datos);
+  } else if (reconPartes) {
+    notas.push(notaReconPartes(reconPartes, depositado, monedaRafaga, 'el banco verifico'));
   } else if (veredicto === 'verificado_incompleto') {
     notas.push('RECIBIDO Y VERIFICADO CONTRA EL BANCO, PERO EL ENVIO TODAVIA NO ESTA COMPLETO. El cliente dijo que iba a enviar *'
       + fmtG(objetivoEnvio) + ' ' + monedaRafaga + '* y hasta ahora lleva *' + fmtG(depositado) + ' ' + monedaRafaga
       + '*: FALTAN *' + fmtG(saldo) + ' ' + monedaRafaga + '*. Confirmale que recibiste lo que mando, DILE CUANTO LLEVA Y CUANTO FALTA con esas tres cifras exactas, y dile que quedas esperando el resto para completar el envio. PROHIBIDO sumar ni restar tu nada: las cifras ya vienen calculadas. PROHIBIDO decir que ya se le va a transferir. PROHIBIDO decir que el envio esta completo. PROHIBIDO pedirle que reenvie lo que ya mando.');
-  } else if (veredicto === 'verificado_de_mas' && splitDeMas) {
-    notas.push('EL CLIENTE DEPOSITO *' + fmtG(depositado) + ' ' + monedaRafaga + '* y ese dinero ES EXACTAMENTE el reparto ya calculado (' + listaDeMas + '). NO es un deposito de mas ni una incidencia: NO le digas que mando mas, que se equivoco o que un companero lo revisa. Llama repartir_envio con TODAS las partes ya calculadas y confirma solo lo que devuelva la tool; PROHIBIDO decir completo o que la transferencia sale antes de la tool.');
   } else if (veredicto === 'verificado_de_mas') {
-    notas.push('EL CLIENTE DEPOSITO MAS DE LO QUE DIJO QUE IBA A ENVIAR: dijo *'
+    // ENVIO MIXTO (255): the extra money is often a SECOND service the customer already asked for (Clasica + recarga on one
+    // deposit, f8b7779c). Same detectors as above (recarga|etecsa|cubacel, combo, visa|inmigraci) over this turn's text and the
+    // customer's recent texts, plus the database flags; the operation's own service never counts as the "other" one.
+    const previosDeMas = String(ctx.muestra_idioma || '') + ' ' + texto;
+    const propioDeMas = String(rielOp || '');
+    const otrosDeMas = [];
+    const nombreDeMas = { recarga: 'recarga', combo: 'combo de comida', visa: 'visa', saldo: 'saldo movil' };
+    if (R) {
+      // S4: the other services come from the resolved state (open operations and the declared intent), never from word lists.
+      const otros = (Array.isArray(R.operaciones) ? R.operaciones.map((o) => String(o.servicio || '')) : []).concat(declaradoR ? [declaradoR] : []);
+      otros.forEach((sv) => { if (sv && sv !== propioDeMas && nombreDeMas[sv] && !otrosDeMas.includes(nombreDeMas[sv])) { otrosDeMas.push(nombreDeMas[sv]); } });
+    } else {
+    if (propioDeMas !== 'recarga' && (ctx.recarga_en_curso || /recarga|etecsa|cubacel/i.test(previosDeMas))) { otrosDeMas.push('recarga'); }
+    if (propioDeMas !== 'combo' && (ctx.combo_en_curso || /combo/i.test(previosDeMas))) { otrosDeMas.push('combo de comida'); }
+    if (propioDeMas !== 'visa' && (ctx.visa_en_curso || /visa|inmigraci/i.test(previosDeMas))) { otrosDeMas.push('visa'); }
+    if (propioDeMas !== 'saldo' && /saldo\s+m.vil/i.test(previosDeMas)) { otrosDeMas.push('saldo movil'); }
+    }
+    // S6: the conversation already has a mixed send (ctx.envio_mixto, from `Contexto conversacion`): never "mando de mas".
+    const mixtoDeMas = !!(ctx.envio_mixto && Array.isArray(ctx.envio_mixto.partes) && ctx.envio_mixto.partes.length > 1);
+    const splitDeMas = !!(R && R.reparto_pendiente && Array.isArray(R.reparto_pendiente.partes) && R.reparto_pendiente.partes.length >= 2);
+    const nomDeMas = (sv) => ({ cuban_card: 'cup', efectivo_usd: 'efectivo' }[String(sv)] || String(sv));
+    const listaDeMas = splitDeMas ? R.reparto_pendiente.partes.map((p) => nomDeMas(p.servicio) + ' ' + Number(p.monto_gyd)).join(', ') : '';
+    if (splitDeMas) {
+      notas.push('EL CLIENTE DEPOSITO *' + fmtG(depositado) + ' ' + monedaRafaga + '* y ese dinero ES EXACTAMENTE el reparto ya calculado (' + listaDeMas + '). NO es un deposito de mas ni una incidencia: NO le digas que mando mas, que se equivoco o que un companero lo revisa. Llama registrar_envio con TODAS las partes y los datos de cada destinatario (los montos vienen de la base) y confirma solo lo que devuelva la tool; PROHIBIDO decir completo o que la transferencia sale antes de la tool.');
+    } else if (mixtoDeMas) {
+      notas.push('EL CLIENTE DEPOSITO MAS DE LO QUE DIJO QUE IBA A ENVIAR: dijo *'
+        + fmtG(objetivoEnvio) + ' ' + monedaRafaga + '* y lleva *' + fmtG(depositado) + ' ' + monedaRafaga
+        + '*, o sea ' + fmtG(Math.abs(saldo)) + ' de mas. Esta conversacion ya es un ENVIO MIXTO (un solo deposito repartido entre varios servicios, ver la nota ENVIO MIXTO). NO le digas que mando de mas ni que es un error. Confirma con el cliente como queda repartido ese deposito entre los servicios (cuantos GYD para cada uno) y, cuando te lo diga, llama registrar_envio con TODAS las partes y los datos de cada destinatario; los montos vienen de la base y tienen que sumar exactamente lo depositado. Responde con lo que devuelva la tool, sin inventar cifras. PROHIBIDO decirle que se le va a transferir antes de que la tool confirme el reparto.');
+    } else if (otrosDeMas.length > 0) {
+      notas.push('EL CLIENTE DEPOSITO MAS DE LO QUE DIJO QUE IBA A ENVIAR: dijo *'
+        + fmtG(objetivoEnvio) + ' ' + monedaRafaga + '* y lleva *' + fmtG(depositado) + ' ' + monedaRafaga
+        + '*, o sea ' + fmtG(Math.abs(saldo)) + ' de mas. Ese dinero de mas PROBABLEMENTE es para otro servicio que ya pidio (' + otrosDeMas.join(', ')
+        + '). NO le digas que mando de mas ni que es un error. Confirma con el cliente como se reparte ESE deposito entre los servicios (cuantos GYD para cada uno) y, cuando te lo diga, llama registrar_envio con TODAS las partes y los datos de cada destinatario; los montos vienen de la base y tienen que sumar exactamente lo depositado. Responde con lo que devuelva la tool, sin inventar cifras. PROHIBIDO decirle que se le va a transferir antes de que la tool confirme el reparto.');
+    } else {
+      notas.push('EL CLIENTE DEPOSITO MAS DE LO QUE DIJO QUE IBA A ENVIAR: dijo *'
       + fmtG(objetivoEnvio) + ' ' + monedaRafaga + '* y lleva *' + fmtG(depositado) + ' ' + monedaRafaga
-      + '*, o sea ' + fmtG(Math.abs(saldo)) + ' de mas. El envio esta en Incidencia y lo revisa una persona. PROHIBIDO decirle que se le va a transferir. PROHIBIDO decidir tu que se hace con el dinero de mas. Dile solo que recibiste su deposito, que ves que mando mas de lo que habiais hablado, y que una persona le confirma por aqui como lo resuelve.');
+      + '*, o sea ' + fmtG(Math.abs(saldo)) + ' de mas. El envio esta en Incidencia y lo revisa una persona. PROHIBIDO decirle que se le va a transferir. PROHIBIDO decidir tu que se hace con el dinero de mas. Dile solo que recibiste su deposito, que ves que mando mas de lo que habiais hablado, y que una persona le confirma en breve como lo resuelve.');
+    }
   } else if (veredicto === 'verificado' && varios) {
     notas.push('EL CLIENTE MANDO ' + nComp + ' COMPROBANTES EN LA MISMA RAFAGA. El sistema los ha SUMADO y ha verificado los ' + nComp + ' contra el libro del banco, uno por uno, y se han dado por buenos los ' + nComp + '. EL TOTAL ES *' + totalRafaga.toLocaleString('en-US') + ' ' + monedaRafaga + '* y esa es la UNICA cifra que le puedes decir. PROHIBIDO decirle los importes por separado. PROHIBIDO sumar tu ninguna cantidad y PROHIBIDO comprobar si cuadra: la suma ya viene hecha y ya esta verificada. NO hay ninguna tool que llamar PARA LOS COMPROBANTES: solo confirmale ese TOTAL al cliente con palabras. Datos de los ' + nComp + ' comprobantes, NO se los repitas al cliente: ' + JSON.stringify(s.comprobantes));
   } else if (veredicto === 'verificado') {
     notas.push('Comprobante leido y YA REGISTRADO automaticamente en el tablero. NO hay ninguna tool que llamar PARA EL COMPROBANTE: solo confirmalo al cliente con palabras. Datos: ' + datos);
   } else if (veredicto === 'ya_reclamado') {
-    notas.push('ESE DEPOSITO YA SE USO EN OTRO ENVIO. El envio esta en Incidencia y lo revisa una persona. PROHIBIDO confirmarle el deposito. PROHIBIDO decirle que se le va a transferir. Dile solo que recibiste su comprobante y que una persona lo esta revisando y le confirma por aqui. NO le digas que esta repetido ni le eches la culpa. Datos: ' + datos);
+    notas.push('ESE DEPOSITO YA SE USO EN OTRO ENVIO. El envio esta en Incidencia y lo revisa una persona. PROHIBIDO confirmarle el deposito. PROHIBIDO decirle que se le va a transferir. Dile solo que recibiste su comprobante y que una persona lo esta revisando y le confirma en breve. NO le digas que esta repetido ni le eches la culpa. Datos: ' + datos);
   } else if (veredicto === 'deposito_antiguo') {
-    notas.push('EL DEPOSITO ES DEMASIADO ANTIGUO y el envio esta en Incidencia para que lo mire una persona. PROHIBIDO confirmarle el deposito. PROHIBIDO decirle que se le va a transferir. Dile solo que recibiste su comprobante y que una persona lo revisa y le confirma por aqui. Datos: ' + datos);
+    notas.push('EL DEPOSITO ES DEMASIADO ANTIGUO y el envio esta en Incidencia para que lo mire una persona. PROHIBIDO confirmarle el deposito. PROHIBIDO decirle que se le va a transferir. Dile solo que recibiste su comprobante y que una persona lo esta revisando. Datos: ' + datos);
   } else {
-    notas.push('Comprobante leido y REGISTRADO en el tablero, pero TODAVIA NO esta verificado. Acusale recibo de su comprobante y dile que una persona lo revisa y le confirma por aqui. PROHIBIDO decir que ya esta verificado o confirmado. PROHIBIDO decirle que el dinero ya se le va a transferir. Datos: ' + datos);
+    notas.push('Comprobante leido y REGISTRADO en el tablero, pero TODAVIA NO esta verificado. Acusale recibo de su comprobante y dile que lo estan verificando y que le confirman en cuanto quede. PROHIBIDO decir que ya esta verificado o confirmado. PROHIBIDO decirle que el dinero ya se le va a transferir. Datos: ' + datos);
   }
   if (veredicto === 'verificado') { esteTurnoVerificado = true; }
 
@@ -1055,7 +1066,6 @@ if (ctx.via_deposito_ya_usada) {
 // muerto. Lo encontro una prueba end-to-end el 10-ago.
 // Lo ACUMULADO, no solo lo de este lote: el nombre pudo llegar en un mensaje
 // y la cuenta en otro, y el registro determinista ya los junto.
-// Partly assigned Zelle (e.g. 50 of 100 USD): say how much is still unassigned; never treat it as complete.
 const montoRecibeZelle = Number(ctx.monto_recibe_valor);
 const monedaRecibeZelle = String(ctx.monto_recibe_moneda || '').toUpperCase();
 const zelleAsignado = regBen.filter(b => b.t === 'zelle' && b.monto != null).reduce((a,b) => a + Number(b.monto || 0), 0);
@@ -1067,12 +1077,12 @@ if (zellePorAsignar > 0.009) {
 }
 // Para una RECARGA el destino queda sabido con el numero a recargar, sin
 // tarjeta: es la naturaleza del servicio, no una excepcion de la guarda.
-// EFECTIVO (10-nov-2026, exec 700098): la entrega en efectivo no deja `tiene_beneficiario`; lo que dice si falta
-// algo es `entrega_efectivo_falta` del Contexto (telefono, direccion, carnet). En curso y sin faltantes el destino
-// ya esta completo, carnet incluido. Un contexto sin el campo (version vieja) deja el comportamiento de siempre.
-const faltaEfectivo = (rielEfectivo && ctx.entrega_efectivo_en_curso && Array.isArray(ctx.entrega_efectivo_falta)) ? ctx.entrega_efectivo_falta.map(String) : null;
-const efectivoCompleto = !!(faltaEfectivo && faltaEfectivo.length === 0);
-const sabeDestino = !!((tarjetaCtx && celularCtx) || zelleCompleto || ctx.tiene_beneficiario || (recargaEnCurso && celularCtx) || (comboEnCurso && comboCompleto) || visaEnCurso || efectivoCompleto);
+// (291 follow-up) Mexico recipients live in remittance_beneficiaries without card or phone, so `tiene_beneficiario` and the
+// card/phone test never see them: the note "TODAVIA NO HAY BENEFICIARIO REGISTRADO" told the model there was no recipient right
+// after a deposit although the Mexico operation of the same send had two. They are counted here over ALL open operations of the
+// send (`beneficiarios_registrados` is not limited to one operation); complete = has a name (the tool stores CLABE/bank with it).
+const mxDestinatarios = regBen.filter((b) => b && /^mexico_/.test(String(b.t || '')) && String(b.nombre ?? '').trim() !== '');
+const sabeDestino = !!((tarjetaCtx && celularCtx) || zelleCompleto || ctx.tiene_beneficiario || (recargaEnCurso && celularCtx) || (saldoEnCurso && celularCtx) || (comboEnCurso && comboCompleto) || visaEnCurso || mxDestinatarios.length > 0);
 // EL "ANOTADO" QUE NO ANOTA (14-ago-2026). Tres casos en cuatro dias en los
 // que el sistema no registro NINGUN beneficiario y el modelo le dijo al
 // cliente que si. Gardy dio "674 2713" — siete digitos, no es un celular
@@ -1094,15 +1104,27 @@ const sabeDestino = !!((tarjetaCtx && celularCtx) || zelleCompleto || ctx.tiene_
 // detectada". Dos motivos: su sitio logico es justo al lado de "el sistema
 // rechazo ese dato", y ampliar la nota de al lado obligaba a permitir que
 // desapareciera en el banco, que es debilitar la prueba para que pase.
+// Per-operation recipient facts for a send with several open operations (mixed group / separate operations).
+if (R && Array.isArray(R.operaciones)) {
+  const abiertasR = R.operaciones.filter((o) => o && !['completed', 'cancelled'].includes(String(o.status)));
+  if (abiertasR.length >= 2) {
+    const nDest = (o) => {
+      const sv = String(o.servicio || '');
+      if (sv === 'mexico') {
+        const n = mxDestinatarios.length;
+        return n ? n + (n === 1 ? ' destinatario (' : ' destinatarios (') + mxDestinatarios.map((b) => String(b.nombre).trim() + (Number(b.monto) > 0 ? ' ' + Number(b.monto) + ' ' + (b.moneda || 'USD') : '')).join(', ') + ')' : 'ninguno';
+      }
+      if (sv === 'recarga') return o.celular ? '1' : 'ninguno';
+      if (sv === 'efectivo_usd') return o.efectivo ? '1' : 'ninguno';
+      if (sv === 'zelle') return o.zelle ? '1' : 'ninguno';
+      if (sv === 'combo' || sv === 'visa' || sv === 'saldo') return o.celular ? '1' : 'ninguno';
+      return o.tarjeta ? '1' : 'ninguno';
+    };
+    notas.push('DESTINATARIOS REGISTRADOS POR OPERACION (hechos del sistema, de todas las operaciones abiertas de este envio): ' + abiertasR.map((o) => String(o.servicio) + ': ' + nDest(o)).join('; ') + '. Una operacion con destinatarios NO esta sin destinatario aunque otra operacion de este envio si lo este; pide solo lo que falta de las que dicen ninguno.');
+  }
+}
 const datosAMedias = !!(tarjetaCtx || celularCtx || zelleNomCtx || zelleCtaCtx);
-if (efectivoCompleto && !s.multi_beneficiario) {
-  notas.push('ENTREGA EN EFECTIVO (USD en mano en Cuba): los datos de entrega de quien recibe ya estan completos y guardados, incluido el carnet. PROHIBIDO pedir datos de entrega (nombre, telefono, direccion, carnet, tarjeta) otra vez ni decir que falta alguno. Si el cliente solo pregunta o espera, respondele sobre el estado del envio.');
-} else if (!sabeDestino && !s.multi_beneficiario && rielEfectivo && faltaEfectivo && faltaEfectivo.length > 0) {
-  const pideEf = faltaEfectivo.map((x) => ({ telefono: 'telefono de quien recibe', direccion: 'direccion exacta', carnet: 'foto del carnet' }[x] || x)).join(', ');
-  notas.push('ENTREGA EN EFECTIVO (USD en mano en Cuba): PROHIBIDO pedir tarjeta. Falta SOLO: ' + pideEf + '. Pide unicamente eso; NO pidas nada mas ni repitas lo que el cliente ya dio.');
-} else if (!sabeDestino && !s.multi_beneficiario && datosAMedias && rielEfectivo) {
-  notas.push('ENTREGA EN EFECTIVO (USD en mano en Cuba): PROHIBIDO pedir tarjeta. Pide SOLO lo que falte de quien recibe: nombre completo, direccion exacta o foto del carnet. No repitas lo que el cliente ya dio.');
-} else if (!sabeDestino && !s.multi_beneficiario && datosAMedias) {
+if (!sabeDestino && !s.multi_beneficiario && datosAMedias) {
   const formato = (tarjetaCtx && !celularCtx)
     ? ' UN CELULAR CUBANO SON 8 DIGITOS Y EMPIEZA POR 5 O POR 63: si el numero que te dio no cumple eso, NO lo des por bueno aunque el cliente te lo confirme — dile que ese numero no es un celular cubano valido y pideselo otra vez.'
     : '';
@@ -1111,11 +1133,17 @@ if (efectivoCompleto && !s.multi_beneficiario) {
   // A customer waiting for a third party's data is not asked again (esperaTercero note): save, ask nothing.
   const g83Pide = esperaTercero ? ', sin pedirle nada mas: espera los datos de otra persona. ' : ' y pide lo que te responda que FALTA. ';
   const g83Guardar = tarjetaCtx
-    ? 'Las herramientas aceptan datos a medias: llama gestionar_beneficiario EN ESTE MISMO TURNO con la tarjeta ' + tarjetaCtx
+    ? 'Las herramientas aceptan datos a medias: llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio ' + ((R && (rielR || declaradoR)) || 'cuban_card') + ' y la tarjeta ' + tarjetaCtx
       + (celularCtx ? ' y el celular ' + celularCtx : ' (celular vacio)') + g83Pide
     : (zelleNomCtx || zelleCtaCtx)
-      ? 'Las herramientas aceptan datos a medias: llama registrar_beneficiario_zelle EN ESTE MISMO TURNO con lo que haya' + g83Pide
-      : 'Si es para una remesa (no una recarga), llama gestionar_beneficiario con el celular y pide la tarjeta. ';
+      ? 'Las herramientas aceptan datos a medias: llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio zelle: el nombre y/o la zelle_cuenta que haya' + g83Pide
+      : (R && (rielR || declaradoR) === 'saldo')
+        ? 'Es SALDO MOVIL: llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio saldo y numeros_recarga con el numero (sin tarjeta). Un solo numero recibe todos los paquetes. PROHIBIDO pedir tarjeta o datos de tarjeta. '
+      : (R && (rielR || declaradoR) === 'recarga')
+        ? 'Es una RECARGA: llama registrar_envio EN ESTE MISMO TURNO con una parte de servicio recarga y numeros_recarga con el numero (sin tarjeta, una recarga no la lleva). PROHIBIDO pedir tarjeta o datos de tarjeta para una recarga: el unico dato es el NUMERO cubano. '
+        : (R && (rielR || declaradoR) === 'mexico')
+          ? 'Es un envio a MEXICO: el celular solo sirve para el retiro sin tarjeta; guarda con registrar_envio, una parte de servicio mexico, cuando tengas la CLABE completa (cuenta, tipo_mexico cuenta) o solo el banco, Bancoppel o BBVA (retiro, tipo_mexico retiro). En el retiro NO pidas nombre ni telefono de quien retira: el codigo se manda al cliente que pago. No uses la herramienta de la tarjeta cubana. '
+          : 'Si es para una remesa (no una recarga), llama registrar_envio con una parte de servicio ' + ((R && (rielR || declaradoR)) || 'cuban_card') + ' y el celular, y pide la tarjeta. ';
   notas.push('TODAVIA NO HAY BENEFICIARIO REGISTRADO: el sistema NO ha guardado a quien recibe. ' + g83Guardar + 'Hasta que la herramienta responda que quedo guardado, PROHIBIDO decir "anotado", "queda confirmado", "ya quedo registrado", "lo tengo guardado" ni ninguna formula que suene a que los datos de quien recibe ya estan en el sistema. Puedes repetirle un dato PREGUNTANDO para que te lo confirme, pero nunca afirmando que lo guardaste. Y si el cliente YA te lo confirmo y aun asi ves esta nota, no es un despiste: es que el dato que dio NO es valido y el sistema lo rechazo.' + formato);
 }
 if (s.comprobante && !sabeDestino) {
@@ -1162,13 +1190,13 @@ if (s.comprobante_duplicado) {
   if (dupEtapa === 'Entregada') {
     notas.push(base + ' ESE ENVIO YA SE ENTREGO. PROHIBIDO decir que lo estas revisando, verificando o confirmando. Dile que ese envio ya fue entregado.');
   } else if (dupEtapa === 'Lista para transferir') {
-    notas.push(base + ' ESE DEPOSITO YA ESTA VERIFICADO y la transferencia esta pendiente de hacerse. PROHIBIDO decir que lo estas verificando. Dile que ya esta verificado' + (sabeDestino ? ' y que una vez hecha su remesa le notificamos por aca. ' : ' y pidele el dato de quien recibe que falte. PROHIBIDO decir "una vez hecha su remesa" o "le notificamos" mientras falten datos de quien recibe. ') + 'PROHIBIDO decir "en breve", "enseguida" o dar un plazo, y PROHIBIDO repetirle la tarjeta o el celular.');
+    notas.push(base + ' ESE DEPOSITO YA ESTA VERIFICADO y la transferencia esta pendiente de hacerse. PROHIBIDO decir que lo estas verificando. Dile que ya esta verificado y que una vez hecha su remesa le notificamos por aca. PROHIBIDO decir "en breve", "enseguida" o dar un plazo, y PROHIBIDO repetirle la tarjeta o el celular.');
   } else if (dupEtapa === 'Incidencia') {
-    notas.push(base + ' ESE ENVIO ESTA EN REVISION POR UNA PERSONA. PROHIBIDO confirmarle el deposito. Dile que una persona lo revisa y le confirma por aqui.');
+    notas.push(base + ' ESE ENVIO ESTA EN REVISION POR UNA PERSONA. PROHIBIDO confirmarle el deposito. Dile que una persona lo esta revisando y le confirma en cuanto lo tenga. PROHIBIDO prometer tiempo.');
   } else if (dupEtapa) {
-    notas.push(base + ' Ese deposito esta registrado y TODAVIA en verificacion. Acusale recibo y dile que una persona lo revisa y le confirma por aqui.');
+    notas.push(base + ' Ese deposito esta registrado y TODAVIA en verificacion. Acusale recibo y dile que lo estan verificando y que le confirman en cuanto quede.');
   } else {
-    notas.push(base + ' Acusale recibo de su comprobante y dile que una persona lo revisa y le confirma por aqui.');
+    notas.push(base + ' Acusale recibo de su comprobante y dile que lo estan revisando y que le confirman en cuanto quede.');
   }
 }
 (s.alertas || []).forEach(a => notas.push('Alerta: ' + a));
@@ -1182,24 +1210,13 @@ if (h && Number(h.envios_previos) > 0) {
   } else {
     hn += ' NO hay una cuenta de deposito habitual clara para este cliente (no repite lo suficiente, o deposita por vias distintas). Si pregunta "al mismo numero de siempre" o similar, PROHIBIDO adivinar una cuenta: preguntale desde donde va a depositar, con naturalidad, como harias con cualquiera.';
   }
-  hn += ' COMO USAR ESTE HISTORIAL (regla estricta): es material de CONSULTA, no una sugerencia que ofrecer. PROHIBIDO mencionar, proponer o preguntar por la tarjeta del historial por iniciativa propia. Solo usala si el CLIENTE pide el destino habitual ("a donde mismo", "la de siempre", "la misma", "tu sabes a quien"): ahi confirmas con la tarjeta COMPLETA y, cuando confirme, llamas gestionar_beneficiario. Si el cliente dice que te va a dar la tarjeta o esta por darla, ESPERA a que la de: no le propongas la vieja. Quien decide a que tarjeta va el dinero es el cliente, siempre.';
+  hn += ' COMO USAR ESTE HISTORIAL (regla estricta): es material de CONSULTA, no una sugerencia que ofrecer. PROHIBIDO mencionar, proponer o preguntar por la tarjeta del historial por iniciativa propia. Solo usala si el CLIENTE pide el destino habitual ("a donde mismo", "la de siempre", "la misma", "tu sabes a quien"): ahi confirmas con la tarjeta COMPLETA y, cuando confirme, llamas registrar_envio con una parte para esa tarjeta. Si el cliente dice que te va a dar la tarjeta o esta por darla, ESPERA a que la de: no le propongas la vieja. Quien decide a que tarjeta va el dinero es el cliente, siempre.';
   notas.push(hn);
-}
-// INVITACION AL GRUPO (fase 2, 2026-10-28, decision del dueno): UNA sola vez a un cliente NUEVO. `ctx.grupo_enviado` es true
-// si algun mensaje anterior del agente a este contacto ya trajo el enlace; si el campo falta NO se envia (falla cerrado).
-// Cliente nuevo = sin envios previos. Un admin no la recibe. El texto y el enlace van LITERALES.
-if (!ctx.es_admin && ctx.grupo_enviado === false && !(h && Number(h.envios_previos) > 0)) {
-  notas.push('INVITACION AL GRUPO (cliente nuevo, todavia no se le ha enviado): al FINAL de tu respuesta, UNA sola vez, separada por una linea en blanco, anade estas dos lineas COPIADAS LITERALMENTE, sin cambiar ni una palabra ni el enlace de la ultima linea:'
-    + String.fromCharCode(10) + 'Tenemos un grupo de WhatsApp de *Remesas Ya* donde compartimos tasas, promociones y avisos. Puede unirse aquí:'
-    + String.fromCharCode(10) + 'https://chat.whatsapp.com/GFznWMcrlHa5RSBo76Vw81'
-    + String.fromCharCode(10) + 'Si el cliente solo saluda, despues de la invitacion preguntele en que puede ayudarle. No la repitas en los mensajes siguientes.');
 }
 // Estado del ciclo: decide como tratar un gracias/acuse.
 // El SKIP es SOLO para acuses puros: si el mensaje trae saludo, pregunta o intencion nueva, SIEMPRE se responde.
 const abiertos = Number((h && h.envios_abiertos) ?? 0);
-// 10-nov-2026 (exec 700098): solo cuenta lo que trae ESTE lote. El celular o la tarjeta guardados en el contexto
-// (tarjetaCtx / celularCtx) no son datos nuevos: contarlos forzaba responder a un audio sin datos.
-const hayOperacionNueva = !!(s.comprobante || s.tarjeta || s.celular);
+const hayOperacionNueva = !!(s.comprobante || s.tarjeta || s.celular || tarjetaCtx || celularCtx);
 const esSaludo = !!saludoCliente || salu2 || /\boig[ae]\b/i.test(texto);
 const esPregunta = /[?¿]/.test(texto) || /\b(cuanto|cuánto|como|cómo|cuando|cuándo|donde|dónde|quiero|necesito|puede|pueden|estan|están|hay|tasa|cambio|enviar|mandar)\b/i.test(texto);
 // ORDEN IMPORTANTE: si el lote trae datos, el SKIP queda PROHIBIDO aunque el texto parezca un acuse.
@@ -1217,8 +1234,8 @@ if (hayOperacionNueva) {
 // en la mano. El 11-ago un cliente que aun no habia depositado recibio "la tarjeta
 // y el celular de quien recibe en Cuba" y tuvo que corregir: "Es por zell".
 // De 9 beneficiarios reales medidos, 4 eran Zelle.
-const rielOp = ctx.riel_operacion ? String(ctx.riel_operacion) : null;
-const viaSinDefinir = !rielOp && !ctx.servicio_pendiente && !sabeDestino && !tarjetaCtx && !celularCtx && !s.datos_zelle && !recargaEnCurso && !comboEnCurso && !visaEnCurso;
+// `rielOp` se declara mas arriba, junto a la nota de LADO DEL MONTO, que tambien lo necesita.
+const viaSinDefinir = !rielOp && !(R ? declaradoR : ctx.servicio_pendiente) && !sabeDestino && !tarjetaCtx && !celularCtx && !s.datos_zelle && !recargaEnCurso && !comboEnCurso && !visaEnCurso;
 if (!s.comprobante && viaSinDefinir && (abiertos > 0 || esPregunta)) {
   if (esperaTercero) {
     notas.push('EL CLIENTE DICE QUE ESTA ESPERANDO LOS DATOS DE QUIEN RECIBE: se los tiene que mandar otra persona. PROHIBIDO volver a pedirselos en este turno. PROHIBIDO preguntarle cuando se los mandan. Acusale recibo en UNA linea corta y dile que quedas pendiente. Nada mas.');
@@ -1226,17 +1243,160 @@ if (!s.comprobante && viaSinDefinir && (abiertos > 0 || esPregunta)) {
     notas.push('TODAVIA NO SE SABE POR QUE VIA RECIBE: no hay tarjeta, ni celular, ni cuenta Zelle en toda la conversacion. PROHIBIDO pedirle "la tarjeta y el celular": todavia no sabes si va a recibir en Cuba o por Zelle. PROHIBIDO pedirle "la cuenta Zelle". Si necesitas los datos de quien recibe, pideselos EN GENERICO, con esta frase: "¿Me pasa los datos de quien recibe?"');
   }
 }
-if (rielOp) { notas.push('VIA ACTUAL DE LA OPERACION: ' + ({zelle:'Zelle',clasica:'tarjeta Clasica',tropical:'tarjeta Tropical',cuban_card:'CUP (tarjeta en pesos)',efectivo_usd:'efectivo en USD',recarga:'recarga',combo:'combo',visa:'visa',saldo:'saldo movil'}[rielOp] || rielOp) + '. Si el cliente DECIDE otra, llama cambiar_servicio; una pregunta de precio o hablar de otra persona NO es un cambio.'); }
-if (ctx.servicio_pendiente) { notas.push('EL CLIENTE YA ELIGIO ' + ctx.servicio_pendiente + ' (anotado, todavia no hay envio abierto): se aplica solo cuando se registre el envio.'); }
+// 277: a registered deposit that differs from the planned split is reconciled even without a receipt this turn.
+if (planR && !s.comprobante && Number(planR.deposito_gyd) > 0 && planR.coincide === false) {
+  const rcP = reconciliarPartes(planR.partes, Number(planR.deposito_gyd), true);
+  if (rcP) { notas.push(notaReconPartes(rcP, Number(planR.deposito_gyd), 'GYD', 'ya hay un deposito registrado de')); }
+}
+// 293: PARTES ACORDADAS. Each open operation keeps the amount agreed for it (monto_acordado_gyd) while it holds no money and, once it holds money,
+// the last amount agreed before the deposit (dinero_gyd is the money). Facts only: which parts the registered deposit covers whole (in the order
+// agreed, never exceeding it; a part that does not fit is skipped and a later one that fits is taken) and what is left uncovered, with the shortfall.
+// A planned split (reparto_planeado) already has its own note.
+if (R && !planR && Array.isArray(R.operaciones)) {
+  const partesA = R.operaciones.filter((o) => o && Number(o.monto_acordado_gyd) > 0).map((o) => ({ servicio: String(o.servicio || 'parte'), monto: Number(o.monto_acordado_gyd), grupo: !!o.grupo }));
+  if (partesA.length >= 2) {
+    const f293 = (n) => Number(n).toLocaleString('en-US');
+    const pf = (p) => p.servicio + ' ' + f293(p.monto);
+    const totalA = partesA.reduce((a, p) => a + p.monto, 0);
+    // (327) In a mixed group the holder's dinero_gyd is its OWN part, not the money: the deposit is the
+    // group's. Using the part said 10,000 were missing when the group held all 285,000 (Yoandrys 2026-10-26).
+    const depA = (R.deposito_grupo_gyd !== null && R.deposito_grupo_gyd !== undefined)
+      ? Number(R.deposito_grupo_gyd)
+      : R.operaciones.reduce((a, o) => a + (o && o.tiene_deposito ? Number(o.dinero_gyd || 0) : 0), 0);
+    let txt = 'PARTES ACORDADAS DEL ENVIO: ' + partesA.map(pf).join(' + ') + ' (total ' + f293(totalA) + ' GYD). ';
+    if (depA > 0) {
+      let acum = 0;
+      const cub = [];
+      const no = [];
+      partesA.forEach((p) => { if (acum + p.monto <= depA) { acum += p.monto; cub.push(p); } else { no.push(p); } });
+      const sobra = depA - acum;
+      txt += 'Deposito registrado: ' + f293(depA) + ' GYD. ';
+      txt += cub.length ? 'En el orden acordado cubre completas: ' + cub.map(pf).join(' + ') + ' (' + f293(acum) + ')' + (sobra > 0 ? ', sobran ' + f293(sobra) + ' GYD sin asignar' : '') + '. ' : 'No alcanza a cubrir ninguna parte completa. ';
+      txt += no.length ? 'No cubierto: ' + no.map(pf).join(' + ') + '; faltan ' + f293(no.reduce((a, p) => a + p.monto, 0) - sobra) + ' GYD por depositar para cubrirlo. ' : 'Cubre todo lo acordado. ';
+      if (!partesA.some((p) => p.grupo)) { txt += 'Nada se ha repartido todavia con este deposito.'; }
+    } else {
+      txt += 'Todavia no hay deposito registrado.';
+    }
+    notas.push(txt.trim());
+  }
+}
+if (rielOp) { notas.push('VIA ACTUAL DE LA OPERACION: ' + ({zelle:'Zelle',clasica:'tarjeta Clasica',tropical:'tarjeta Tropical',cuban_card:'CUP (tarjeta en pesos)',efectivo_usd:'efectivo en USD',recarga:'recarga',combo:'combo',visa:'visa',saldo:'saldo movil',mexico:'Mexico'}[rielOp] || rielOp) + '. Si el cliente DECIDE otra en lugar de esta, llama cambiar_servicio; si quiere otra ADEMAS de esta, llama registrar_envio con una parte por cada servicio; una pregunta de precio o hablar de otra persona NO es un cambio.'); }
+
+// (25-oct-2026) Dos reglas del dueno: nombrar el servicio (nunca "USD" a secas)
+// y no pedir tarjeta cuando lo que pide es una recarga.
+const servicioDicho = { zelle: 'Zelle', clasica: 'Clasica', tropical: 'Tropical', efectivo_usd: 'USD en efectivo',
+  cuban_card: 'CUP', recarga: 'recarga', combo: 'combo', visa: 'visa', saldo: 'saldo movil', mexico: 'Mexico' }[rielOp || declaradoR || ''];
+if (servicioDicho) {
+  notas.push('NOMBRA EL SERVICIO al confirmar o resumir: "100 USD por Zelle", "100 USD de Clasica", "100 USD de Tropical", '
+    + '"100 USD en efectivo", "recarga de 15,000 CUP" y asi. Este servicio es ' + servicioDicho + '. '
+    + 'PROHIBIDO decir solo "USD", "su envio de 100 USD" o "100 zelle" sin decir por donde va el dinero.');
+}
+if (/\brecarg/i.test(texto) && !rielOp) {
+  notas.push('EL CLIENTE PIDE UNA RECARGA: el unico dato que hace falta es el NUMERO de telefono cubano a recargar. '
+    + 'PROHIBIDO pedir tarjeta, nombre de tarjeta o datos de tarjeta: una recarga no lleva tarjeta.');
+}
+if (R) {
+  // S4: the agent's declared intent comes from the resolved state (one row per conversation), not from a pending flag.
+  if (declaradoR && declaradoR !== rielOp) { notas.push('EL CLIENTE YA DECLARO ' + declaradoR + ' (ya declarado por el cliente' + (rielOp ? ', pero la operacion abierta sigue en ' + rielOp : ', todavia no hay envio abierto de ese servicio') + '). NO se lo vuelvas a preguntar; si cambia de idea, declara de nuevo.'); }
+  // SERVICIO POR CONFIRMAR: the resolver says the declared service cannot be applied as is (the deposit does not cover it, or the
+  // target operation is ambiguous). The bot tells the facts the database gave and asks; it never decides or promises the change.
+  const motivosPorConfirmar = ['deposito_bajo_minimo', 'varias_operaciones', 'depositos_separados'];
+  if (R.permitido === false && motivosPorConfirmar.includes(String(R.motivo))) {
+    const fmtR = (n) => Number(n).toLocaleString('en-US');
+    notas.push('SERVICIO POR CONFIRMAR: el cliente quiere ' + (R.servicio || 'otro servicio') + (rielOp ? ' y su operacion abierta es ' + rielOp : '') + ', pero el sistema NO lo puede aplicar todavia: ' + (R.mensaje || String(R.motivo))
+      + (R.minimo_gyd ? ' (minimo ' + fmtR(R.minimo_gyd) + ' GYD' + (R.faltante_gyd ? ', faltan ' + fmtR(R.faltante_gyd) + ' GYD' : '') + ')' : '')
+      + '. PROHIBIDO decir que ya cambio o que se hara. Dile esos hechos y preguntale que prefiere: mantener lo que tiene o completar la diferencia.'); }
+} else if (ctx.servicio_pendiente) { notas.push('EL CLIENTE YA ELIGIO ' + ctx.servicio_pendiente + ' (anotado, todavia no hay envio abierto): se aplica solo cuando se registre el envio.'); }
+// ENVIO MIXTO (S6): operations grouped by remittance_operations.mixed_group_id (253). `envio_mixto` = { total, partes: [{ servicio, monto_gyd, destino, moneda, status }] }
+// for the open members, NULL when the conversation has no group. The destination amount is only said for remesa rails, and only when known.
+if (ctx.envio_mixto && Array.isArray(ctx.envio_mixto.partes) && ctx.envio_mixto.partes.length > 1) {
+  const gydMixto = (n) => Number(n ?? 0).toLocaleString('en-US');
+  const partesMixto = ctx.envio_mixto.partes.map((p) => {
+    const sv = String(p.servicio || 'servicio');
+    const llega = (!['recarga', 'combo', 'visa', 'saldo'].includes(sv) && Number(p.destino) > 0 && p.moneda) ? ' (llegan ' + gydMixto(p.destino) + ' ' + p.moneda + ')' : '';
+    return sv + ' ' + gydMixto(p.monto_gyd) + ' GYD' + llega;
+  });
+  notas.push('ENVIO MIXTO: el cliente hizo UN SOLO deposito de ' + gydMixto(ctx.envio_mixto.total) + ' GYD repartido entre varios servicios: ' + partesMixto.join(' + ') + '. NO es una sola remesa: cada servicio es su propia operacion con su parte. NO le digas que mando de mas ni que se equivoco con el monto. Pidele por separado los datos que falten de cada servicio (por ejemplo tarjeta y celular de quien recibe la Clasica, y el numero de Cuba de la recarga). Si el cliente cambia el reparto, no lo cambies tu: pasa el caso a una persona.'); }
+
+// (325) REPARTO PENDIENTE: un deposito verificado entero en una operacion y otra operacion abierta con
+// destinatario y sin dinero. Las partes y el resto los calcula la base de datos (reparto_pendiente); el modelo
+// solo ejecuta. Antes de esta nota, la unica orden de repartir_envio vivia en la rama verificado_de_mas, que
+// exige un comprobante en el turno: con el objetivo fijado despues, la diferencia no se comparaba nunca.
+const rp325 = (R && R.reparto_pendiente && Array.isArray(R.reparto_pendiente.partes) && R.reparto_pendiente.partes.length >= 2)
+  ? R.reparto_pendiente : null;
+if (rp325) {
+  const gyd325 = (n) => Number(n ?? 0).toLocaleString('en-US');
+  // The tool's free-text parser speaks 'cup' / 'efectivo', never the internal rail names: sending
+  // 'cuban_card 5000' makes cerebro_repartir_envio refuse the part (staging test 2026-10-26).
+  const nom325 = (sv) => ({ cuban_card: 'cup', efectivo_usd: 'efectivo' }[String(sv)] || String(sv));
+  // (410) The parts come from each operation's AGREED amount, not from the conversation objective: the
+  // objective is ONE total and may be attached to the wrong operation (production 2026-11-29: the clasica
+  // quote of 22,400 was attached to the recarga holder and the note inverted the split).
+  const ops410 = ((R && Array.isArray(R.operaciones)) ? R.operaciones : [])
+    .filter((o) => o && !(['completed', 'cancelled'].includes(String(o.status))));
+  const partes410 = (ops410.length >= 2
+      && ops410.every((o) => Number(o.monto_acordado_gyd) > 0)
+      && Math.abs(ops410.reduce((a, o) => a + Number(o.monto_acordado_gyd), 0) - Number(rp325.deposito_gyd)) < 0.01)
+    ? ops410.map((o) => ({ servicio: String(o.servicio || ''), monto_gyd: Number(o.monto_acordado_gyd) }))
+    : null;
+  const partes325 = partes410 || rp325.partes;
+  const lista325 = partes325.map((p) => nom325(p.servicio) + ' ' + Number(p.monto_gyd)).join(', ');
+  notas.push('REPARTO PENDIENTE: el deposito verificado de *' + gyd325(rp325.deposito_gyd) + ' GYD* esta entero en una sola operacion y hay que repartirlo entre ' + partes325.map((p) => nom325(p.servicio) + ' ' + gyd325(p.monto_gyd) + ' GYD').join(' + ') + ' (suma exacta). Las partes ya vienen calculadas: NO las cambies, NO las recalcules y NO le preguntes al cliente cuanto va a cada una.');
+  toolsPendientes.push('registrar_envio con las partes [' + lista325 + '] y los datos de cada destinatario (los montos vienen de la base)');
+  notas.push('PROHIBIDO decir que quedo completo, que ya esta todo listo o que la transferencia sale antes de que registrar_envio confirme. Confirma solo lo que devuelva la tool.');
+}
+
+// (409) PARTES SIN MONTO: el envio va en varias partes pero la base no tiene el monto de alguna. Sin ese monto
+// el deposito no se puede repartir y acaba entero en una operacion (produccion 2026-11-29: el agente cotizo
+// 22,400 + 6,200 y confirmo "queda cubierto todo", pero los 22,400 nunca llegaron a la base).
+const partes409 = (R && Array.isArray(R.partes)) ? R.partes.filter((p) => p && p.servicio) : [];
+if (partes409.length > 0) {
+  const abiertas409 = ((R && Array.isArray(R.operaciones)) ? R.operaciones : [])
+    .filter((o) => o && !(['completed', 'cancelled'].includes(String(o.status))));
+  const sinMonto409 = partes409
+    .filter((p) => {
+      const sv = String(p.servicio);
+      const o = abiertas409.find((x) => String(x.servicio || '') === sv);
+      // A declared part only needs its amount when it is a real part of the send: it already has its
+      // recipient data. An old service being abandoned has no data and no amount to register.
+      if (!o) return false;
+      const conDatos = !!(o.tarjeta || o.zelle || o.efectivo || o.celular);
+      return conDatos && !(Number(o.monto_acordado_gyd) > 0) && !(Number(o.dinero_gyd) > 0) && !o.tiene_deposito;
+    })
+    .map((p) => String(p.servicio));
+  if (sinMonto409.length > 0) {
+    notas.push('REGISTRA EL ENVIO COMPLETO: este envio va en varias partes y la base todavia no tiene el monto de: ' + sinMonto409.join(', ') + '. Cuando tengas TODOS los datos que el cliente confirmo (monto de cada parte, tarjeta y celular de quien recibe por tarjeta, numero de Cuba de la recarga), llamala UNA VEZ con registrar_envio y el plan completo en JSON. No escribas parte por parte con otras herramientas. Si la tool responde ok=false, lee faltantes y pide exactamente eso. PROHIBIDO decir que quedo cubierto o completo hasta que registrar_envio devuelva ok=true.');
+    toolsPendientes.push('registrar_envio con el plan completo (servicios, montos, tarjeta/celular y numeros de recarga)');
+  }
+}
+
+// (326) GUARDA GENERAL: el envio tiene deposito verificado y otra operacion abierta, sin grupo, sin dinero y sin
+// objetivo propio. No siempre se puede calcular el reparto (tres partes, Mexico por CLABE, objetivo en otra
+// operacion), pero en ninguno de esos casos se puede decir que quedo completo.
+const sd326 = (R && Array.isArray(R.sin_dinero)) ? R.sin_dinero : [];
+if (sd326.length && !rp325) {
+  const nom326 = (sv) => ({ cuban_card: 'cup', efectivo_usd: 'efectivo' }[String(sv)] || String(sv));
+  const lista326 = sd326.map((e) => nom326(e.servicio) + (e.tiene_destinatario ? '' : ' (sin destinatario)')).join(', ');
+  notas.push('OPERACIONES ABIERTAS SIN SU PARTE DEL DEPOSITO: ' + lista326 + '. El deposito verificado de este envio todavia no las cubre. PROHIBIDO decir "quedo completo", "ya esta todo listo", "la transferencia sale" o cualquier formula que suene a cerrado. Confirma lo que SI esta cubierto y di con precision que falta dinero para ' + lista326 + '. Si el cliente dice que ese deposito cubre las dos partes, pidele como se reparte; no lo des por hecho.');
+}
 // Estado exacto del envio abierto: para responder con precision a "como va lo mio"
-if (h && h.etapa_envio_abierto) {
-  const et = h.etapa_envio_abierto;
-  const monto = h.monto_envio_abierto ? (' (' + h.monto_envio_abierto + ')') : '';
+// S4: the stage of the open send comes from the resolved holder operation; the contact history is the legacy alias.
+const etapaR = (() => {
+  if (!R || !Array.isArray(R.operaciones)) return null;
+  const abiertas = R.operaciones.filter((o) => o && o.status && !['completed', 'cancelled'].includes(String(o.status)));
+  const titular = abiertas.find((o) => rielR && String(o.servicio) === rielR) || abiertas[0];
+  if (!titular) return null;
+  return ({ collecting_information: 'Solicitada', awaiting_deposit: 'Solicitada', deposit_verification: 'Por verificar', ready_to_transfer: 'Lista para transferir', incident: 'Incidencia' })[String(titular.status)] || null;
+})();
+const etapaAbierta = etapaR || (h && h.etapa_envio_abierto) || null;
+if (etapaAbierta && !rp325) {
+  const et = etapaAbierta;
+  const monto = h && h.monto_envio_abierto ? (' (' + h.monto_envio_abierto + ')') : '';
   let est = null;
   if (et === 'Solicitada') { est = 'ESTADO REAL DEL ENVIO EN CURSO: anotado, pero su deposito TODAVIA NO HA LLEGADO. Si el cliente pregunta como va lo suyo, dile que estan pendientes de recibir el deposito. NO digas que se esta verificando: no hay nada que verificar aun.'; }
-  else if (et === 'Por verificar') { est = 'ESTADO REAL DEL ENVIO EN CURSO' + monto + ': el deposito YA LLEGO y esta EN VERIFICACION. Si el cliente pregunta como va lo suyo, dile que una persona lo revisa y le confirma por aqui.'; }
-  else if (et === 'Lista para transferir') { est = 'ESTADO REAL DEL ENVIO EN CURSO' + monto + ': el deposito YA FUE VERIFICADO y la transferencia esta por hacerse. Si el cliente pregunta como va lo suyo, dile que ya quedo verificado y que el equipo esta procesando la transferencia y le avisamos por aqui cuando este hecha. SIGUE sin poder confirmar que ya se envio: eso lo confirma el operador.'; }
-  else if (et === 'Incidencia') { est = 'ESTADO REAL DEL ENVIO EN CURSO' + monto + ': hay una INCIDENCIA y un operador la esta revisando. Si el cliente pregunta como va lo suyo, dile con calma que una persona lo revisa y le confirma por aqui. NO inventes el motivo ni prometas tiempos.'; }
+  else if (et === 'Por verificar') { est = 'ESTADO REAL DEL ENVIO EN CURSO' + monto + ': el deposito YA LLEGO y esta EN VERIFICACION. Si el cliente pregunta como va lo suyo, dile que lo estan verificando y que apenas quede le hacen la transferencia.'; }
+  else if (et === 'Lista para transferir') { est = 'ESTADO REAL DEL ENVIO EN CURSO' + monto + ': el deposito YA FUE VERIFICADO y la operacion esta lista para transferir. Si el cliente pregunta como va lo suyo, dile que ya quedo verificado y que la transferencia la hace el operador; NO prometas hora ni "enseguida". SIGUE sin poder confirmar que ya se envio: eso lo confirma el operador.'; }
+  else if (et === 'Incidencia') { est = 'ESTADO REAL DEL ENVIO EN CURSO' + monto + ': hay una INCIDENCIA y un operador la esta revisando. Si el cliente pregunta como va lo suyo, dile con calma que lo estan revisando y que le confirman en cuanto quede. NO inventes el motivo ni prometas tiempos.'; }
   // NO CONTRADECIR LA GUARDA DE BENEFICIARIO.
   // El 10-ago esta nota decia "la transferencia sale enseguida" mientras la
   // guarda de mas arriba decia "PROHIBIDO decir que le vas a hacer la
@@ -1244,10 +1404,10 @@ if (h && h.etapa_envio_abierto) {
   // quedo con la que prometia. El fallo era del contexto, no del modelo.
   if (est && !sabeDestino) {
     est = est
-      .replace(' Si el cliente pregunta como va lo suyo, dile que una persona lo revisa y le confirma por aqui.',
+      .replace(' Si el cliente pregunta como va lo suyo, dile que lo estan verificando y que apenas quede le hacen la transferencia.',
                ' Si el cliente pregunta como va lo suyo, dile que lo estan verificando.')
       .replace(' y la transferencia esta por hacerse.', '.')
-      .replace(' Si el cliente pregunta como va lo suyo, dile que ya quedo verificado y que el equipo esta procesando la transferencia y le avisamos por aqui cuando este hecha.',
+      .replace(' Si el cliente pregunta como va lo suyo, dile que ya quedo verificado y que la transferencia sale enseguida.',
                ' Si el cliente pregunta como va lo suyo, dile que ya quedo verificado.')
       + ' OJO: TODAVIA NO SE SABE A QUIEN TRANSFERIRLE, asi que PROHIBIDO decir que la transferencia sale enseguida, que se hace en breve o que se hara apenas se verifique. Primero pidele los datos de quien recibe.';
   }
@@ -1260,26 +1420,24 @@ if (h && h.etapa_envio_abierto) {
   }
   // COMBO: the same state, said with the service's words; a combo is never sent 'enseguida': a person calls first.
   if (est && comboEnCurso) {
-    est = est.replace('el equipo esta procesando la transferencia y le avisamos por aqui cuando este hecha', 'una persona del equipo le llama para elegir los productos y despues se envia su combo')
+    est = est.replace('la transferencia sale enseguida', 'una persona del equipo le llama para elegir los productos y despues se envia su combo')
              .replace(/la transferencia/g, 'el envio del combo')
              .replace('A QUIEN TRANSFERIRLE', 'LOS DATOS DEL DESTINATARIO DEL COMBO')
              .replace('Primero pidele los datos de quien recibe.', 'Primero pide los datos del destinatario del combo.');
   }
   // VISA: the state said with the service's words; nothing is transferred, the team uploads the application.
   if (est && visaEnCurso) {
-    est = est.replace('el equipo esta procesando la transferencia y le avisamos por aqui cuando este hecha', 'el equipo sube su aplicacion de extension de visa y le avisamos por aca')
+    est = est.replace('la transferencia sale enseguida', 'el equipo sube su aplicacion de extension de visa y le avisamos por aca')
              .replace(/la transferencia/g, 'la aplicacion de la visa');
   }
-  if (est && anotadaPara) { est = est.replace('el equipo esta procesando la recarga y le avisamos por aqui cuando este hecha', 'la recarga se hace el ' + anotadaPara + ', cuando empieza la promocion de Etecsa'); }
-  // Closed: nobody is processing it right now. Owner wording (2026-10-28): registered, processed from opening time.
-  if (est && !abierto) { est = est.replace(/el equipo esta procesando la (transferencia|recarga) y le avisamos/, (m, que) => 'la ' + que + ' queda registrada y se procesa a partir de las ' + HORA_ABRE_TXT + ' (hora de Guyana) y le avisamos'); }
+  if (est && anotadaPara) { est = est.replace('la recarga sale enseguida', 'la recarga se hace el ' + anotadaPara + ', cuando empieza la promocion de Etecsa'); }
   if (est) { notas.push(est + ' Menciona el estado SOLO si el cliente pregunta por el; no lo sueltes por iniciativa propia.'); }
 }
 if (anotadaPara) {
   notas.push('RECARGA ANOTADA PARA EL ' + anotadaPara + ': la promocion de Etecsa empieza ese dia y la recarga se hace ese dia. PROHIBIDO decir que se hace hoy, enseguida, en breve, en minutos o en cuanto abramos. Si el cliente ya pago, confirmale el deposito como siempre y dile que su recarga se hace el ' + anotadaPara + '. Si no ha pagado, puede pagar ahora o ese dia, como prefiera: no se lo exijas.');
 }
 if (toolsPendientes.length) {
-  notas.push('TOOL OBLIGATORIA EN ESTE TURNO: ' + toolsPendientes.join('. TOOL OBLIGATORIA EN ESTE TURNO: ') + '. Llamala UNA sola vez en este mismo turno. Ademas, respondele al cliente.');
+  notas.push('TOOL OBLIGATORIA EN ESTE TURNO: ' + toolsPendientes.join('. TOOL OBLIGATORIA EN ESTE TURNO: ') + '. Llamala UNA sola vez en este mismo turno. Si la parte no lleva un monto que el cliente dijo o que venga de una cotizacion o de la base, NO inventes ninguna cifra ni copies la de un envio anterior: omite monto_gyd y pide el monto al cliente. Ademas, respondele al cliente.');
 }
 // MLC: NO SE COTIZA (084). El MLC no esta en `cerebro_servicios` ni tiene tasa
 // en `tasas`, asi que preguntado por el, el modelo caia en la del DOLAR: el
@@ -1289,7 +1447,7 @@ if (toolsPendientes.length) {
 // Y el aviso al admin NO depende de esta nota: lo dispara `Control de abuso` en
 // SQL, antes del modelo, asi que sale aunque el modelo desobedezca.
 if (ctx.pide_mlc) {
-  notas.push('EL CLIENTE PREGUNTA POR MLC. PROHIBIDO darle ninguna cifra, tasa o equivalencia de MLC, y PROHIBIDO tratarlo como si fuera dolar: esa tasa cambia a diario y NO la tienes. NO llames a ninguna herramienta de calculo para esto. Di UNA sola linea natural: que para el MLC una persona del equipo le confirma la tasa por aqui, porque esa tasa cambia a diario. Si en el mismo mensaje pide ademas algo que SI sabes hacer (remesa en CUP, recarga, Zelle), esa parte la atiendes con normalidad.');
+  notas.push('EL CLIENTE PREGUNTA POR MLC. PROHIBIDO darle ninguna cifra, tasa o equivalencia de MLC, y PROHIBIDO tratarlo como si fuera dolar: esa tasa cambia a diario y NO la tienes. NO llames a ninguna herramienta de calculo para esto. Di UNA sola linea natural: que para el MLC le atiende enseguida un companero, porque esa tasa se confirma en el momento. Si en el mismo mensaje pide ademas algo que SI sabes hacer (remesa en CUP, recarga, Zelle), esa parte la atiendes con normalidad.');
 }
 // REFERENCIA IMPOSIBLE: NO SE CONFIRMA NADA (087).
 // El 13-ago sanzjuanpastor mando una CAPTURA de otro chat que dentro tenia la
@@ -1311,29 +1469,19 @@ try {
     notas.push('LA REFERENCIA DEL COMPROBANTE ES IMPOSIBLE: ese numero no puede ser un TransID de MMG, casi seguro se leyo mal de una CAPTURA de pantalla o de una foto de otra pantalla. PROHIBIDO decir que se recibio el deposito, PROHIBIDO repetir el importe y PROHIBIDO dar ninguna cifra de este comprobante. Di en UNA linea que la imagen no se ve con claridad y pidele que mande el comprobante ORIGINAL de MMG, no una captura de otro chat. Ya esta avisado el equipo.');
   }
 } catch (e) {}
+// (333) EXPEDIENTE EN CONFLICTO: last word on the state. The case blocks the send; the bot asks and
+// hands it to an operator, it never changes the service or promises the transfer.
+const expR = (R && R.expediente && typeof R.expediente === 'object') ? R.expediente : null;
+if (expR && String(expR.estado) === 'incident') {
+  const notaExp = String(expR.nota || 'hay una contradicción entre los datos de la tarjeta y el servicio');
+  notas.push('EXPEDIENTE EN CONFLICTO: ' + notaExp + '. La entrega esta BLOQUEADA. '
+    + 'PROHIBIDO decir que el envio esta listo, que la transferencia sale, que ya se completo o dar un plazo. '
+    + 'Pide al cliente, en UNA sola pregunta corta, que confirme la via correcta de la tarjeta (por ejemplo: '
+    + '"la tarjeta que enviaste parece de Clasica, pero el envio figura como CUP; confirmame cual es"). '
+    + 'No cambies el servicio tu mismo, no uses cambiar_servicio para resolverlo, y no prometas cuando se resuelve: '
+    + 'un operador lo revisa. Si el cliente confirma, dile que lo estas verificando con el equipo.');
+}
 let mensaje = texto || '(el cliente envio solo imagenes, sin texto)';
-// NO OPEN SEND AND NO NEW REQUEST (2026-11-06): detected recipient data does not order a registration tool; the model asks first.
-// "Open operation" = any of: Historial.envios_abiertos > 0, an open stage, ctx.riel_operacion, a registered beneficiary of an open
-// operation, ctx.tiene_beneficiario, a recarga/combo/visa in progress. "New request" = a receipt in this turn, ctx.servicio_pendiente
-// or a send verb in the customer's text.
-const hayEnvioAbierto = abiertos > 0 || !!(h && h.etapa_envio_abierto) || !!ctx.riel_operacion || regBen.length > 0 || !!ctx.tiene_beneficiario || recargaEnCurso || comboEnCurso || visaEnCurso;
-const pideEnvioNuevo = !!s.comprobante || !!ctx.servicio_pendiente || /\b(quiero|quisiera|necesito|voy a|vamos a|puedo)\b|\b(enviar|enviarle|enviarles|mandar|mandarle|envio|remesa|transferir|depositar|recarga|recargar)\b/i.test(texto);
-// (375) Capture mode never opens a send out of loose data: with no open send and no new request the chat stays silent, as before.
-if (g375Captura && !hayEnvioAbierto && !pideEnvioNuevo) { return [{ json: { ruta: 'silencio', motivo: g375Humano } }]; }
-if (!hayEnvioAbierto && !pideEnvioNuevo) {
-  const ordenaRegistro = (n) => /^(TARJETA Y CELULAR DETECTADOS PERO NO REGISTRADOS|DATOS DE ZELLE DETECTADOS|TODAVIA NO HAY BENEFICIARIO REGISTRADO|TOOL OBLIGATORIA EN ESTE TURNO: registrar_beneficiario_zelle|VARIAS CUENTAS ZELLE DETECTADAS|ENVIO A VARIOS BENEFICIARIOS)/.test(n);
-  if (notas.some(ordenaRegistro)) {
-    for (let i = notas.length - 1; i >= 0; i--) if (ordenaRegistro(notas[i])) notas.splice(i, 1);
-    notas.push('No hay ningun envio abierto: antes de registrar estos datos pregunta si son para un envio nuevo.');
-  }
-}
-if (g375Captura) {
-  // The capture order goes FIRST and LAST; notes that order an answer are dropped (they would fight it for nothing).
-  const g375Nota = 'MODO CAPTURA (MANDA sobre todas las demas notas): un companero del equipo esta atendiendo este chat ahora mismo. NO le respondas al cliente: tu respuesta final debe ser exactamente SKIP, sin nada mas. Tu UNICO trabajo en este turno es GUARDAR, con las herramientas de registro, los datos que el cliente escribio en este mensaje: tarjeta y celular, cuenta y titular de Zelle, numeros a recargar, datos de entrega en efectivo, destinatario de Mexico o de combo, o el reparto entre varias personas. Usa solo lo que el cliente escribio, tal cual; no inventes ni completes nada. PROHIBIDO llamar derivar_humano, cambiar_servicio, repartir_envio o las herramientas de calculo: eso lo decide el companero. Si en el mensaje no hay ningun dato que guardar, no llames ninguna herramienta. Termina con SKIP.';
-  for (let i = notas.length - 1; i >= 0; i--) if (/^(ESTE LOTE TRAE DATOS NUEVOS|No hay ningun envio abierto)/.test(notas[i])) notas.splice(i, 1);
-  notas.unshift(g375Nota);
-  notas.push('RECUERDA: MODO CAPTURA. Guarda los datos con las herramientas y responde solo SKIP.');
-}
 if (notas.length) { mensaje += '\n\n[CONTEXTO DEL SISTEMA - el cliente NO ve esto]\n- ' + notas.join('\n- ');
 }
 // ---------------------------------------------------------------------------
@@ -1387,6 +1535,7 @@ try {
 
   const prohibido = [];
   if (!sabeDestino) { prohibido.push('prometer_transferencia'); }
+  if (expR && String(expR.estado) === 'incident') { prohibido.push('prometer_transferencia'); }
   if (ctx.pide_mlc) { prohibido.push('dar_cifras_de_mlc'); }
   prohibido.push('explicar_formatos', 'narrar_sistemas_internos', 'tutear');
 
@@ -1408,5 +1557,4 @@ try {
 } catch (e) { plan = null; }
 
 return [{ json: { ruta: 'agente', mensaje, telefono_e164: tel,
-                  conversation_id: s.conversation_id, plan,
-                  ...(g375Captura ? { captura: true, motivo_captura: g375Humano } : {}) } }];
+                  conversation_id: s.conversation_id, plan } }];

@@ -876,9 +876,7 @@ export function RemittanceOperationCard({
                           <span className="size-1.5 rounded-full bg-current" />
                         </span>
                         {t("shortfallRecipient", {
-                          amount: new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(
-                            shortfall.amount,
-                          ),
+                          amount: formatNumber(shortfall.amount),
                           currency: shortfall.currency,
                         })}
                       </p>
@@ -1002,12 +1000,9 @@ export function RemittanceOperationCard({
     ? knownMethodLabel(operation.depositMethod, t as (key: string) => string, serviceName)
     : null;
   const depositTransId = verifiedTransId(receipts);
+  // The TransID lives in the deposit block: the collapsed row must fit one line on a phone.
   const depositRowSummary =
-    [
-      depositMethodLabel,
-      depositSummary,
-      depositTransId === null ? null : `${t("depositReview.transId")} ${depositTransId}`,
-    ]
+    [depositMethodLabel, depositSummary]
       .filter((part): part is string => part !== null)
       .join(" · ") || null;
   const deliverSummary =
@@ -1026,7 +1021,7 @@ export function RemittanceOperationCard({
       .join(" · ") || null;
 
   const openRows = (
-    <div data-slot="summary-rows">
+    <div data-slot="summary-rows" className="overflow-hidden rounded-xl border border-border bg-background/40 px-2">
       {depositRowEmpty ? (
         // Nothing to show, but the block keeps loading: a receipt that arrives later brings the row back.
         <div hidden>{depositBlock}</div>
@@ -1245,12 +1240,17 @@ export function RemittanceOperationCard({
       className={`rounded-xl border ${isOpenCard ? "p-3" : "px-2 py-2.5"} ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : ""} ${cardLook}`}
     >
       <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 dark:bg-transparent" : ""}`}>
-        <div data-slot="card-header" className="flex items-start gap-3">
-          {toggleButton}
-          <div className="flex shrink-0 items-center gap-1 pt-0.5">
-            {statusChip}
-            {chevronButton}
+        <div data-slot="card-header" className={isOpenCard ? "space-y-1.5" : "flex items-start gap-3"}>
+          <div className="flex items-start gap-3">
+            {toggleButton}
+            {(!isOpenCard || chevronButton) && (
+              <div className="flex shrink-0 items-center gap-1 pt-0.5">
+                {!isOpenCard && statusChip}
+                {chevronButton}
+              </div>
+            )}
           </div>
+          {isOpenCard && statusChip}
         </div>
         {quoteLine}
         {historyLine}

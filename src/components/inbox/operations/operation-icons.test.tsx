@@ -102,21 +102,22 @@ describe("StatusChip", () => {
     await act(async () => root.unmount());
   });
 
-  it("renders the operations panel size as a dot plus label with no tinted pill", async () => {
+  it("renders the operations panel size as the tinted pill, at 12 px", async () => {
     const { node, root } = await renderNode(<StatusChip status="ready_to_transfer" label="Listo para transferir" size="panel" />);
 
     expect(node.textContent).toBe("Listo para transferir");
     const chip = node.firstElementChild as HTMLElement;
-    // The mockup's status is plain text next to a dot: no filled background, no pill radius, no pill padding.
-    expect(chip.className).not.toContain("rounded-full");
-    expect(chip.className).not.toContain("bg-");
-    expect(chip.className).not.toContain("px-2");
-    expect(chip.className).not.toContain("py-0.5");
+    // Owner: the old tinted chip read better inside the panel than a bare dot + label.
+    expect(chip.className).toContain("rounded-full");
+    expect(chip.className).toContain("px-2");
+    expect(chip.className).toContain("py-0.5");
+    expect(chip.className).toContain("bg-status-ready-soft");
+    expect(chip.className).toContain("text-xs");
     // It keeps the shared semantic tone.
     expect(chip.className).toContain("text-status-ready");
     const dot = chip.firstElementChild as HTMLElement;
     expect(dot.className).toContain("rounded-full");
-    expect(dot.className).toContain("bg-status-ready");
+    expect(dot.className).toContain("bg-current");
     await act(async () => root.unmount());
   });
 

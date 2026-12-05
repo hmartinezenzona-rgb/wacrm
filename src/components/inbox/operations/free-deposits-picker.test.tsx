@@ -74,7 +74,7 @@ describe("FreeDepositsPicker", () => {
     expect(fetchFreeDeposits).toHaveBeenCalledWith("op-1");
     expect(linkButtons(node)).toHaveLength(2);
     const text = node.textContent ?? "";
-    expect(text).toContain("13,000");
+    expect(text).toContain("13 000");
     expect(text).toContain("10400000009977");
     expect(text).toContain("Pagador Uno");
     expect(text.indexOf("10400000009977")).toBeLessThan(text.indexOf("10400000000024"));

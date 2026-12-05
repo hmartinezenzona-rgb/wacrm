@@ -70,9 +70,10 @@ export function MethodIcon({ method, label }: { method: string | null; label: st
 export function StatusChip({ status, label, size = "default" }: { status: string; label: string; size?: "default" | "panel" }) {
   const tone = statusTone(status);
   if (size === "panel") {
+    // The panel keeps the tinted pill (owner: the old chip read better than a bare label) at the 12 px panel minimum.
     return (
-      <span className={`inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${statusTextClass[tone]}`}>
-        <span className={`size-1.5 shrink-0 rounded-full ${statusDotClass[tone]}`} aria-hidden="true" />
+      <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${statusPillClass[tone]}`}>
+        <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
         {label}
       </span>
     );

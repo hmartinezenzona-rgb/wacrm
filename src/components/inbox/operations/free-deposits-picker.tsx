@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Link2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { formatNumber } from "@/lib/format-number";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
 import { EDIT_AREA } from "./edit-form-fields";
 import { NotifyToggle } from "./notify-toggle";
@@ -69,7 +70,7 @@ export function FreeDepositsPicker({ operationId, busy, onLink }: FreeDepositsPi
             <li key={deposit.transId} className="flex items-center gap-1 text-xs">
               <div className="min-w-0 flex-1">
                 <p className="font-semibold tabular-nums">
-                  {deposit.amount.toLocaleString("en-US")} {deposit.currency}
+                  {formatNumber(deposit.amount)} {deposit.currency}
                 </p>
                 <p className="truncate text-muted-foreground">
                   {formatReceived(deposit.receivedAt)}

@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Unlink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { formatNumber } from "@/lib/format-number";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
 import { EDIT_AREA, FieldRow, BOXED_SELECT_TRIGGER } from "./edit-form-fields";
@@ -70,7 +71,7 @@ export function ConsumedDepositsControl({ operationId, deposits, targets, onMove
           <div className="flex items-center gap-1">
             <div className="min-w-0 flex-1">
               <span className="font-semibold tabular-nums">
-                {deposit.amount === null ? "" : `${deposit.amount.toLocaleString("en-US")} ${deposit.currency ?? ""}`}
+                {deposit.amount === null ? "" : `${formatNumber(deposit.amount)} ${deposit.currency ?? ""}`}
               </span>{" "}
               <span className="font-mono text-xs text-muted-foreground">{deposit.transId}</span>
             </div>

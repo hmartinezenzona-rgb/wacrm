@@ -171,32 +171,32 @@ describe("T2 — header: the deposit dominates, the payout sits underneath", () 
     await act(async () => root.unmount());
   });
 
-  it("shows the deposit method and the TransID in the Depósito row, never in the header", async () => {
+  it("shows the deposit method in the Depósito row, never in the header", async () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer", depositMethod: "mmg" }), {
       initialReceipts: verifiedReceipts,
     });
 
-    // The row summary reads, in order: method, verification state, TransID.
-    expect(rowSummary(node, "deposit")).toBe(`MMG · ${formatNumber(60000)} GYD · verified · TransID 9876541234`);
+    // The collapsed row reads: method, verification state. The TransID lives in the deposit block.
+    expect(rowSummary(node, "deposit")).toBe(`MMG · ${formatNumber(60000)} GYD · verified`);
     expect(row(node, "deposit")!.textContent).toContain("MMG");
-    expect(row(node, "deposit")!.textContent).toContain("9876541234");
     expect(header(node).textContent).not.toContain("MMG");
-    expect(header(node).textContent).not.toContain("9876541234");
+    expect(row(node, "deposit")!.textContent).not.toContain("9876541234");
     await act(async () => root.unmount());
   });
 });
 
-describe("T3 — status is a dot plus its label, on the right of the header", () => {
-  it("renders the semantic tone as a dot + label with no tinted pill", async () => {
+describe("T3 — status is a tinted pill under the amount", () => {
+  it("renders the semantic tone as the tinted pill, at 12 px", async () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer" }));
 
     const label = statusLabel(node, P.status.ready_to_transfer);
     expect(label.className).toContain("text-status-ready");
-    expect(label.className).not.toContain("rounded-full");
-    expect(label.className).not.toContain("bg-status-ready-soft");
+    expect(label.className).toContain("rounded-full");
+    expect(label.className).toContain("bg-status-ready-soft");
+    expect(label.className).toContain("text-xs");
     const dot = label.firstElementChild as HTMLElement;
     expect(dot.className).toContain("rounded-full");
-    expect(dot.className).toContain("bg-status-ready");
+    expect(dot.className).toContain("bg-current");
     expect(follows(amount(node), label)).toBe(true);
     await act(async () => root.unmount());
   });
@@ -343,7 +343,7 @@ describe("body rows", () => {
 
   it("summarises the deposit and recipients from the data already loaded", async () => {
     const verified = await render(operation({ status: "ready_to_transfer" }), { initialReceipts: verifiedReceipts });
-    expect(rowSummary(verified.node, "deposit")).toBe(`${formatNumber(60000)} GYD · verified · TransID 9876541234`);
+    expect(rowSummary(verified.node, "deposit")).toBe(`${formatNumber(60000)} GYD · verified`);
     await act(async () => verified.root.unmount());
 
     const one = await render(operation({ status: "awaiting_deposit" }));
@@ -364,7 +364,7 @@ describe("body rows", () => {
 });
 
 describe("history cards use the same two-line header", () => {
-  it("renders the deposit + payout header and the dot + label status", async () => {
+  it("renders the deposit + payout header and the tinted status pill", async () => {
     const { node, root } = await render(
       operation({ status: "completed", isHistory: true, completedAt: "2026-11-30T00:00:00Z" }),
       { role: "owner" },
@@ -374,7 +374,7 @@ describe("history cards use the same two-line header", () => {
     expect(amount(node).textContent).toBe("60 000 GYD");
     const label = statusLabel(node, P.status.completed);
     expect(label.className).toContain("text-status-success");
-    expect(label.className).not.toContain("rounded-full");
+    expect(label.className).toContain("rounded-full");
     await act(async () => root.unmount());
   });
 });

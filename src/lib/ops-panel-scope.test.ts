@@ -20,7 +20,7 @@ describe("operations panel keeps the warm ground the owner chose", () => {
 
   it("drops the accent-derived borders for the warm hairline", () => {
     expect(block).toMatch(/--ops-placeholder:\s*#7f7d75;/);
-    expect(block).toMatch(/--ops-active-border:\s*#33312c;/);
+    expect(block).toMatch(/--ops-active-border:\s*#454136;/);
     expect(block).not.toMatch(/var\(--primary\)/);
   });
 });

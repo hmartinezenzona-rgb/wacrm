@@ -52,7 +52,7 @@ const DEPOSITS: MatchedDeposit[] = [
   { transId: "10400000000024", amount: 15000, currency: "GYD", receivedAt: "2026-11-16T20:25:00Z", consumedAt: "2026-11-16T20:30:00Z" },
 ];
 const TARGETS = [
-  { id: "op-2", label: "13,000 GYD → USD" },
+  { id: "op-2", label: "13 000 GYD → USD" },
   { id: "op-3", label: "5,000 GYD → CUP" },
 ];
 
@@ -91,7 +91,7 @@ describe("ConsumedDepositsControl", () => {
 
     expect(moveButtons(node)).toHaveLength(2);
     const text = node.textContent ?? "";
-    expect(text).toContain("13,000");
+    expect(text).toContain("13 000");
     expect(text).toContain("10400000009977");
     expect(text).toContain("10400000000024");
     await act(async () => root.unmount());

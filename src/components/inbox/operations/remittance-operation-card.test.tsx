@@ -1341,8 +1341,8 @@ describe("RemittanceOperationCard", () => {
       expect(summaryAmountFromStub(node)).toEqual({ kind: "amount", display: "100 Zelle" });
       const list = node.querySelector("ul")!;
       expect(list.textContent).toContain("100 Zelle");
-      // T5: the name heads the row and the amount sits at its right.
-      expect(list.textContent!.indexOf("Maria")).toBeLessThan(list.textContent!.indexOf("100 Zelle"));
+      // The amount sits on the row's first line, above the data (owner, 2026-12-05).
+      expect(list.textContent!.indexOf("100 Zelle")).toBeLessThan(list.textContent!.indexOf("Maria"));
       expect(button(node, "Copy Amount")).toBeNull();
       await act(async () => root.unmount());
     });

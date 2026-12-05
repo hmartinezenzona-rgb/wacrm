@@ -1167,7 +1167,7 @@ export function RemittanceOperationCard({
     header.subline === null ? null : header.subline.kind === "payout" ? (
       <span data-slot="card-payout" className="shrink-0 text-xs text-muted-foreground">
         {header.subline.amount !== null && (
-          <span className="font-panel-mono text-foreground">{header.subline.amount}</span>
+          <span className="font-panel-mono text-sm font-medium text-foreground">{header.subline.amount}</span>
         )}
         {header.subline.amount !== null && header.subline.unit !== null && " "}
         {header.subline.unit !== null && (

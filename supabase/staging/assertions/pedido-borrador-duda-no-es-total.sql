@@ -204,7 +204,7 @@ BEGIN
   END IF;
 END $$;
 
--- ── §1b: regression as replayed: one card, doubt -> no deposit remainder ─────
+-- ── §1b: one card, the figure equals the remainder -> confirmed as customer ──
 DO $$
 DECLARE
   v_user uuid; v_acc uuid; v_conv uuid; v_d uuid; v_op uuid;
@@ -230,14 +230,27 @@ BEGIN
   IF v_total IS NOT NULL THEN
     RAISE EXCEPTION '1b: a doubtful amount must not become the draft total, got %', v_total;
   END IF;
+  -- (472) The single figure names the only free card and equals the money left
+  -- for that service (29300 - 14300), so the deposit settles it as the customer
+  -- figure in GYD. It is never the assigner's 'total' amount: the figure was the
+  -- customer's, the deposit only proved it.
   SELECT * INTO v_row FROM cerebro_borrador_parte WHERE id = v_p1;
-  IF v_row.monto_gyd IS NOT NULL OR v_row.monto_origen = 'total' THEN
-    RAISE EXCEPTION '1b: the card took the deposit remainder after a doubtful amount (monto % origen %)',
+  IF v_row.monto_gyd IS DISTINCT FROM 15000 OR v_row.monto_origen IS DISTINCT FROM 'customer' THEN
+    RAISE EXCEPTION '1b: the exact figure must be confirmed as customer 15000, got % / %',
       v_row.monto_gyd, v_row.monto_origen;
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM cerebro_borrador_dato d
+                  WHERE d.borrador_id = v_d AND d.campo = 'monto' AND d.parte_id = v_p1
+                    AND d.estado = 'confirmed' AND d.reemplazado_en IS NULL) THEN
+    RAISE EXCEPTION '1b: the doubtful datum must be confirmed onto the card';
+  END IF;
+  IF EXISTS (SELECT 1 FROM cerebro_borrador_parte
+              WHERE borrador_id = v_d AND monto_origen = 'total') THEN
+    RAISE EXCEPTION '1b: no part may be filled as the deposit total';
+  END IF;
   v_asig := public._cerebro_borrador_asignar_total(v_d);
-  IF coalesce((v_asig ->> 'asignado')::boolean, false) OR (v_asig ->> 'motivo') <> 'dudas_pendientes' THEN
-    RAISE EXCEPTION '1b: the assigner must wait while a doubt is pending, got %', v_asig;
+  IF coalesce((v_asig ->> 'asignado')::boolean, false) OR (v_asig ->> 'motivo') <> 'nada_pendiente' THEN
+    RAISE EXCEPTION '1b: nothing may remain to fill after the exact figure, got %', v_asig;
   END IF;
 END $$;
 

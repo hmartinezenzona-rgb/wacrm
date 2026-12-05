@@ -411,17 +411,17 @@ describe("EnzonaTransferBlock elapsed time", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  const elapsed = (node: Element) => node.textContent?.match(/\d+:\d{2}/)?.[0];
+  const elapsed = (node: Element) => node.textContent?.match(/\d+ (?:sec|min|h)\b/)?.[0];
 
-  it("a pending attempt shows the live elapsed time from created_at and ticks every second", async () => {
+  it("a pending attempt shows the live elapsed time in ascending seconds and ticks every second", async () => {
     const now = Date.now();
     listAttempts.mockResolvedValue([attempt({
       state: "pending", created_at: new Date(now - 30_000).toISOString(), updated_at: new Date(now).toISOString(),
     })]);
     const { node, root } = await renderBlock();
-    expect(node.textContent).toContain("0:30");
+    expect(node.textContent).toContain("30 sec");
     await advance(1000);
-    expect(node.textContent).toContain("0:31");
+    expect(node.textContent).toContain("31 sec");
     await act(async () => root.unmount());
   });
 
@@ -433,9 +433,9 @@ describe("EnzonaTransferBlock elapsed time", () => {
     })]);
     const { node, root } = await renderBlock();
     expect(node.textContent).toContain(T.capturing);
-    expect(node.textContent).toContain("2:10");
+    expect(node.textContent).toContain("2 min 10 sec");
     await advance(1000);
-    expect(node.textContent).toContain("2:11");
+    expect(node.textContent).toContain("2 min 11 sec");
     await act(async () => root.unmount());
   });
 
@@ -447,10 +447,22 @@ describe("EnzonaTransferBlock elapsed time", () => {
     })]);
     const { node, root } = await renderBlock();
     expect(node.textContent).toContain(T.captureOk);
-    expect(node.textContent).toContain("3:42");
+    expect(node.textContent).toContain("3 min 42 sec");
     await advance(1000);
-    expect(node.textContent).toContain("3:42");
-    expect(node.textContent).not.toContain("3:43");
+    expect(node.textContent).toContain("3 min 42 sec");
+    expect(node.textContent).not.toContain("3 min 43 sec");
+    await act(async () => root.unmount());
+  });
+
+  it("an exact minute shows only the minutes", async () => {
+    const now = Date.now();
+    listAttempts.mockResolvedValue([attempt({
+      state: "sent", capture_state: "ok", capture_path: "p",
+      created_at: new Date(now - 60_000).toISOString(), updated_at: new Date(now).toISOString(),
+    })]);
+    const { node, root } = await renderBlock();
+    expect(node.textContent).toContain("1 min");
+    expect(node.textContent).not.toContain("1 min 0 sec");
     await act(async () => root.unmount());
   });
 
@@ -477,13 +489,13 @@ describe("EnzonaTransferBlock elapsed time", () => {
     await act(async () => root.unmount());
   });
 
-  it("clamps a created_at in the future to 0:00", async () => {
+  it("clamps a created_at in the future to 0 sec", async () => {
     const now = Date.now();
     listAttempts.mockResolvedValue([attempt({
       state: "pending", created_at: new Date(now + 60_000).toISOString(), updated_at: new Date(now).toISOString(),
     })]);
     const { node, root } = await renderBlock();
-    expect(elapsed(node)).toBe("0:00");
+    expect(node.textContent).toContain("0 sec");
     await act(async () => root.unmount());
   });
 

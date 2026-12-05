@@ -70,17 +70,30 @@ const MAX_POLLS = 96; // ~8 minutes
 
 const SERVICE_KEY = { cuban_card: "serviceCup", clasica: "serviceClasica", tropical: "serviceTropical" } as const;
 
+type ElapsedTranslator = (
+  key: "elapsedSeconds" | "elapsedMinutes" | "elapsedMinutesOnly" | "elapsedHours" | "elapsedHoursNoSeconds" | "elapsedHoursOnly",
+  values: Record<string, number>,
+) => string;
+
 /**
  * Elapsed time of an attempt, measured from its server `created_at` (so a page reload keeps the right value).
- * m:ss, and h:mm:ss from an hour; a negative difference (clock skew) clamps to 0.
+ * Ascending seconds, then minutes, then hours; a negative difference (clock skew) clamps to 0.
  */
-function formatElapsed(ms: number): string {
+function formatElapsed(ms: number, t: ElapsedTranslator): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = total % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
+  if (hours > 0) {
+    if (minutes === 0 && seconds === 0) return t("elapsedHoursOnly", { hours });
+    if (seconds === 0) return t("elapsedHoursNoSeconds", { hours, minutes });
+    return t("elapsedHours", { hours, minutes, seconds });
+  }
+  if (minutes > 0) {
+    if (seconds === 0) return t("elapsedMinutesOnly", { minutes });
+    return t("elapsedMinutes", { minutes, seconds });
+  }
+  return t("elapsedSeconds", { seconds });
 }
 
 /** The recorded answer of a validate-only run: "valido", "avisos: a,b" or EnZona's error code. */
@@ -282,9 +295,9 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
           a === undefined || !Number.isFinite(createdAt)
             ? null
             : waitingForCapture
-              ? formatElapsed(nowMs - createdAt)
+              ? formatElapsed(nowMs - createdAt, t)
               : a.state === "sent" && a.capture_state === "ok" && Number.isFinite(updatedAt)
-                ? formatElapsed(updatedAt - createdAt)
+                ? formatElapsed(updatedAt - createdAt, t)
                 : null;
         return (
           <div key={beneficiaryId} className="rounded-md border p-2 text-sm" data-testid="enzona-row">

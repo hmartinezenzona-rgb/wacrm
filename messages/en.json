@@ -572,7 +572,13 @@
         "notFound": "EnZona has no record of this send yet. Verify again later.",
         "failed": "The send failed ({code}). You can retry.",
         "retry": "Retry",
-        "pending": "Send in progress: verify before doing anything else."
+        "pending": "Send in progress: verify before doing anything else.",
+        "elapsedSeconds": "{seconds} sec",
+        "elapsedMinutes": "{minutes} min {seconds} sec",
+        "elapsedMinutesOnly": "{minutes} min",
+        "elapsedHours": "{hours} h {minutes} min {seconds} sec",
+        "elapsedHoursNoSeconds": "{hours} h {minutes} min",
+        "elapsedHoursOnly": "{hours} h"
       },
       "completeTransfer": {
         "title": "Complete transfer",

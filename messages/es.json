@@ -572,7 +572,13 @@
         "notFound": "EnZona aún no registra este envío. Verifica de nuevo más tarde.",
         "failed": "El envío falló ({code}). Puedes reintentar.",
         "retry": "Reintentar",
-        "pending": "Envío en curso: verifica antes de hacer otra cosa."
+        "pending": "Envío en curso: verifica antes de hacer otra cosa.",
+        "elapsedSeconds": "{seconds} seg",
+        "elapsedMinutes": "{minutes} min {seconds} seg",
+        "elapsedMinutesOnly": "{minutes} min",
+        "elapsedHours": "{hours} h {minutes} min {seconds} seg",
+        "elapsedHoursNoSeconds": "{hours} h {minutes} min",
+        "elapsedHoursOnly": "{hours} h"
       },
       "completeTransfer": {
         "title": "Completar transferencia",

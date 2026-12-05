@@ -55,6 +55,11 @@ import {
   downloadChatMedia,
   signChatMediaUrl,
 } from '@/lib/storage/chat-media-server';
+import {
+  claimOutboundMessage,
+  markOutboundFailed,
+  markOutboundSent,
+} from '@/lib/whatsapp/message-idempotency';
 
 export const MEDIA_KINDS = ['image', 'video', 'document', 'audio'] as const;
 export const VALID_MESSAGE_TYPES = [
@@ -134,6 +139,13 @@ export interface SendMessageParams {
    * bug this exists to avoid.
    */
   isPanelAction?: boolean;
+  /**
+   * Turn key (migration 479 `cerebro_clave_turno`). When set, the row is
+   * persisted BEFORE the Meta call and a duplicate key returns the existing
+   * message instead of sending again; a retried bot turn cannot send twice.
+   * Panel and human sends leave it unset and keep send-then-insert.
+   */
+  idempotencyKey?: string | null;
 }
 
 export interface SendMessageResult {
@@ -387,6 +399,7 @@ export async function sendMessageToConversation(
     aiGenerated,
     senderId,
     isPanelAction,
+    idempotencyKey,
   } = params;
 
   if (!conversationId) {
@@ -579,6 +592,48 @@ export async function sendMessageToConversation(
     );
   }
 
+  // The row this message will occupy. With a turn key it is inserted BEFORE
+  // the Meta call: a failure after the send leaves a record (status
+  // 'sending'), and a retried turn finds the row and does not send twice.
+  const interactiveBody =
+    messageType === 'interactive' ? interactivePayload!.body : null;
+  const messageRow = {
+    conversation_id: conversationId,
+    sender_type: 'agent' as const,
+    content_type: messageType,
+    content_text: interactiveBody ?? persistedContentText,
+    media_url: mediaUrl || null,
+    template_name: templateName || null,
+    interactive_payload:
+      messageType === 'interactive' ? interactivePayload : null,
+    reply_to_message_id: replyToMessageId || null,
+    ai_generated: aiGenerated ?? false,
+    sender_id: senderId ?? null,
+    is_panel_action: isPanelAction ?? false,
+  };
+
+  let claimedMessageId: string | null = null;
+  if (idempotencyKey) {
+    const claim = await claimOutboundMessage(db, {
+      ...messageRow,
+      idempotency_key: idempotencyKey,
+    });
+    if (claim.kind === 'existing') {
+      return {
+        messageId: claim.messageId,
+        whatsappMessageId: claim.whatsappMessageId,
+      };
+    }
+    if (claim.kind === 'failed') {
+      throw new SendMessageError(
+        'db_error',
+        `Could not record the outbound message: ${claim.error}`,
+        500
+      );
+    }
+    claimedMessageId = claim.messageId;
+  }
+
   const attempt = async (phone: string): Promise<string> => {
     if (messageType === 'template') {
       const result = await sendTemplateMessage({
@@ -693,6 +748,9 @@ export async function sendMessageToConversation(
     const message =
       err instanceof Error ? err.message : 'Unknown Meta API error';
     console.error('[send-message] Meta send failed for all variants:', message);
+    if (claimedMessageId) {
+      await markOutboundFailed(db, claimedMessageId, message);
+    }
     throw new SendMessageError('meta_error', `Meta API error: ${message}`, 502);
   }
 
@@ -706,52 +764,44 @@ export async function sendMessageToConversation(
       .eq('id', contact.id);
   }
 
-  // Persist the sent message. Field names MUST match the messages
-  // schema (see 001_initial_schema.sql).
-  // Interactive messages persist the body as content_text (so the
-  // conversation-list preview reads sensibly) plus the full structured
-  // payload so the thread can re-render the buttons / rows.
-  const interactiveBody =
-    messageType === 'interactive' ? interactivePayload!.body : null;
+  // Persist (or settle) the sent message. Field names MUST match the
+  // messages schema (see 001_initial_schema.sql). Interactive messages
+  // persist the body as content_text (so the conversation-list preview reads
+  // sensibly) plus the full structured payload so the thread can re-render
+  // the buttons / rows.
+  //
+  // With a turn key the row already exists (claimed before Meta); the send
+  // only records the wamid. Without one this is the original insert-after-
+  // send path, unchanged.
+  let finalMessageId: string;
+  if (claimedMessageId) {
+    await markOutboundSent(db, claimedMessageId, waMessageId);
+    finalMessageId = claimedMessageId;
+  } else {
+    const { data: messageRecord, error: msgError } = await db
+      .from('messages')
+      .insert({
+        ...messageRow,
+        message_id: waMessageId,
+        status: 'sent',
+      })
+      .select()
+      .single();
 
-  const { data: messageRecord, error: msgError } = await db
-    .from('messages')
-    .insert({
-      conversation_id: conversationId,
-      sender_type: 'agent',
-      content_type: messageType,
-      content_text: interactiveBody ?? persistedContentText,
-      media_url: mediaUrl || null,
-      template_name: templateName || null,
-      interactive_payload:
-        messageType === 'interactive' ? interactivePayload : null,
-      message_id: waMessageId,
-      status: 'sent',
-      reply_to_message_id: replyToMessageId || null,
-      ai_generated: aiGenerated ?? false,
-      // Forward attribution (production's phase 3C): which PERSON wrote it.
-      // Only the dashboard route, the one with a verified user session, sets
-      // it; the bot and the public API stay NULL on purpose — their identity
-      // is `ai_generated`. History is not rewritten.
-      sender_id: senderId ?? null,
-      // B2.2: a system/panel action, not a human typing (147).
-      is_panel_action: isPanelAction ?? false,
-    })
-    .select()
-    .single();
-
-  if (msgError) {
-    console.error('[send-message] error inserting sent message:', msgError);
-    // The customer HAS this message. Carry the wamid out with the
-    // error so the caller can tell "never sent" from "sent but not
-    // recorded" — the two need opposite recovery, and guessing wrong
-    // means sending it a second time.
-    throw new SendMessageError(
-      'db_error',
-      `Message sent to Meta but failed to save to DB: ${msgError.message}`,
-      500,
-      waMessageId
-    );
+    if (msgError) {
+      console.error('[send-message] error inserting sent message:', msgError);
+      // The customer HAS this message. Carry the wamid out with the
+      // error so the caller can tell "never sent" from "sent but not
+      // recorded" — the two need opposite recovery, and guessing wrong
+      // means sending it a second time.
+      throw new SendMessageError(
+        'db_error',
+        `Message sent to Meta but failed to save to DB: ${msgError.message}`,
+        500,
+        waMessageId
+      );
+    }
+    finalMessageId = messageRecord.id;
   }
 
   const lastMessageText =
@@ -791,5 +841,5 @@ export async function sendMessageToConversation(
     );
   }
 
-  return { messageId: messageRecord.id, whatsappMessageId: waMessageId };
+  return { messageId: finalMessageId, whatsappMessageId: waMessageId };
 }

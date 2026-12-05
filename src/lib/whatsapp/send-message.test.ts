@@ -10,6 +10,29 @@ vi.mock('@/lib/storage/chat-media-server', () => ({
   signChatMediaUrl,
 }));
 
+const { sendTextMock, claimMock, markSentMock, markFailedMock } = vi.hoisted(
+  () => ({
+    sendTextMock: vi.fn(),
+    claimMock: vi.fn(),
+    markSentMock: vi.fn(),
+    markFailedMock: vi.fn(),
+  })
+);
+vi.mock('@/lib/whatsapp/meta-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/whatsapp/meta-api')>()),
+  sendTextMessage: sendTextMock,
+}));
+vi.mock('@/lib/whatsapp/encryption', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/whatsapp/encryption')>()),
+  decrypt: () => 'decrypted-token',
+  isLegacyFormat: () => false,
+}));
+vi.mock('@/lib/whatsapp/message-idempotency', () => ({
+  claimOutboundMessage: claimMock,
+  markOutboundSent: markSentMock,
+  markOutboundFailed: markFailedMock,
+}));
+
 import { ForeignChatMediaError } from '@/lib/storage/chat-media';
 import {
   mediaLinkForSend,
@@ -416,5 +439,132 @@ describe('chat-media account scoping on send', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(downloadChatMedia).not.toHaveBeenCalled();
     expect(signChatMediaUrl).not.toHaveBeenCalled();
+  });
+});
+
+/** A db that answers the conversation + config reads and swallows writes. */
+function turnDb() {
+  const updates: unknown[] = [];
+  const db = {
+    from(table: string) {
+      if (table === 'conversations') {
+        return {
+          select() {
+            return {
+              eq() {
+                return {
+                  eq() {
+                    return {
+                      async single() {
+                        return {
+                          data: {
+                            id: 'conv-1',
+                            contact: { id: 'c-1', phone: '+16204301521' },
+                          },
+                          error: null,
+                        };
+                      },
+                    };
+                  },
+                };
+              },
+            };
+          },
+          update(patch: unknown) {
+            updates.push(patch);
+            return {
+              eq() {
+                return Promise.resolve({ error: null });
+              },
+            };
+          },
+        };
+      }
+      if (table === 'whatsapp_config') {
+        return {
+          select() {
+            return {
+              eq() {
+                return {
+                  async single() {
+                    return {
+                      data: {
+                        id: 'w-1',
+                        phone_number_id: 'p-1',
+                        access_token: 'enc',
+                      },
+                      error: null,
+                    };
+                  },
+                };
+              },
+            };
+          },
+        };
+      }
+      throw new Error(`unexpected table ${table}`);
+    },
+  };
+  return { db: db as unknown as SupabaseClient, updates };
+}
+
+describe('sendMessageToConversation — turn idempotency', () => {
+  const base: SendMessageParams = {
+    conversationId: 'conv-1',
+    messageType: 'text',
+    contentText: 'hola',
+    aiGenerated: true,
+    idempotencyKey: 'conv-1:wamid-1',
+  };
+
+  afterEach(() => {
+    claimMock.mockReset();
+    sendTextMock.mockReset();
+    markSentMock.mockReset();
+    markFailedMock.mockReset();
+  });
+
+  it('does not send when the turn already has its message', async () => {
+    claimMock.mockResolvedValue({
+      kind: 'existing',
+      messageId: 'm-old',
+      whatsappMessageId: 'wamid-A',
+    });
+    const { db } = turnDb();
+
+    const result = await sendMessageToConversation(db, 'acct-1', base);
+
+    expect(result).toEqual({ messageId: 'm-old', whatsappMessageId: 'wamid-A' });
+    expect(sendTextMock).not.toHaveBeenCalled();
+    expect(markSentMock).not.toHaveBeenCalled();
+  });
+
+  it('claims before sending and records the wamid on the claimed row', async () => {
+    claimMock.mockResolvedValue({ kind: 'claimed', messageId: 'm-new' });
+    sendTextMock.mockResolvedValue({ messageId: 'wamid-Z' });
+    const { db } = turnDb();
+
+    const result = await sendMessageToConversation(db, 'acct-1', base);
+
+    expect(claimMock).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({
+        idempotency_key: 'conv-1:wamid-1',
+        content_text: 'hola',
+      })
+    );
+    expect(sendTextMock).toHaveBeenCalledTimes(1);
+    expect(markSentMock).toHaveBeenCalledWith(db, 'm-new', 'wamid-Z');
+    expect(result).toEqual({ messageId: 'm-new', whatsappMessageId: 'wamid-Z' });
+  });
+
+  it('refuses before Meta when the turn cannot be recorded', async () => {
+    claimMock.mockResolvedValue({ kind: 'failed', error: 'statement timeout' });
+    const { db } = turnDb();
+
+    await expect(sendMessageToConversation(db, 'acct-1', base)).rejects.toBeInstanceOf(
+      SendMessageError
+    );
+    expect(sendTextMock).not.toHaveBeenCalled();
   });
 });

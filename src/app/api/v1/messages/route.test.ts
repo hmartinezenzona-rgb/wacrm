@@ -155,3 +155,47 @@ describe('POST /api/v1/messages — group invite', () => {
     )
   })
 })
+
+describe('POST /api/v1/messages — turn idempotency', () => {
+  it('passes the turn key to the send core', async () => {
+    const res = await POST(
+      request({
+        to: '+5219624564224',
+        type: 'text',
+        text: 'Hola',
+        idempotency_key: 'conv:wamid-1',
+      }),
+    )
+
+    expect(res.status).toBe(201)
+    expect(sendMock).toHaveBeenCalledWith(
+      {},
+      'acct',
+      expect.objectContaining({ idempotencyKey: 'conv:wamid-1' }),
+    )
+  })
+
+  it('leaves the key unset when the caller does not send one', async () => {
+    await POST(request({ to: '+5219624564224', type: 'text', text: 'Hola' }))
+
+    expect(sendMock).toHaveBeenCalledWith(
+      {},
+      'acct',
+      expect.objectContaining({ idempotencyKey: null }),
+    )
+  })
+
+  it('rejects an oversized key before resolving the conversation', async () => {
+    const res = await POST(
+      request({
+        to: '+5219624564224',
+        type: 'text',
+        text: 'Hola',
+        idempotency_key: 'x'.repeat(201),
+      }),
+    )
+
+    expect(res.status).toBe(400)
+    expect(sendMock).not.toHaveBeenCalled()
+  })
+})

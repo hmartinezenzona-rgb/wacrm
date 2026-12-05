@@ -23,7 +23,10 @@
 //       "params": ["A123"] | { "body": [...] }   // array = positional body; object = structured
 //     },
 //     "reply_to_message_id": "<uuid>",       // optional, must be in the same conversation
-//     "name": "Jane Doe"                     // optional, names a newly-created contact
+//     "name": "Jane Doe",                    // optional, names a newly-created contact
+//     "idempotency_key": "conv:wamid"        // optional, turn key (migration 479):
+//                                            // a repeat returns the existing message
+//                                            // and does not send to Meta again
 //   }
 //
 // Response (201):
@@ -66,6 +69,19 @@ export async function POST(request: Request) {
     const type = typeof body.type === 'string' ? body.type : 'text';
     const contentText = typeof body.text === 'string' ? body.text : null;
     const groupInvite = body.group_invite === true;
+
+    // Turn key (479). Validated before resolveConversationByPhone so a bad
+    // key cannot create an orphan contact/conversation.
+    const rawIdempotencyKey =
+      typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
+    if (rawIdempotencyKey.length > 200) {
+      return fail(
+        'bad_request',
+        "'idempotency_key' cannot exceed 200 characters",
+        400
+      );
+    }
+    const idempotencyKey = rawIdempotencyKey || null;
 
     // Unpack the optional `template` object into the flat params the
     // send core expects. `params` as an array → legacy positional body
@@ -147,6 +163,7 @@ export async function POST(request: Request) {
             messageType: 'interactive',
             interactivePayload: invitacion,
             aiGenerated: true,
+            idempotencyKey,
           }
         );
         return ok(
@@ -182,6 +199,7 @@ export async function POST(request: Request) {
             ? body.reply_to_message_id
             : null,
         aiGenerated: true,
+        idempotencyKey,
       }
     );
 

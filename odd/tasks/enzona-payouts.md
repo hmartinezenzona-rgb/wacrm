@@ -234,3 +234,15 @@ verified funding against 100 GYD quoted, so `crm_entregar_operacion` refused aft
 (test fixture lacks a deposit; inferred from the RPC guards, no audit row). Owner's rule: bell off = NOTHING
 reaches the customer, including manual panel sends. Open design question: per-action gate vs. a persisted
 conversation mute that also blocks the composer.
+
+Decision (2026-12-05): the current behaviour stands — to send nothing, the operator uses "completar sin
+captura" (only the text notice goes, and only with the bell on). No code change for the bell.
+
+BACKLOG requested by the owner 2026-12-05 ("no apura"; nothing started):
+1. Better waiting experience while a transfer is in flight through EnZona (today the block polls GET
+   /transferir every 5 s up to ~8 min; states are sending/sent/uncertain).
+2. Automatic balance sync for the inventory cards, sourced from EnZona: update when the card is funded
+   (deposit) or when an admin uses it outside a client operation (e.g. a manual transfer), and after an
+   EnZona payout. The CRM allocates by priority order using the balances, so they must be current. Relates to
+   T8 (reconciliation) and needs a design pass: /saldo is per account, cards are per account.
+3. Simplify the operations panel: too many options, hard for some admins.

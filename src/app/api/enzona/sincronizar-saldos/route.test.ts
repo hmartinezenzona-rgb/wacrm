@@ -82,6 +82,20 @@ describe("POST sincronizar-saldos: authorization", () => {
     expect(syncLinkedCardBalances).toHaveBeenCalledWith(expect.objectContaining({ source: "manual" }));
   });
 
+  it("an admin session only syncs its own account's cards", async () => {
+    const { db } = makeDb({ secret: SECRET });
+    supabaseAdmin.mockReturnValue(db);
+    requireRole.mockResolvedValueOnce({ supabase: {}, userId: "u", accountId: LINKED_CARD.accountId, role: "admin" });
+    loadLinkedCards.mockResolvedValueOnce([
+      LINKED_CARD,
+      { ...LINKED_CARD, cardId: "otra-cuenta", accountId: "a-otra" },
+    ]);
+    const { POST } = await import("./route");
+    const res = await POST(request());
+    expect(res.status).toBe(200);
+    expect(syncLinkedCardBalances).toHaveBeenCalledWith(expect.objectContaining({ cards: [LINKED_CARD] }));
+  });
+
   it("a non-admin session gets the app's error shape", async () => {
     const { db } = makeDb({ secret: SECRET });
     supabaseAdmin.mockReturnValue(db);

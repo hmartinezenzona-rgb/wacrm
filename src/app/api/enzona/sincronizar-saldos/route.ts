@@ -48,12 +48,15 @@ export async function POST(request: Request) {
   }
 
   let source: SyncSource;
+  // The scheduler covers every account; an admin session only its own (never another tenant's inventory).
+  let accountScope: string | null = null;
   if (data?.valor && sameSecret(given, data.valor)) {
     // The scheduler has no session: the shared secret is the whole authorization.
     source = "cron";
   } else {
     try {
-      await requireRole("admin");
+      const ctx = await requireRole("admin");
+      accountScope = ctx.accountId;
     } catch (sessionError) {
       return toErrorResponse(sessionError);
     }
@@ -61,7 +64,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const cards = await loadLinkedCards(db);
+    const cards = (await loadLinkedCards(db)).filter((card) => accountScope === null || card.accountId === accountScope);
     const summary = await syncLinkedCardBalances({
       cards,
       source,

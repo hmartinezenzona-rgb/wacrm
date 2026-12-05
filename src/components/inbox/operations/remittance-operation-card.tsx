@@ -1165,7 +1165,7 @@ export function RemittanceOperationCard({
   // The line under the dominant figure: the payout for a plain send, the group/mixed label, or the combo deliveries.
   const headerSubline =
     header.subline === null ? null : header.subline.kind === "payout" ? (
-      <span data-slot="card-payout" className="mt-[5px] block text-xs text-muted-foreground">
+      <span data-slot="card-payout" className="shrink-0 text-xs text-muted-foreground">
         {header.subline.amount !== null && (
           <span className="font-panel-mono text-foreground">{header.subline.amount}</span>
         )}
@@ -1178,7 +1178,7 @@ export function RemittanceOperationCard({
         )}
       </span>
     ) : (
-      <span data-slot="card-payout" className="mt-[5px] block text-xs text-muted-foreground">
+      <span data-slot="card-payout" className="shrink-0 text-xs text-muted-foreground">
         {header.subline.kind === "mixed"
           ? t("cardHeader.mixed", { count: header.subline.count })
           : t("cardHeader.combo", { count: header.subline.count })}
@@ -1193,20 +1193,22 @@ export function RemittanceOperationCard({
       onClick={onToggle}
       className="min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span
-        data-slot="card-amount"
-        className="block font-panel-mono text-[21px] font-medium leading-[1.15] tracking-[-0.02em] tabular-nums text-foreground"
-      >
-        {header.amount ?? t("amountUnavailable")}
-        {header.currency !== null && (
-          <>
-            {" "}
-            <span className="font-sans text-xs font-medium tracking-normal text-muted-foreground">{header.currency}</span>
-          </>
-        )}
-        {isLocked("quoted_source_amount") && <> {lock}</>}
+      <span className="flex min-w-0 items-baseline justify-between gap-3">
+        <span
+          data-slot="card-amount"
+          className="font-panel-mono text-[18px] font-medium leading-[1.2] tracking-[-0.02em] tabular-nums text-foreground"
+        >
+          {header.amount ?? t("amountUnavailable")}
+          {header.currency !== null && (
+            <>
+              {" "}
+              <span className="font-sans text-xs font-medium tracking-normal text-muted-foreground">{header.currency}</span>
+            </>
+          )}
+          {isLocked("quoted_source_amount") && <> {lock}</>}
+        </span>
+        {headerSubline}
       </span>
-      {headerSubline}
     </button>
   );
 

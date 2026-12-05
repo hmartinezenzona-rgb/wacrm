@@ -844,30 +844,35 @@ export function RemittanceOperationCard({
                         </span>
                       </div>
 
-                      <div className="flex min-w-0 items-start gap-2">
-                        <span aria-hidden="true" className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-muted-foreground">
-                          {isZelle || isMexico || isComboRecipient || isCash ? (
-                            <UserRound className="size-3.5" />
-                          ) : (
-                            <CreditCard className="size-3.5" />
-                          )}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          {titleValue && titleAria ? (
-                            <CopyChip
-                              variant="inline"
-                              value={titleValue}
-                              display={<span className="block truncate font-sans text-xs font-medium text-foreground">{titleText}</span>}
-                              ariaLabel={titleAria}
-                            />
-                          ) : (
-                            <span className="block truncate text-xs font-medium text-foreground">{titleText}</span>
-                          )}
-                          {accountValue && accountAria ? (
-                            <div className="flex min-w-0 items-center gap-1">
-                              <span aria-hidden="true" className="flex size-3 shrink-0 items-center justify-center text-muted-foreground">
-                                {isZelle ? <AtSign className="size-3" /> : <Phone className="size-3" />}
-                              </span>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+                            {isZelle || isMexico || isComboRecipient || isCash ? (
+                              <UserRound className="size-3.5" />
+                            ) : (
+                              <CreditCard className="size-3.5" />
+                            )}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            {titleValue && titleAria ? (
+                              <CopyChip
+                                variant="inline"
+                                value={titleValue}
+                                display={<span className="block truncate font-sans text-xs font-medium text-foreground">{titleText}</span>}
+                                ariaLabel={titleAria}
+                              />
+                            ) : (
+                              <span className="block truncate text-xs font-medium text-foreground">{titleText}</span>
+                            )}
+                          </div>
+                        </div>
+
+                        {accountValue && accountAria ? (
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+                              {isZelle ? <AtSign className="size-3.5" /> : <Phone className="size-3.5" />}
+                            </span>
+                            <div className="min-w-0 flex-1">
                               <CopyChip
                                 variant="inline"
                                 value={accountValue}
@@ -879,10 +884,13 @@ export function RemittanceOperationCard({
                                 ariaLabel={accountAria}
                               />
                             </div>
-                          ) : showMethodInSubtitle ? (
-                            <span className="block truncate text-[10px] text-muted-foreground">{methodLabel}</span>
-                          ) : null}
-                        </div>
+                          </div>
+                        ) : showMethodInSubtitle ? (
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span aria-hidden="true" className="size-4 shrink-0" />
+                            <span className="block truncate text-xs text-muted-foreground">{methodLabel}</span>
+                          </div>
+                        ) : null}
                       </div>
                     </div>
 

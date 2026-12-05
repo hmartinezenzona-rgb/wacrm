@@ -36,7 +36,7 @@ Out of scope: chat column redesign, contact list, bot behavior, database migrati
 - [x] T4b — No violet inside the panel: `panel-outline.ts` gives every operations Button the outline shape; destructive stays destructive. Evidence: commit `64dae14c`; 82/82 in the touched suites.
 - [x] T5 — Beneficiaries expanded: name-led rows, amount right in mono with muted unit, ONE `⋯` per beneficiary (`aria-label="Acciones de <name>"`), amounts absent while collapsed. Evidence: `remittance-operation-card.rows.test.tsx` 16/16; commit `60a85ebc`.
 - [x] T6 — Grouped and combo detail: combo deliveries show their own amount+unit; mixed members show their delivery under the group header with one shared Depósito row. Evidence: `remittance-operation-card.grouped.test.tsx`; commit `a0133835`. Gap: combo recipients carry no per-delivery service method in the data, so rows show `Combo · <phone>`, not the mock's service labels.
-- [ ] T7 — EnZona integration: the `EnzonaTransferBlock` (branch `feat/enzona-payouts`, `enzona-transfer-block.tsx`) must render above the CTA inside the new card footer, one row per CUP/Clásica/Tropical beneficiary, with its states and elapsed seconds. Depends on rebasing this branch onto `feat/enzona-payouts`.
+- [x] T7 — EnZona integration (option B): the block renders in the expanded card above the CTA, visible before opening the complete form; its capture lands as the beneficiary's draft through `use-enzona-proof-drafts.ts`, merged by the container without overwriting. Hidden when the operation carries a stored third-party mark. Evidence: commits `ea0e4695` and `111504bc`; 925 operations tests green.
 
 ## Checks
 
@@ -55,4 +55,4 @@ Work-unit commits on `feat/panel-operaciones-rediseno`, one per task, Convention
 
 ## Progress
 
-- 2026-12-05: branch created; T1 `7af55807`, T2 `31b28725`, T3 `44856b48`, correction `b5d40665` (862 tests green), palette `11eb8241`. T4b `64dae14c`, T5 `60a85ebc`, T6 `a0133835`. Rebased onto `feat/enzona-payouts` (no conflicts): 919 operations tests green, typecheck clean, lint 0 errors. Pending: T7 placement decision.
+- 2026-12-05: branch created; T1 `7af55807`, T2 `31b28725`, T3 `44856b48`, correction `b5d40665` (862 tests green), palette `11eb8241`. T4b `64dae14c`, T5 `60a85ebc`, T6 `a0133835`. Rebased onto `feat/enzona-payouts` (no conflicts): 919 operations tests green, typecheck clean, lint 0 errors. All tasks closed. Pending: visual check and delivery decision (push/PR).

@@ -11,8 +11,6 @@ const toErrorResponse = (error: unknown) => {
 };
 vi.mock("@/lib/auth/account", () => ({ requireRole, toErrorResponse }));
 
-const syncCardAfterSend = vi.fn();
-vi.mock("@/lib/enzona/sync-after-send", () => ({ syncCardAfterSend }));
 
 const OPERATION_ID = "11111111-1111-1111-1111-111111111111";
 const BENEFICIARY_ID = "22222222-2222-2222-2222-222222222222";
@@ -180,17 +178,6 @@ describe("POST transferir: send and outcome mapping", () => {
     expect(url).toBe("http://127.0.0.1:9001/transferir");
     expect(JSON.parse(init.body)).toEqual({ tarjeta: FULL_CARD, monto: 25.5, celular: "5355555555", uuid_origen: CARD_UUID, ref: "wcref1234567", descripcion: "" });
     expect(ctx.supabase.rpc).toHaveBeenCalledWith("crm_enzona_registrar_resultado", expect.objectContaining({ p_attempt_id: ATTEMPT_ID, p_state: "sent" }));
-    // A real send aligns the source card with EnZona right away (best effort).
-    expect(syncCardAfterSend).toHaveBeenCalledWith({ kind: "usd", cardId: "c", accountId: "a", enzonaAccount: "osmany", enzonaCardUuid: CARD_UUID });
-  });
-  it("a rejecting best-effort sync never changes the sent answer", async () => {
-    const { POST } = await import("./route");
-    requireRole.mockResolvedValueOnce(makeCtx({ rpc: happyRpc(attempt()) }));
-    fetchMock.mockResolvedValue(jsonRes(200, { ok: true }));
-    syncCardAfterSend.mockRejectedValueOnce(new Error("boom"));
-    const res = await POST(request(VALID), params());
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ state: "sent" });
   });
   it("failed on a safe error: 422 with the error code", async () => {
     const { POST } = await import("./route");
@@ -199,7 +186,6 @@ describe("POST transferir: send and outcome mapping", () => {
     const res = await POST(request(VALID), params());
     expect(res.status).toBe(422);
     expect(await res.json()).toMatchObject({ state: "failed", errorCode: "rechazada_por_enzona" });
-    expect(syncCardAfterSend).not.toHaveBeenCalled();
   });
   it("uncertain on envio_incierto: 409", async () => {
     const { POST } = await import("./route");

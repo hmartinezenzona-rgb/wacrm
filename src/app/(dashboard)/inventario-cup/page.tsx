@@ -214,6 +214,16 @@ export default function InventarioCupPage() {
     return null;
   }
 
+  /** Rate-only correction of an EnZona sync lot: the endpoints refuse every lot the sync did not create. */
+  async function saveLotRate(card: UnifiedCard, lot: UnifiedLot, body: { rateCupPerUsdt: number } | { usdtPaid: number }): Promise<string | null> {
+    const failure = await send(`${ROUTES[card.service]}/lots/${lot.id}/rate`, "PATCH", body);
+    if (failure) return fail(failure);
+    toast.success(t("rateUpdated"));
+    setLotDialog(null);
+    await load();
+    return null;
+  }
+
   async function saveBalance(card: UnifiedCard, value: BalanceFormValue | UsdBalanceFormValue): Promise<string | null> {
     const failure = await send(`${ROUTES[card.service]}/cards/${card.id}/balance`, "POST", value);
     if (failure) return fail(failure);
@@ -397,6 +407,9 @@ export default function InventarioCupPage() {
         picker={lotPicker}
         onClose={() => setLotDialog(null)}
         onSave={(value) => (lotDialog && lotCard ? saveLot(lotCard, lotDialog.lot, value) : Promise.resolve(null))}
+        onSaveRate={(rateCupPerUsdt) =>
+          lotDialog?.lot && lotCard ? saveLotRate(lotCard, lotDialog.lot, { rateCupPerUsdt }) : Promise.resolve(null)
+        }
       />
       <UsdLotDialog
         open={lotDialog !== null && lotCard !== null && lotCard.service !== "CUP"}
@@ -405,6 +418,9 @@ export default function InventarioCupPage() {
         picker={lotPicker}
         onClose={() => setLotDialog(null)}
         onSave={(value) => (lotDialog && lotCard ? saveLot(lotCard, lotDialog.lot, value) : Promise.resolve(null))}
+        onSaveRate={(usdtPaid) =>
+          lotDialog?.lot && lotCard ? saveLotRate(lotCard, lotDialog.lot, { usdtPaid }) : Promise.resolve(null)
+        }
       />
     </PageShell>
   );

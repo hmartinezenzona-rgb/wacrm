@@ -1,6 +1,6 @@
 // Body validation shared by the inventory routes: strict shapes, finite numbers in range, nothing unknown.
 import { describe, expect, it } from "vitest";
-import { parseBalanceBody, parseCardBody, parseLotBody, parseLotPatchBody } from "./payloads";
+import { parseBalanceBody, parseCardBody, parseLotBody, parseLotPatchBody, parseLotRateBody } from "./payloads";
 
 describe("parseCardBody", () => {
   it("create: name is required; the rest is optional", () => {
@@ -112,5 +112,23 @@ describe("parseBalanceBody", () => {
     ["unknown key", { balanceCup: 1, note: "x" }],
   ])("rejects %s", (_label, body) => {
     expect(parseBalanceBody(body).ok).toBe(false);
+  });
+});
+
+describe("parseLotRateBody", () => {
+  it("accepts only a finite rate inside the column bounds", () => {
+    expect(parseLotRateBody({ rateCupPerUsdt: 980 })).toEqual({ ok: true, value: { rateCupPerUsdt: 980 } });
+  });
+
+  it.each([{ rateCupPerUsdt: 0 }, { rateCupPerUsdt: -1 }, { rateCupPerUsdt: 1e9 }, { rateCupPerUsdt: "980" }, {}])(
+    "%j -> invalid_rate",
+    (body) => {
+      expect(parseLotRateBody(body)).toEqual({ ok: false, error: "invalid_rate" });
+    },
+  );
+
+  it("rejects a non-object body and unknown fields", () => {
+    expect(parseLotRateBody(null)).toEqual({ ok: false, error: "Body must be a JSON object" });
+    expect(parseLotRateBody({ rateCupPerUsdt: 980, amountCup: 1 })).toEqual({ ok: false, error: "Unknown field: amountCup" });
   });
 });

@@ -42,7 +42,7 @@ export function isPositive(value: unknown, limit: number): value is number {
 }
 
 export const AMOUNT_LIMIT = 1e12;
-const RATE_LIMIT = 1e9;
+export const RATE_LIMIT = 1e9;
 export const NOTE_MAX = 500;
 
 export function parseCardBody(body: unknown, mode: "create" | "update"): Parsed<CardInput> {
@@ -151,6 +151,19 @@ export function parseLotPatchBody(body: unknown): Parsed<LotPatch> {
   }
   if (Object.keys(value).length === 0) return fail("Nothing to update");
   return { ok: true, value };
+}
+
+/** Body of PATCH .../lots/{lotId}/rate: the corrected rate of an EnZona sync lot. */
+export interface LotRateInput {
+  rateCupPerUsdt: number;
+}
+
+export function parseLotRateBody(body: unknown): Parsed<LotRateInput> {
+  if (!isObject(body)) return fail("Body must be a JSON object");
+  const extra = unknownKey(body, ["rateCupPerUsdt"]);
+  if (extra) return fail(`Unknown field: ${extra}`);
+  if (!isPositive(body.rateCupPerUsdt, RATE_LIMIT)) return fail("invalid_rate");
+  return { ok: true, value: { rateCupPerUsdt: body.rateCupPerUsdt } };
 }
 
 export interface BalanceInput {

@@ -172,6 +172,27 @@ export function mapLotRecord(row: Row): LotRecord {
   };
 }
 
+/** What `crm_editar_tasa_lote_cup` returns: the sync lot with only its rate changed. */
+export interface LotRateRecord {
+  id: string;
+  cardId: string;
+  amountCup: number;
+  remainingCup: number;
+  rateCupPerUsdt: number;
+  source: LotSource;
+}
+
+export function mapLotRateRecord(row: Row): LotRateRecord {
+  return {
+    id: String(row.lot_id),
+    cardId: String(row.card_id),
+    amountCup: num(row.amount_cup),
+    remainingCup: num(row.remaining_cup),
+    rateCupPerUsdt: num(row.rate_cup_per_usdt),
+    source: row.source === "enzona_sync" ? "enzona_sync" : "manual",
+  };
+}
+
 /** What `crm_ajustar_saldo_cup` returns. Movement amounts keep the ledger sign: positive = taken off the lot, negative = given back. */
 export interface BalanceAdjustment {
   cardId: string;

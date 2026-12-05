@@ -17,6 +17,13 @@ export function validateLotForm(input: { amount: string; rate: string; note: str
   return { ok: true, value: note === "" ? { amountCup, rateCupPerUsdt } : { amountCup, rateCupPerUsdt, note } };
 }
 
+/** Rate-only correction of an EnZona sync lot: amount and note are not part of it. */
+export function validateLotRateForm(input: { rate: string }): FormResult<{ rateCupPerUsdt: number }> {
+  const rateCupPerUsdt = parseCupNumber(input.rate);
+  if (rateCupPerUsdt === null || rateCupPerUsdt >= 1e9) return { ok: false, errorKey: "invalidRate" };
+  return { ok: true, value: { rateCupPerUsdt } };
+}
+
 export function validateCardForm(input: { name: string; last4: string; dailyLimit: string }): FormResult<{
   name: string;
   last4: string;

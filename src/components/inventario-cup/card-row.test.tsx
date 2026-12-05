@@ -106,4 +106,22 @@ describe("CardRow lot source", () => {
     const node = await mount([lot()]);
     expect(node.textContent).not.toContain(en.CupInventory.syncLotBadge);
   });
+
+  it("offers the edit action on a consumed sync lot (rate only) and never the delete one", async () => {
+    const node = await mount([
+      lot({ id: "lot-sync", source: "enzona_sync", rateEditable: true, editable: false, remaining: 150000, note: "sincronización" }),
+    ]);
+
+    expect(node.querySelector(`button[aria-label="${en.CupInventory.lots.edit}"]`)).not.toBeNull();
+    expect(node.querySelector(`button[aria-label="${en.CupInventory.lots.delete}"]`)).toBeNull();
+  });
+
+  it("keeps the edit action on an exhausted sync lot: its rate can still be corrected after consumption", async () => {
+    const node = await mount([
+      lot({ id: "lot-sync", source: "enzona_sync", rateEditable: true, editable: false, remaining: 0, exhausted: true, note: "sincronización" }),
+    ]);
+
+    expect(node.querySelector(`button[aria-label="${en.CupInventory.lots.edit}"]`)).not.toBeNull();
+    expect(node.querySelector(`button[aria-label="${en.CupInventory.lots.delete}"]`)).toBeNull();
+  });
 });

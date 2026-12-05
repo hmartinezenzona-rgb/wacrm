@@ -56,9 +56,12 @@ function Figure({ label, value, valueClassName }: { label: string; value: string
 
 function LotActions({ lot, onEdit, onDelete }: { lot: UnifiedLot; onEdit: () => void; onDelete: () => void }) {
   const t = useTranslations("CupInventory");
-  if (lot.exhausted) return <span className="text-xs">{t("lots.exhausted")}</span>;
-  if (!lot.editable) {
-    return (
+  // A sync lot keeps its rate correctable after it was used; only an untouched lot can also be deleted.
+  const canEdit = lot.editable || lot.rateEditable;
+  if (!canEdit) {
+    return lot.exhausted ? (
+      <span className="text-xs">{t("lots.exhausted")}</span>
+    ) : (
       <span className="text-muted-foreground text-xs" title={t("lots.consumed")}>
         {t("lots.consumed")}
       </span>
@@ -69,9 +72,11 @@ function LotActions({ lot, onEdit, onDelete }: { lot: UnifiedLot; onEdit: () => 
       <Button variant="ghost" size="icon-sm" aria-label={t("lots.edit")} title={t("lots.edit")} onClick={onEdit}>
         <Pencil className="size-3.5" />
       </Button>
-      <Button variant="ghost" size="icon-sm" aria-label={t("lots.delete")} title={t("lots.delete")} onClick={onDelete}>
-        <Trash2 className="size-3.5" />
-      </Button>
+      {lot.editable ? (
+        <Button variant="ghost" size="icon-sm" aria-label={t("lots.delete")} title={t("lots.delete")} onClick={onDelete}>
+          <Trash2 className="size-3.5" />
+        </Button>
+      ) : null}
     </div>
   );
 }

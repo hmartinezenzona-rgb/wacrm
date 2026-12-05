@@ -3192,6 +3192,8 @@
     "syncRunning": "Sincronizando...",
     "syncDone": "Sincronización: {equal} sin cambios, {lowered} bajados, {raised} subidos, {skipped} omitidos, {errors} errores",
     "syncFailed": "No se pudo sincronizar con EnZona.",
+    "rateOnlyHelp": "Solo la tasa de un lote de sincronización puede corregirse.",
+    "rateUpdated": "Tasa actualizada",
     "syncLotBadge": "Sincronización EnZona · revisar tasa",
     "card": {
       "inactive": "Inactiva",

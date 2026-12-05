@@ -134,6 +134,19 @@ export function parseUsdLotPatchBody(body: unknown): Parsed<UsdLotPatch> {
   return { ok: true, value };
 }
 
+/** Body of PATCH .../lots/{lotId}/rate: the corrected USDT paid of an EnZona sync lot. */
+export interface UsdLotRateInput {
+  usdtPaid: number;
+}
+
+export function parseUsdLotRateBody(body: unknown): Parsed<UsdLotRateInput> {
+  if (!isObject(body)) return fail("Body must be a JSON object");
+  const extra = unknownKey(body, ["usdtPaid"]);
+  if (extra) return fail(`Unknown field: ${extra}`);
+  if (!isPositive(body.usdtPaid, AMOUNT_LIMIT)) return fail("invalid_rate");
+  return { ok: true, value: { usdtPaid: body.usdtPaid } };
+}
+
 export interface UsdBalanceInput {
   balanceUsd: number;
   reason?: string;

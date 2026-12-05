@@ -1,6 +1,6 @@
 // Validation of what the owner types in the card and lot dialogs, before anything is sent.
 import { describe, expect, it } from "vitest";
-import { balanceDifference, validateBalanceForm, validateCardForm, validateLotForm } from "./forms";
+import { balanceDifference, validateBalanceForm, validateCardForm, validateLotForm, validateLotRateForm } from "./forms";
 
 describe("validateLotForm", () => {
   it("reads Spanish-typed numbers", () => {
@@ -100,5 +100,15 @@ describe("balanceDifference", () => {
     expect(balanceDifference("0", 240000)).toBe(-240000);
     expect(balanceDifference("", 240000)).toBeNull();
     expect(balanceDifference("abc", 240000)).toBeNull();
+  });
+});
+
+describe("validateLotRateForm", () => {
+  it("reads the corrected rate of a sync lot", () => {
+    expect(validateLotRateForm({ rate: "980,5" })).toEqual({ ok: true, value: { rateCupPerUsdt: 980.5 } });
+  });
+
+  it.each(["", "abc", "0", "-1", "1000000000"])("rate %j is refused", (rate) => {
+    expect(validateLotRateForm({ rate })).toEqual({ ok: false, errorKey: "invalidRate" });
   });
 });

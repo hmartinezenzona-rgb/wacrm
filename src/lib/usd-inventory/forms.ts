@@ -36,6 +36,13 @@ export function validateUsdLotForm(input: { amount: string; usdtPaid: string; di
   return { ok: true, value: note === "" ? { amountUsd, usdtPaid } : { amountUsd, usdtPaid, note } };
 }
 
+/** Rate-only correction of an EnZona sync lot: only the USDT paid changes (the discount follows from it). */
+export function validateUsdLotRateForm(input: { usdtPaid: string }): FormResult<{ usdtPaid: number }> {
+  const usdtPaid = parseUsdNumber(input.usdtPaid);
+  if (usdtPaid === null || usdtPaid >= 1e12) return { ok: false, errorKey: "invalidUsdtPaid" };
+  return { ok: true, value: { usdtPaid } };
+}
+
 export function validateUsdCardForm(input: { service: UsdService; name: string; last4: string; monthlyLimit: string }): FormResult<{
   service: UsdService;
   name: string;

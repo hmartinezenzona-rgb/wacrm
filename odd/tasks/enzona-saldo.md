@@ -67,7 +67,7 @@ completion later may charge a different card than the one that actually sent.
 - [x] T6b Panel: "Sincronizar con EnZona" in the inventory header (admin) with a
       toast summary; sync lots marked "Sincronización EnZona · revisar tasa".
       `source` and `rate_editable` reach the UI model. Vitest.
-- [ ] T6c Panel: correct the cost rate of a sync lot, even after consumption.
+- [x] T6c Panel: correct the cost rate of a sync lot, even after consumption.
       Vitest.
 - [ ] T7 Staging e2e: run the sync against the staging PRUEBA cards, verify log
       rows and adjustments, correct a sync lot rate, cleanup.
@@ -96,8 +96,10 @@ completion later may charge a different card than the one that actually sent.
 
 | T5 | done | a6e04bc0 | RED: 1 route test failed (`syncCardAfterSend` not called). GREEN: transferir route + lib/enzona 166 passed; full suite 352 files / 4944 passed; tsc clean; eslint 0. A failed/uncertain send never syncs; a rejecting sync never changes the sent answer. |
 | T6a | done | f42c2f34 | Migration 475 replaces `crm_inventario_cup`/`crm_inventario_usd`, replicating the live staging bodies exactly (pg_get_functiondef) and adding `source` and `rate_editable` to every `lots` entry; existing keys untouched. RED first: the assertion against the pre-475 state failed 4 expectations (keys absent). `staging-migracion.sh aplicar`: dry-run OK, apply OK, assertion OK, rollback OK (md5 igual al previo). Related assertions: 7 SAME, 0 DIFF. Production untouched. |
-| T6b | done | pending | RED: 6 test files / 10 tests failed (lot `source`/`rateEditable` missing, `sync-client` module absent, header button absent, no sync badge). GREEN: targeted 6 files / 83 tests. `source`/`rate_editable` flow from both reports through `unify`; the header button POSTs the sync route, disables and spins while running, toasts the counts and reloads; failures toast without crashing; sync lots show the review-rate badge. tsc clean; eslint 0. Full suite 355 files / 4961 tests. |
+| T6b | done | a8d64bce | RED: 6 test files / 10 tests failed (lot `source`/`rateEditable` missing, `sync-client` module absent, header button absent, no sync badge). GREEN: targeted 6 files / 83 tests. `source`/`rate_editable` flow from both reports through `unify`; the header button POSTs the sync route, disables and spins while running, toasts the counts and reloads; failures toast without crashing; sync lots show the review-rate badge. tsc clean; eslint 0. Full suite 355 files / 4961 tests. |
+| T6c | done | pending | RED: both rate route tests failed (`Cannot find module .../rate/route`), both dialog tests failed (no rate-only mode: `rateOnlyHelp` absent, `onSaveRate` never called), the two CardRow tests failed (no edit action on a consumed sync lot), and the new form/payload helpers did not exist (40 failed / 110 passed across 9 files). GREEN: targeted 9 files / 150 tests; page + related 6 files / 94 tests. `PATCH .../lots/{id}/rate` on both inventories (admin, finite rate >0 and <1e9 CUP / <1e12 USD, `invalid_rate` 400, RPC errors mapped 42501/22023/P0002/500); the edit action shows when `editable || rateEditable`, delete only when `editable`; a consumed sync lot opens rate-only (amount and note disabled, rate enabled, `rateOnlyHelp`), submits to the rate route and toasts `rateUpdated`; untouched lots keep the normal PATCH. tsc clean; eslint 0. Full suite 359 files / 5007 tests. |
 
 ## Next step
 
-T6c: rate editing on sync lots.
+T7 staging e2e: run the sync against the staging PRUEBA cards, verify log
+rows and adjustments, correct a sync lot rate, cleanup.

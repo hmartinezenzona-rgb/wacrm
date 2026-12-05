@@ -209,6 +209,29 @@ export function mapUsdLotRecord(row: Row): UsdLotRecord {
   };
 }
 
+/** What `crm_editar_tasa_lote_usd` returns: the sync lot with only its USDT paid and derived rate changed. */
+export interface UsdLotRateRecord {
+  id: string;
+  cardId: string;
+  amountUsd: number;
+  remainingUsd: number;
+  usdtPaid: number;
+  usdPerUsdt: number;
+  source: LotSource;
+}
+
+export function mapUsdLotRateRecord(row: Row): UsdLotRateRecord {
+  return {
+    id: String(row.lot_id),
+    cardId: String(row.card_id),
+    amountUsd: num(row.amount_usd),
+    remainingUsd: num(row.remaining_usd),
+    usdtPaid: num(row.usdt_paid),
+    usdPerUsdt: num(row.usd_per_usdt),
+    source: row.source === "enzona_sync" ? "enzona_sync" : "manual",
+  };
+}
+
 /** What `crm_ajustar_saldo_usd` returns. Movement amounts keep the ledger sign: positive = taken off the lot, negative = given back. */
 export interface UsdBalanceAdjustment {
   cardId: string;

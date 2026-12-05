@@ -3192,6 +3192,8 @@
     "syncRunning": "Syncing...",
     "syncDone": "Sync done: {equal} unchanged, {lowered} lowered, {raised} raised, {skipped} skipped, {errors} errors",
     "syncFailed": "Could not sync with EnZona.",
+    "rateOnlyHelp": "Only the rate of a sync lot can be corrected.",
+    "rateUpdated": "Rate updated",
     "syncLotBadge": "EnZona sync · review rate",
     "card": {
       "inactive": "Inactive",

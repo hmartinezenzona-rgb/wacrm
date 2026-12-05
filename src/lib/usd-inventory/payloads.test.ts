@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseUsdBalanceBody, parseUsdCardBody, parseUsdLotBody, parseUsdLotPatchBody } from "./payloads";
+import { parseUsdBalanceBody, parseUsdCardBody, parseUsdLotBody, parseUsdLotPatchBody, parseUsdLotRateBody } from "./payloads";
 
 const CARD = "11111111-1111-1111-1111-111111111111";
 
@@ -66,5 +66,23 @@ describe("parseUsdBalanceBody", () => {
     expect(parseUsdBalanceBody({ balanceUsd: -1 })).toMatchObject({ ok: false });
     expect(parseUsdBalanceBody({ balanceUsd: "5" })).toMatchObject({ ok: false });
     expect(parseUsdBalanceBody({ balanceUsd: 5, balanceCup: 1 })).toMatchObject({ ok: false });
+  });
+});
+
+describe("parseUsdLotRateBody", () => {
+  it("accepts only a finite USDT paid inside the column bounds", () => {
+    expect(parseUsdLotRateBody({ usdtPaid: 380 })).toEqual({ ok: true, value: { usdtPaid: 380 } });
+  });
+
+  it.each([{ usdtPaid: 0 }, { usdtPaid: -1 }, { usdtPaid: 1e12 }, { usdtPaid: "380" }, {}])(
+    "%j -> invalid_rate",
+    (body) => {
+      expect(parseUsdLotRateBody(body)).toEqual({ ok: false, error: "invalid_rate" });
+    },
+  );
+
+  it("rejects a non-object body and unknown fields", () => {
+    expect(parseUsdLotRateBody(null)).toEqual({ ok: false, error: "Body must be a JSON object" });
+    expect(parseUsdLotRateBody({ usdtPaid: 380, amountUsd: 1 })).toEqual({ ok: false, error: "Unknown field: amountUsd" });
   });
 });

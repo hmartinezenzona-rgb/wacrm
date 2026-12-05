@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceDifferenceUsd, validateUsdBalanceForm, validateUsdCardForm, validateUsdLotForm } from "./forms";
+import { balanceDifferenceUsd, validateUsdBalanceForm, validateUsdCardForm, validateUsdLotForm, validateUsdLotRateForm } from "./forms";
 
 const lot = (over: Partial<Parameters<typeof validateUsdLotForm>[0]> = {}) =>
   validateUsdLotForm({ amount: "500", usdtPaid: "", discount: "5", note: "", ...over });
@@ -53,5 +53,15 @@ describe("validateUsdBalanceForm / balanceDifferenceUsd", () => {
   it("difference", () => {
     expect(balanceDifferenceUsd("395", 400)).toBe(-5);
     expect(balanceDifferenceUsd("x", 400)).toBeNull();
+  });
+});
+
+describe("validateUsdLotRateForm", () => {
+  it("reads the corrected USDT paid of a sync lot", () => {
+    expect(validateUsdLotRateForm({ usdtPaid: "465,5" })).toEqual({ ok: true, value: { usdtPaid: 465.5 } });
+  });
+
+  it.each(["", "abc", "0", "-1", "1000000000000"])("USDT paid %j is refused", (usdtPaid) => {
+    expect(validateUsdLotRateForm({ usdtPaid })).toEqual({ ok: false, errorKey: "invalidUsdtPaid" });
   });
 });

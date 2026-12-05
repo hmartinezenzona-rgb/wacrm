@@ -802,3 +802,85 @@ describe("Inventario de tarjetas: sync with EnZona", () => {
     expect(buttonByText(t.syncButton)).toBeTruthy();
   });
 });
+
+// ---- Rate-only correction of sync lots (feature enzona-saldo, T6c) ------------------------------------------------------------------
+
+describe("Inventario de tarjetas: correct the rate of a sync lot", () => {
+  const SYNC_CUP_LOT = lot({
+    id: "lot-sync", amountCup: 400000, remainingCup: 150000, rateCupPerUsdt: 975, editable: false,
+    source: "enzona_sync", rateEditable: true, note: "sincronización EnZona",
+  });
+
+  it("a consumed CUP sync lot opens rate-only and saves through the rate route", async () => {
+    serve({ cup: { ...REPORT, cards: [card({ lots: [SYNC_CUP_LOT] })] } });
+    const node = await mount();
+
+    const edit = node.querySelector(`button[aria-label="${t.lots.edit}"]`) as HTMLButtonElement;
+    expect(edit).not.toBeNull();
+    await act(async () => edit.click());
+    await act(async () => {});
+
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain(t.rateOnlyHelp);
+    expect((dialog.querySelector("#cup-lot-amount") as HTMLInputElement).disabled).toBe(true);
+    expect((dialog.querySelector("#cup-lot-note") as HTMLInputElement).disabled).toBe(true);
+
+    await type(dialog.querySelector("#cup-lot-rate") as HTMLInputElement, "980");
+    await act(async () => buttonByText(t.actions.save)!.click());
+    await act(async () => {});
+
+    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH")!;
+    expect(patch[0]).toBe("/api/inventario-cup/lots/lot-sync/rate");
+    expect(JSON.parse(patch[1].body)).toEqual({ rateCupPerUsdt: 980 });
+    expect(toast.success).toHaveBeenCalledWith(t.rateUpdated);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("a consumed USD sync lot opens rate-only and saves the USDT paid through the USD rate route", async () => {
+    serve({
+      usd: { ...USD_REPORT, cards: [usdCard({ lots: [usdLot({ id: "lot-usd-sync", editable: false, rateEditable: true, source: "enzona_sync", remainingUsd: 100 })] })] },
+      rates: RATES,
+    });
+    const node = await mount();
+
+    const edit = rowOf(node, "Clásica A").querySelector(`button[aria-label="${t.lots.edit}"]`) as HTMLButtonElement;
+    expect(edit).not.toBeNull();
+    await act(async () => edit.click());
+    await act(async () => {});
+
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain(t.rateOnlyHelp);
+    expect((dialog.querySelector("#usd-lot-amount") as HTMLInputElement).disabled).toBe(true);
+
+    await type(dialog.querySelector("#usd-lot-usdt") as HTMLInputElement, "460");
+    await act(async () => buttonByText(t.actions.save)!.click());
+    await act(async () => {});
+
+    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH")!;
+    expect(patch[0]).toBe("/api/inventario-usd/lots/lot-usd-sync/rate");
+    expect(JSON.parse(patch[1].body)).toEqual({ usdtPaid: 460 });
+    expect(toast.success).toHaveBeenCalledWith(t.rateUpdated);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("an untouched manual lot keeps the normal lot PATCH (the rate route is not used)", async () => {
+    const node = await mount();
+
+    const edit = node.querySelector(`button[aria-label="${t.lots.edit}"]`) as HTMLButtonElement;
+    await act(async () => edit.click());
+    await act(async () => {});
+
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).not.toContain(t.rateOnlyHelp);
+    expect((dialog.querySelector("#cup-lot-amount") as HTMLInputElement).disabled).toBe(false);
+
+    await type(dialog.querySelector("#cup-lot-rate") as HTMLInputElement, "970");
+    await act(async () => buttonByText(t.actions.save)!.click());
+    await act(async () => {});
+
+    const patches = fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
+    expect(patches).toHaveLength(1);
+    expect(patches[0][0]).toBe("/api/inventario-cup/lots/lot-a");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/rate"))).toBe(false);
+  });
+});

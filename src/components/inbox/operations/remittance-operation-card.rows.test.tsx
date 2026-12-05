@@ -313,6 +313,25 @@ describe("beneficiary delivery rows (T5)", () => {
     await act(async () => root.unmount());
   });
 
+  it("lists menu actions by name only, without icons", async () => {
+    const { node, root } = await render(
+      operation({
+        status: "ready_to_transfer",
+        beneficiaries: [
+          beneficiary({ id: "b-1", beneficiaryType: "zelle", name: "María López", zelleAccount: "55551234", amount: 30, currency: "USD" }),
+        ],
+      }),
+    );
+
+    const trigger = panelOf(row(node, "deliver")!).querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    await act(async () => trigger.click());
+
+    const menu = document.querySelector('[role="menu"]')!;
+    expect(menu).not.toBeNull();
+    expect(menu.querySelectorAll("svg").length).toBe(0);
+    await act(async () => root.unmount());
+  });
+
   it("keeps per-beneficiary amounts out of the collapsed card", async () => {
     const { node, root } = await render(
       operation({

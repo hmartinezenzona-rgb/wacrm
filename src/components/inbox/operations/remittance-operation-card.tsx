@@ -3,7 +3,7 @@
 import { useId, useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { useServiceName } from "@/hooks/use-service-name";
-import { ArrowRightLeft, AtSign, Banknote, Building2, ChevronDown, CreditCard, Flag, Landmark, ListChecks, Lock, MapPin, MoreHorizontal, Pencil, Phone, SlidersHorizontal, Split, Trash2, UserPlus, UserRound, Users, Wallet, XCircle } from "lucide-react";
+import { AtSign, Banknote, Building2, ChevronDown, CreditCard, Landmark, Lock, MapPin, MoreHorizontal, Pencil, Phone, SlidersHorizontal, UserPlus, UserRound, Users, Wallet } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -589,18 +589,15 @@ export function RemittanceOperationCard({
         <DropdownMenuContent align="end" className="w-auto min-w-40">
           {!hideEdit && (
             <DropdownMenuItem onClick={() => toggleForm({ kind: "beneficiary", beneficiaryId: beneficiary.id })}>
-              <Pencil aria-hidden="true" />
               {t("editBeneficiary")}
             </DropdownMenuItem>
           )}
           {canMove && (
             <DropdownMenuItem onClick={() => toggleForm({ kind: "reassign", beneficiaryId: beneficiary.id })}>
-              <ArrowRightLeft aria-hidden="true" />
               {t("moveBeneficiary")}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem onClick={() => toggleForm({ kind: "removeBeneficiary", beneficiaryId: beneficiary.id })}>
-            <Trash2 aria-hidden="true" />
             {t("removeBeneficiary")}
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -1109,32 +1106,27 @@ export function RemittanceOperationCard({
       <DropdownMenuContent align="end" className="w-auto min-w-48">
         {canSplitDeposit && (
           <DropdownMenuItem onClick={() => toggleForm({ kind: "split" })}>
-            <Split aria-hidden="true" />
             {t("splitDeposit.button")}
           </DropdownMenuItem>
         )}
         {canEditSplitShares && (
           <DropdownMenuItem onClick={() => toggleForm({ kind: "editSplit" })}>
-            <ListChecks aria-hidden="true" />
             {t("editSplit.button")}
           </DropdownMenuItem>
         )}
         {canChangeStatus && (
           <DropdownMenuItem onClick={() => toggleForm({ kind: "status" })}>
-            <Flag aria-hidden="true" />
             {t("changeStatus")}
           </DropdownMenuItem>
         )}
         {hasMenuItems && hasDestructiveItems && <DropdownMenuSeparator />}
         {canCloseManually && (
           <DropdownMenuItem onClick={() => toggleForm({ kind: "close" })}>
-            <XCircle aria-hidden="true" />
             {t("closing.closeWithoutCompleting")}
           </DropdownMenuItem>
         )}
         {canDelete && (
           <DropdownMenuItem variant="destructive" onClick={() => toggleForm({ kind: "delete" })}>
-            <Trash2 aria-hidden="true" />
             {t("closing.deleteOperation")}
           </DropdownMenuItem>
         )}

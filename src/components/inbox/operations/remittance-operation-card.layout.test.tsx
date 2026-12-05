@@ -172,6 +172,119 @@ describe("T2 — header: the deposit dominates, the payout sits underneath", () 
   });
 });
 
+describe("T3 — status is a dot plus its label, on the right of the header", () => {
+  it("renders the semantic tone as a dot + label with no tinted pill", async () => {
+    const { node, root } = await render(operation({ status: "ready_to_transfer" }));
+
+    const label = statusLabel(node, P.status.ready_to_transfer);
+    expect(label.className).toContain("text-status-ready");
+    expect(label.className).not.toContain("rounded-full");
+    expect(label.className).not.toContain("bg-status-ready-soft");
+    const dot = label.firstElementChild as HTMLElement;
+    expect(dot.className).toContain("rounded-full");
+    expect(dot.className).toContain("bg-status-ready");
+    expect(follows(amount(node), label)).toBe(true);
+    await act(async () => root.unmount());
+  });
+
+  it("keeps the status off the card when the group header shows it once", async () => {
+    const { node, root } = await render(operation({ status: "ready_to_transfer" }), { completedByGroup: true });
+
+    expect(node.querySelector("article")!.textContent).not.toContain(P.status.ready_to_transfer);
+    await act(async () => root.unmount());
+  });
+});
+
+describe("T3 — card anatomy: header, rows, quiet actions, CTA last", () => {
+  const completeLabel = P.completeTransfer.button;
+  const primary = (node: Element) => Array.from(node.querySelectorAll("button")).find((b) => b.textContent!.trim() === completeLabel)!;
+  const actions = (node: Element) => node.querySelector<HTMLElement>('[data-slot="card-actions"]');
+
+  it("orders the header, the three rows, the actions row and the CTA", async () => {
+    const { node, root } = await render(operation({ serviceType: "combo", status: "ready_to_transfer" }), { role: "admin" });
+
+    const rows = node.querySelector('[data-slot="summary-rows"]')!;
+    expect(follows(header(node), rows)).toBe(true);
+    expect(follows(rows, actions(node)!)).toBe(true);
+    expect(follows(actions(node)!, primary(node))).toBe(true);
+    expect(lastInteractive(node)).toBe(primary(node));
+    await act(async () => root.unmount());
+  });
+
+  it("lists the rows as Deposit, Deliver to and Details, in that order", async () => {
+    const { node, root } = await render(operation({ serviceType: "combo", status: "ready_to_transfer" }), { role: "admin" });
+
+    const names = Array.from(node.querySelectorAll("button[data-row]")).map((b) => b.getAttribute("data-row"));
+    expect(names).toEqual(["deposit", "deliver", "details"]);
+    await act(async () => root.unmount());
+  });
+
+  it("puts a quiet Editar and a labelled Más acciones in the actions row, after the rows", async () => {
+    const { node, root } = await render(operation({ status: "deposit_verification" }));
+
+    const row = actions(node)!;
+    const buttons = Array.from(row.querySelectorAll("button"));
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([P.editOperation, P.moreActions]);
+    expect(buttons.map((b) => b.textContent!.trim())).toEqual([P.edit, P.moreActions]);
+    for (const button of buttons) expect(button.className).toContain("text-xs");
+    expect(follows(node.querySelector('[data-slot="summary-rows"]')!, row)).toBe(true);
+    await act(async () => root.unmount());
+  });
+
+  it("keeps one Más acciones menu, with the destructive item last and separated", async () => {
+    const { node, root } = await render(operation({ status: "deposit_verification" }), { role: "owner" });
+
+    await act(async () => node.querySelector<HTMLElement>(`button[aria-label="${P.moreActions}"]`)!.click());
+    const items = Array.from(node.querySelectorAll<HTMLElement>("[role=menuitem]"));
+    expect(items.map((item) => item.textContent!.trim())).toEqual([
+      P.splitDeposit.button,
+      P.editSplit.button,
+      P.changeStatus,
+      P.closing.deleteOperation,
+    ]);
+    expect(items.at(-1)!.getAttribute("data-variant")).toBe("destructive");
+    expect(node.querySelectorAll('[data-slot="card-actions"]')).toHaveLength(1);
+    await act(async () => root.unmount());
+  });
+
+  it("gives the CTA its outlined mockup shape: full width, 48px, transparent ground, foreground border and text", async () => {
+    const { node, root } = await render(operation({ status: "ready_to_transfer" }));
+
+    const tokens = primary(node).className.split(/\s+/);
+    expect(tokens).toContain("w-full");
+    expect(tokens).toContain("h-12");
+    expect(tokens).toContain("border-foreground");
+    expect(tokens).toContain("bg-transparent");
+    expect(tokens).toContain("text-foreground");
+    await act(async () => root.unmount());
+  });
+
+  it("opens the complete form at the end of the card", async () => {
+    const { node, root } = await render(operation({ status: "ready_to_transfer" }));
+
+    await act(async () => primary(node).click());
+
+    const form = node.querySelector('[data-testid="complete-transfer-stub"]')!;
+    expect(follows(node.querySelector('[data-slot="summary-rows"]')!, form)).toBe(true);
+    expect(node.querySelector("article")!.lastElementChild!.contains(form)).toBe(true);
+    await act(async () => root.unmount());
+  });
+
+  it("keeps the close form above the CTA", async () => {
+    const { node, root } = await render(operation({ status: "ready_to_transfer" }), { role: "admin" });
+
+    await act(async () => node.querySelector<HTMLElement>(`button[aria-label="${P.moreActions}"]`)!.click());
+    const close = Array.from(node.querySelectorAll<HTMLElement>("[role=menuitem]")).find((el) => el.textContent!.trim() === P.closing.closeWithoutCompleting)!;
+    await act(async () => close.click());
+
+    const closing = node.querySelector('[data-testid="closing-stub"]')!;
+    expect(follows(node.querySelector('[data-slot="summary-rows"]')!, closing)).toBe(true);
+    expect(follows(closing, primary(node))).toBe(true);
+    expect(lastInteractive(node)).toBe(primary(node));
+    await act(async () => root.unmount());
+  });
+});
+
 describe("no next-step line or box anywhere", () => {
   const statuses = ["awaiting_deposit", "deposit_verification", "ready_to_transfer", "transferring", "incident", "collecting_information"] as const;
 
@@ -236,49 +349,6 @@ describe("body rows", () => {
   });
 });
 
-
-describe("primary action at the end of the card", () => {
-  const completeLabel = P.completeTransfer.button;
-  const primary = (node: Element) => Array.from(node.querySelectorAll("button")).find((b) => b.textContent!.trim() === completeLabel)!;
-
-  it("is the last interactive element and full width", async () => {
-    const { node, root } = await render(operation({ status: "ready_to_transfer" }));
-
-    expect(lastInteractive(node)).toBe(primary(node));
-    const rows = node.querySelector('[data-slot="summary-rows"]')!;
-    expect(follows(rows, primary(node))).toBe(true);
-    const tokens = primary(node).className.split(/\s+/);
-    expect(tokens).toContain("w-full");
-    expect(tokens).toContain("h-11");
-    await act(async () => root.unmount());
-  });
-
-  it("opens its form at the end of the card, after the last row", async () => {
-    const { node, root } = await render(operation({ status: "ready_to_transfer" }));
-
-    await act(async () => primary(node).click());
-
-    const form = node.querySelector('[data-testid="complete-transfer-stub"]')!;
-    expect(follows(node.querySelector('[data-slot="summary-rows"]')!, form)).toBe(true);
-    expect(node.querySelector("article")!.lastElementChild!.contains(form)).toBe(true);
-    await act(async () => root.unmount());
-  });
-
-  it("keeps the close form above the CTA", async () => {
-    const { node, root } = await render(operation({ status: "ready_to_transfer" }), { role: "admin" });
-
-    await act(async () => node.querySelector<HTMLElement>(`button[aria-label="${P.moreActions}"]`)!.click());
-    const close = Array.from(node.querySelectorAll<HTMLElement>("[role=menuitem]")).find((el) => el.textContent!.trim() === P.closing.closeWithoutCompleting)!;
-    await act(async () => close.click());
-
-    const closing = node.querySelector('[data-testid="closing-stub"]')!;
-    expect(follows(node.querySelector('[data-slot="summary-rows"]')!, closing)).toBe(true);
-    expect(follows(closing, primary(node))).toBe(true);
-    expect(lastInteractive(node)).toBe(primary(node));
-    await act(async () => root.unmount());
-  });
-});
-
 describe("history cards use the same two-line header", () => {
   it("renders the deposit + payout header and the dot + label status", async () => {
     const { node, root } = await render(
@@ -290,6 +360,7 @@ describe("history cards use the same two-line header", () => {
     expect(amount(node).textContent).toBe(`${formatNumber(60000)} GYD`);
     const label = statusLabel(node, P.status.completed);
     expect(label.className).toContain("text-status-success");
+    expect(label.className).not.toContain("rounded-full");
     await act(async () => root.unmount());
   });
 });

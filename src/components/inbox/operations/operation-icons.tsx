@@ -1,5 +1,5 @@
 import { Banknote, CircleHelp, CreditCard, Smartphone, Users, type LucideIcon } from "lucide-react";
-import { statusPillClass, statusTone } from "@/lib/status-tone";
+import { statusDotClass, statusPillClass, statusTextClass, statusTone } from "@/lib/status-tone";
 
 /** Delivery/deposit method values are free-form strings from the RPC layer;
  *  this normalizes the known ones into a small set of visual kinds. */
@@ -64,14 +64,22 @@ export function MethodIcon({ method, label }: { method: string | null; label: st
   );
 }
 
-/** A soft pill (dot + label); its colours are the shared status tone (`status-tone.ts`, same tokens as StatusPill),
- *  reused by the dot via `currentColor`. */
+/** A status shown as its semantic tone. The default size is a soft pill (dot + label) for every other surface; the
+ *  operations panel's `panel` size is the mockup's dot + plain label, with no tinted background. Its colours are the
+ *  shared status tone (`status-tone.ts`). */
 export function StatusChip({ status, label, size = "default" }: { status: string; label: string; size?: "default" | "panel" }) {
-  const tone = statusPillClass[statusTone(status)];
+  const tone = statusTone(status);
+  if (size === "panel") {
+    return (
+      <span className={`inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${statusTextClass[tone]}`}>
+        <span className={`size-1.5 shrink-0 rounded-full ${statusDotClass[tone]}`} aria-hidden="true" />
+        {label}
+      </span>
+    );
+  }
   // "panel" is the operations panel's open card (12 px minimum); the default 11 px stays for every other user.
-  const text = size === "panel" ? "text-xs" : "text-[11px]";
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 ${text} font-bold whitespace-nowrap ${tone}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${statusPillClass[tone]}`}>
       <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
       {label}
     </span>

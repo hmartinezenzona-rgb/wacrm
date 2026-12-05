@@ -2524,8 +2524,8 @@ describe("RemittanceOperationCard: paid through a third party (migration 428)", 
 
 describe("RemittanceOperationCard header layout", () => {
   const ICONS = ["smartphone", "shopping-basket", "stamp", "coins"];
-  // The More actions menu and the pencil sit on the right of the header row (T7), beside the amount button, not inside it.
-  const HEADER_ACTIONS = [en.Inbox.operationsPanel.moreActions, en.Inbox.operationsPanel.editOperation];
+  // T3 (owner, 2026-12-05): the quiet actions row sits below the summary rows, Editar then the labelled Más acciones.
+  const HEADER_ACTIONS = [en.Inbox.operationsPanel.editOperation, en.Inbox.operationsPanel.moreActions];
   const actionsRow = (node: Element) => {
     const buttons = Array.from(node.querySelectorAll<HTMLButtonElement>('[data-slot="card-actions"] button')).filter((b) =>
       HEADER_ACTIONS.includes(b.getAttribute("aria-label") ?? ""),
@@ -2534,17 +2534,19 @@ describe("RemittanceOperationCard header layout", () => {
   };
   const toggleButton = (node: Element) => node.querySelector("article button[aria-expanded]:not([aria-haspopup])")!;
 
-  it("puts one More actions menu and the edit pencil on a row of their own, outside the header line", async () => {
+  it("puts Editar and the labelled Más acciones on a quiet row below the rows, outside the header line", async () => {
     const { node, root } = await render(operation(), { role: "owner" });
 
     const buttons = actionsRow(node)!;
     expect(buttons).not.toBeNull();
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(HEADER_ACTIONS);
+    expect(buttons.map((b) => b.textContent!.trim())).toEqual([en.Inbox.operationsPanel.edit, en.Inbox.operationsPanel.moreActions]);
     for (const button of buttons) {
       expect(toggleButton(node).contains(button)).toBe(false);
       expect(button.closest('[data-slot="card-header"]')).toBeNull();
-      // 36px target: the icon-lg size.
-      expect(button.className).toContain("size-9");
+      // 36px target that reads as text, not an icon-only square.
+      expect(button.className).toContain("h-9");
+      expect(button.className).toContain("text-xs");
     }
     expect(toggleButton(node).querySelector("button")).toBeNull();
     await act(async () => root.unmount());

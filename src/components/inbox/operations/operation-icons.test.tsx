@@ -102,6 +102,24 @@ describe("StatusChip", () => {
     await act(async () => root.unmount());
   });
 
+  it("renders the operations panel size as a dot plus label with no tinted pill", async () => {
+    const { node, root } = await renderNode(<StatusChip status="ready_to_transfer" label="Listo para transferir" size="panel" />);
+
+    expect(node.textContent).toBe("Listo para transferir");
+    const chip = node.firstElementChild as HTMLElement;
+    // The mockup's status is plain text next to a dot: no filled background, no pill radius, no pill padding.
+    expect(chip.className).not.toContain("rounded-full");
+    expect(chip.className).not.toContain("bg-");
+    expect(chip.className).not.toContain("px-2");
+    expect(chip.className).not.toContain("py-0.5");
+    // It keeps the shared semantic tone.
+    expect(chip.className).toContain("text-status-ready");
+    const dot = chip.firstElementChild as HTMLElement;
+    expect(dot.className).toContain("rounded-full");
+    expect(dot.className).toContain("bg-status-ready");
+    await act(async () => root.unmount());
+  });
+
   it.each([
     ["awaiting_deposit", "info"],
     ["transferring", "ready"],

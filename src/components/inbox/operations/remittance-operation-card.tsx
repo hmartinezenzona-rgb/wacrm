@@ -609,7 +609,13 @@ export function RemittanceOperationCard({
         onCancel={() => setOpenForm(null)}
       />
     ) : (
-      <Button type="button" size="lg" className="h-11 w-full" onClick={() => toggleForm({ kind: "complete" })}>
+      <Button
+        type="button"
+        variant="outline"
+        size="lg"
+        className="h-12 w-full border-foreground bg-transparent text-foreground hover:bg-foreground/5 dark:border-foreground dark:bg-transparent dark:hover:bg-foreground/5"
+        onClick={() => toggleForm({ kind: "complete" })}
+      >
         {t("completeTransfer.button")}
       </Button>
     ));
@@ -958,67 +964,75 @@ export function RemittanceOperationCard({
     </div>
   );
 
-  const showHeaderActions = expanded && (canDelete || canCloseManually || editable || closedEditable);
-  const headerActions = showHeaderActions ? (
-    <>
-    {showMoreActions && (
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label={t("moreActions")}
-          title={t("moreActions")}
-          className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }))}
-        >
-          <MoreHorizontal aria-hidden="true" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-auto min-w-48">
-          {canSplitDeposit && (
-            <DropdownMenuItem onClick={() => toggleForm({ kind: "split" })}>
-              <Split aria-hidden="true" />
-              {t("splitDeposit.button")}
-            </DropdownMenuItem>
-          )}
-          {canEditSplitShares && (
-            <DropdownMenuItem onClick={() => toggleForm({ kind: "editSplit" })}>
-              <ListChecks aria-hidden="true" />
-              {t("editSplit.button")}
-            </DropdownMenuItem>
-          )}
-          {canChangeStatus && (
-            <DropdownMenuItem onClick={() => toggleForm({ kind: "status" })}>
-              <Flag aria-hidden="true" />
-              {t("changeStatus")}
-            </DropdownMenuItem>
-          )}
-          {hasMenuItems && hasDestructiveItems && <DropdownMenuSeparator />}
-          {canCloseManually && (
-            <DropdownMenuItem onClick={() => toggleForm({ kind: "close" })}>
-              <XCircle aria-hidden="true" />
-              {t("closing.closeWithoutCompleting")}
-            </DropdownMenuItem>
-          )}
-          {canDelete && (
-            <DropdownMenuItem variant="destructive" onClick={() => toggleForm({ kind: "delete" })}>
-              <Trash2 aria-hidden="true" />
-              {t("closing.deleteOperation")}
-            </DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    )}
-    {sharedEditable && (
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-lg"
-        aria-label={t("editOperation")}
-        title={t("editOperation")}
-        onClick={() => toggleForm({ kind: "operation" })}
+  // Quiet actions row (the mockup's "Editar" + labelled "Más acciones"), rendered after the rows and before the CTA.
+  const moreActionsMenu = showMoreActions ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={t("moreActions")}
+        title={t("moreActions")}
+        className={cn(buttonVariants({ variant: "ghost", size: "lg" }), "h-9 gap-1.5 px-2.5 text-xs text-muted-foreground")}
       >
-        <Pencil aria-hidden="true" />
-      </Button>
-    )}
-    </>
+        {t("moreActions")}
+        <ChevronDown aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-48">
+        {canSplitDeposit && (
+          <DropdownMenuItem onClick={() => toggleForm({ kind: "split" })}>
+            <Split aria-hidden="true" />
+            {t("splitDeposit.button")}
+          </DropdownMenuItem>
+        )}
+        {canEditSplitShares && (
+          <DropdownMenuItem onClick={() => toggleForm({ kind: "editSplit" })}>
+            <ListChecks aria-hidden="true" />
+            {t("editSplit.button")}
+          </DropdownMenuItem>
+        )}
+        {canChangeStatus && (
+          <DropdownMenuItem onClick={() => toggleForm({ kind: "status" })}>
+            <Flag aria-hidden="true" />
+            {t("changeStatus")}
+          </DropdownMenuItem>
+        )}
+        {hasMenuItems && hasDestructiveItems && <DropdownMenuSeparator />}
+        {canCloseManually && (
+          <DropdownMenuItem onClick={() => toggleForm({ kind: "close" })}>
+            <XCircle aria-hidden="true" />
+            {t("closing.closeWithoutCompleting")}
+          </DropdownMenuItem>
+        )}
+        {canDelete && (
+          <DropdownMenuItem variant="destructive" onClick={() => toggleForm({ kind: "delete" })}>
+            <Trash2 aria-hidden="true" />
+            {t("closing.deleteOperation")}
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   ) : null;
+
+  const editAction = sharedEditable ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="lg"
+      aria-label={t("editOperation")}
+      title={t("editOperation")}
+      className="h-9 gap-1.5 px-2.5 text-xs text-muted-foreground"
+      onClick={() => toggleForm({ kind: "operation" })}
+    >
+      <Pencil aria-hidden="true" />
+      {t("edit")}
+    </Button>
+  ) : null;
+
+  const actionsRow =
+    editAction || moreActionsMenu ? (
+      <div data-slot="card-actions" className="flex items-center justify-end gap-0.5">
+        {editAction}
+        {moreActionsMenu}
+      </div>
+    ) : null;
 
   // The line under the dominant figure: the payout for a plain send, the group/mixed label, or the combo deliveries.
   const headerSubline =
@@ -1068,27 +1082,25 @@ export function RemittanceOperationCard({
     </button>
   );
 
-  const chevronButton = (
+  // The mockup's collapsed card ends with a chevron; an expanded card collapses from the header itself.
+  const chevronButton = !expanded ? (
     <Button
       type="button"
       variant="ghost"
       size="icon-lg"
-      aria-label={expanded ? t("collapse") : t("expand")}
-      title={expanded ? t("collapse") : t("expand")}
+      aria-label={t("expand")}
+      title={t("expand")}
       onClick={onToggle}
     >
-      <ChevronDown aria-hidden="true" className={`transition-transform ${expanded ? "rotate-180" : ""}`} />
+      <ChevronDown aria-hidden="true" />
     </Button>
-  );
+  ) : null;
 
   // In a completable group the status shows once, in the block header; a member never repeats it.
-  const statusRow = (
-    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-      {!(completedByGroup && status === "ready_to_transfer") && (
-        <StatusChip status={status} label={t(`status.${status}`)} size={isOpenCard ? "panel" : "default"} />
-      )}
-    </div>
-  );
+  const statusChip =
+    !(completedByGroup && status === "ready_to_transfer") ? (
+      <StatusChip status={status} label={t(`status.${status}`)} size="panel" />
+    ) : null;
 
   const quoteLine = quote && !operation.isHistory && !isRecharge(operation) && !isSaldo(operation) && !isCombo(operation) && !isVisa(operation) && (
     <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
@@ -1125,17 +1137,14 @@ export function RemittanceOperationCard({
     <article
       className={`rounded-xl border ${isOpenCard ? "p-3" : "px-2 py-2.5"} ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : ""} ${cardLook}`}
     >
-      {showHeaderActions && (
-        <div data-slot="card-actions" className="mb-1 flex items-center justify-end gap-1">
-          {headerActions}
-        </div>
-      )}
       <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 dark:bg-transparent" : ""}`}>
         <div data-slot="card-header" className="flex items-start gap-3">
           {toggleButton}
-          <div className="flex shrink-0 items-center gap-1">{chevronButton}</div>
+          <div className="flex shrink-0 items-center gap-1 pt-0.5">
+            {statusChip}
+            {chevronButton}
+          </div>
         </div>
-        {statusRow}
         {quoteLine}
         {historyLine}
       </div>
@@ -1147,6 +1156,28 @@ export function RemittanceOperationCard({
       {expanded && (
         <div id={bodyId} className={isOpenCard ? "mt-3 space-y-3" : "mt-3 space-y-2.5"}>
           {closedEditable && <ClosedEditBanner />}
+
+          {isOpenCard ? openRows : depositBlock}
+
+          {!isVisa(operation) && !isOpenCard && (
+          <div className="border-t border-border pt-2.5">
+            <div className="flex min-h-6 items-center gap-1">
+              <h4 className="flex flex-1 items-center gap-1 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                {t("deliverTo")}
+                {isLocked("beneficiaries") && <Lock size={12} aria-label={t("lockedByOperator")} />}
+              </h4>
+              {deliverActions}
+            </div>
+            {deliverContent}
+          </div>
+          )}
+
+          {!isOpenCard && comboCostField}
+
+          {operation.status === "completed" && <CupPlanBlock operationId={operation.id} />}
+
+          {/* The quiet actions row opens the forms below it; the primary action stays last. */}
+          {actionsRow}
 
           {openForm?.kind === "operation" && (
             <OperationCorrectionForm operation={operation} onDone={handleChanged} onCancel={() => setOpenForm(null)} />
@@ -1189,25 +1220,6 @@ export function RemittanceOperationCard({
               onCancel={() => setOpenForm(null)}
             />
           )}
-
-          {isOpenCard ? openRows : depositBlock}
-
-          {!isVisa(operation) && !isOpenCard && (
-          <div className="border-t border-border pt-2.5">
-            <div className="flex min-h-6 items-center gap-1">
-              <h4 className="flex flex-1 items-center gap-1 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                {t("deliverTo")}
-                {isLocked("beneficiaries") && <Lock size={12} aria-label={t("lockedByOperator")} />}
-              </h4>
-              {deliverActions}
-            </div>
-            {deliverContent}
-          </div>
-          )}
-
-          {!isOpenCard && comboCostField}
-
-          {operation.status === "completed" && <CupPlanBlock operationId={operation.id} />}
 
           {/* The end of the card: the admin's close form, then the one primary action (its form replaces it when open). */}
           {openForm?.kind === "close" && canCloseManually && (

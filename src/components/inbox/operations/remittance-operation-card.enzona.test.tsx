@@ -230,6 +230,14 @@ describe("EnZona block in the operation card", () => {
     await act(async () => root.unmount());
   });
 
+  it("does not render the block when the operation is already marked as paid by a third party", async () => {
+    const { node, root } = await render(operation({ pagadoPorTercero: true }));
+
+    expect(btn(node, E.button)).toBeUndefined();
+    expect(listAttempts).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
   it("does not render the block on a history card", async () => {
     const { node, root } = await render(operation({ status: "completed", isHistory: true, completedAt: "2026-12-04T00:00:00Z" }));
 

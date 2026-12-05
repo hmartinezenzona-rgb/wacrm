@@ -483,6 +483,9 @@ export function RemittanceOperationCard({
     const info = enzonaInfoOf(b);
     return info ? [{ beneficiaryId: b.id, info }] : [];
   });
+  // A stored "paid by a third party" mark means nothing leaves the admin's cards, so EnZona has nothing to send.
+  // (The toggle inside the form is out of the card's reach; the server refuses a send in that case anyway.)
+  const paidByThirdPartyStored = canBePaidByThirdParty(operation) && thirdPartyInitialOf(operation).marked;
 
   // Owner/admin only. The raw status (not the effective one) decides, since
   // that is what the RPCs check.
@@ -1352,7 +1355,7 @@ export function RemittanceOperationCard({
           )}
 
           {/* The admin's EnZona block sits above the primary action, visible as soon as the card is expanded. */}
-          {showCompleteTransfer && enzonaItems.length > 0 && (
+          {showCompleteTransfer && !paidByThirdPartyStored && enzonaItems.length > 0 && (
             <EnzonaTransferBlock operationId={operation.id} items={enzonaItems} onProofReady={handleEnzonaProof} />
           )}
 

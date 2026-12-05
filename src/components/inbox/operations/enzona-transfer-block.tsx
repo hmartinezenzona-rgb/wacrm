@@ -301,7 +301,7 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
                 : null;
         return (
           <div key={beneficiaryId} className="rounded-md border p-2 text-sm" data-testid="enzona-row">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <span className="text-muted-foreground">
                 {service} ****{info.last4}
               </span>
@@ -337,7 +337,6 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
               <p className="mt-1 text-emerald-600 dark:text-emerald-400">
                 {t("sent")}
                 {(a.capture_state === "pending" || flow === "capture") && <> · {t("capturing")}</>}
-                {!isBusy && a.capture_state === "ok" && <> · {t("captureOk")}</>}
                 {!isBusy && a.capture_state !== "ok" && a.capture_state !== "pending" && (
                   <span className="block text-amber-600 dark:text-amber-400">{t("captureFailed")}</span>
                 )}

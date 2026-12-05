@@ -298,14 +298,6 @@ function isPhoneOnly(operation: RemittanceOperationRead): boolean {
 /** Card-shaped recipients never display their name field (owner rule); the card number is what identifies them. */
 const CARD_BENEFICIARY_TYPES: ReadonlySet<string> = new Set(["cuban_card", "clasica", "tropical"]);
 
-/** Two initials for the delivery row's avatar; `null` when there is no name to take them from. */
-function initialsOf(name: string | null): string | null {
-  if (!name) return null;
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return null;
-  return `${parts[0]![0] ?? ""}${parts.length > 1 ? (parts[1]![0] ?? "") : ""}`.toUpperCase();
-}
-
 /** The method line under a delivery's name. México names its product; a phone-only operation names the operation's
  *  own service (Top-up / Mobile balance); everything else uses the beneficiary type's canonical service name. */
 function deliveryMethodLabel(
@@ -798,7 +790,6 @@ export function RemittanceOperationCard({
               titleText = methodLabel;
             }
 
-            const initials = initialsOf(displayName);
             const showAmount = amount !== null && !isPhoneOnly(operation);
             // The method is a subtitle, never a repeat of a title that already said it.
             const showMethodInSubtitle = methodLabel !== titleText;
@@ -828,14 +819,7 @@ export function RemittanceOperationCard({
                   </>
                 ) : (
                   <div className="space-y-1.5">
-                    <div data-slot="beneficiary-row" className="flex items-center gap-2.5">
-                      <span
-                        aria-hidden="true"
-                        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground"
-                      >
-                        {initials ?? <UserRound className="size-3.5" />}
-                      </span>
-
+                    <div data-slot="beneficiary-row" className="flex items-start gap-2.5">
                       <div className="min-w-0 flex-1">
                         {titleValue && titleAria ? (
                           <CopyChip
@@ -869,7 +853,7 @@ export function RemittanceOperationCard({
                       {showAmount && (
                         <span
                           data-slot="beneficiary-amount"
-                          className="shrink-0 font-panel-mono text-sm font-medium tabular-nums text-foreground"
+                          className="shrink-0 self-start font-panel-mono text-sm font-medium tabular-nums leading-4 text-foreground"
                         >
                           {formatNumber(amount)}
                           {currencyLabel && (
@@ -883,7 +867,7 @@ export function RemittanceOperationCard({
                         </span>
                       )}
 
-                      {actionsMenu}
+                      {actionsMenu && <div className="self-start">{actionsMenu}</div>}
                     </div>
 
                     {shortfall && (
@@ -1073,8 +1057,8 @@ export function RemittanceOperationCard({
           open={rowOpen("deliver")}
           onToggle={() => toggleRow("deliver")}
         >
-          <div className="flex min-h-9 items-center justify-end gap-1 empty:hidden">{deliverActions}</div>
           {deliverContent}
+          <div className="flex items-center justify-end gap-1 empty:hidden">{deliverActions}</div>
         </OperationSummaryRow>
       )}
       {canSetComboCost && (

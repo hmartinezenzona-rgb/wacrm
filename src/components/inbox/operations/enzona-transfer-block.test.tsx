@@ -388,7 +388,7 @@ describe("EnzonaTransferBlock long requests: polling instead of trusting the HTT
     await click(btn(T.retryCapture, node)!);
     await flush();
     await advance(5000);
-    expect(node.textContent).toContain(T.captureOk);
+    expect(node.textContent).not.toContain(T.captureOk);
     expect(captureOperation).toHaveBeenCalledWith(OP, BEN);
     expect(transferBeneficiary).not.toHaveBeenCalled();
     expect(onProofReady).toHaveBeenCalledTimes(1);
@@ -446,7 +446,7 @@ describe("EnzonaTransferBlock elapsed time", () => {
       created_at: new Date(now - 222_000).toISOString(), updated_at: new Date(now).toISOString(),
     })]);
     const { node, root } = await renderBlock();
-    expect(node.textContent).toContain(T.captureOk);
+    expect(node.textContent).not.toContain(T.captureOk);
     expect(node.textContent).toContain("3 min 42 sec");
     await advance(1000);
     expect(node.textContent).toContain("3 min 42 sec");

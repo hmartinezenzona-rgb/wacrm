@@ -166,3 +166,15 @@ T7 production step 1 DONE (2026-12-05, owner OK): migration 450 applied to produ
 `trg_borrador_deposito_verificado` from the pedido-borrador branches 437–449; 450 does not mention it),
 everything else equal. `aplicar` → `OK 450_enzona_payouts 20261205015013`; `verificar` → `VERIFICADO: 5/5
 iguales`. Production still has no EnZona env keys, no tunnel and no `ENZONA_MODE`, so nothing can send yet.
+
+T7 production step 2 DONE (2026-12-05, owner OK): panel release. The enzona branch head was NOT shippable:
+its base (7fea266f) predates the served line, which carries features absent from the feature branch (media
+thumbs/retention/signed URLs, third-party ratios, auth-context RPC); a release from that head would have
+reverted them. Created `release/prod-enzona` from the served sha 0da42b00 and cherry-picked the 11 EnZona
+commits; one conflict in `remittance-operation-card.tsx` (2-line integration over a rewritten card) resolved
+by keeping the served card and re-adding the import + `enzona` prop. Release diff: 35 files, +4328/-3, only
+EnZona. Checks: vitest 353 files / 4958 tests passed, tsc clean, manifest production + project
+hqztotshnlzaiziwjyzh. Built sha 4532eafa, BUILD_ID X26eIowJaiObBgCXKiTjj; pushed to `privado`. Published:
+production serves X26eIowJaiObBgCXKiTjj; rollback target `anterior` = 0da42b00. Smoke: POST transferir,
+transferir/verificar and transferir/captura without session → 401; GET on verificar/captura → 405. Production
+still has no EnZona env keys, no tunnel and no `ENZONA_MODE`: nothing can send yet.

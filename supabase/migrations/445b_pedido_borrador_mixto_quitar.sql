@@ -140,9 +140,7 @@ GRANT EXECUTE ON FUNCTION public._cerebro_borrador_propagar_parte(uuid, text) TO
 
 -- (445b) F3: quitar_parte goes through the cancel path when the operation does not
 -- hold the deposit, and an accepted edit propagates to its non-paid operation.
-CREATE OR REPLACE FUNCTION public.cerebro_borrador_editar(
-  p_conv uuid, p_ediciones jsonb, p_exec text,
-  p_actor text DEFAULT 'agent:editar_pedido'::text)
+CREATE OR REPLACE FUNCTION public.cerebro_borrador_editar(p_conv uuid, p_ediciones jsonb, p_exec text, p_actor text DEFAULT 'agent:editar_pedido'::text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -159,6 +157,7 @@ DECLARE
   v_rej     jsonb := '[]'::jsonb;
   v_res     jsonb;
   v_mat     jsonb;
+  v_a       jsonb;
 BEGIN
   IF p_conv IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'motivo', 'sin_conversacion');
@@ -211,6 +210,21 @@ BEGIN
     END IF;
   END LOOP;
 
+  -- (449) An applied edit that set a part's amount explicitly (fijar_monto, or
+  -- agregar_parte with an amount; never a 'dudoso' result) settles the doubtful
+  -- monto that names that part. Doubts naming other parts stay active.
+  FOR v_a IN
+    SELECT x FROM jsonb_array_elements(v_applied) x
+     WHERE (x ->> 'op') IN ('fijar_monto', 'agregar_parte')
+       AND (x ? 'parte')
+       AND NOT (x ? 'dudoso')
+  LOOP
+    PERFORM public._cerebro_borrador_resolver_duda_monto(v_draft, (v_a ->> 'parte')::uuid);
+  END LOOP;
+
+  -- (446) The remaining verified deposit fills the single service part with no amount.
+  PERFORM public._cerebro_borrador_asignar_total(v_draft);
+
   IF jsonb_array_length(v_applied) > 0 THEN
     UPDATE public.cerebro_borrador
        SET version = version + 1, actividad_at = now() WHERE id = v_draft;
@@ -237,7 +251,7 @@ BEGIN
     v_res := v_res || jsonb_build_object('materializacion', v_mat);
   END IF;
   RETURN v_res;
-END $function$;
+END $function$
+;
 
 REVOKE ALL ON FUNCTION public.cerebro_borrador_editar(uuid, jsonb, text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.cerebro_borrador_editar(uuid, jsonb, text, text) TO service_role;

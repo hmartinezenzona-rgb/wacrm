@@ -10,6 +10,13 @@
 --   * writes one mixed_group_id on every operation of a multi-service draft and
 --     projects the draft services into cerebro_servicio_resuelto.partes.
 --
+-- Rebase 2026-12-04: this file was authored from the 437c/441b bodies, but
+-- 467 (saldo multi-number) redefined _cerebro_borrador_parte_completa and
+-- _cerebro_escribir_envio after it. The two bodies here are the live 467 ones
+-- with this file's changes merged (three-way patch), so applying it never
+-- regresses the saldo rules (467) or the data-before-deposit rule (473 keeps
+-- its own helper). The other two functions are unchanged from the original.
+--
 -- Rollback: ROLLBACK-445a-pedido_borrador_mixto.sql restores the F1 bodies of
 -- _cerebro_borrador_parte_completa (437c), _cerebro_borrador_partes_materializables
 -- (441a), _cerebro_escribir_envio (441b) and _cerebro_servicio_verificar (405).
@@ -96,7 +103,8 @@ BEGIN
            AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(d.candidatos, '[]'::jsonb)) c
                         WHERE c ->> 'parte_id' = p_parte::text));
       IF v_serv = 'saldo' THEN
-        IF v_n_num <> 1 THEN
+        -- (467) a saldo part needs at least one mobile; it always accepts more.
+        IF v_n_num < 1 THEN
           v_faltan := v_faltan || (CASE WHEN v_dudo THEN 'numero_recarga (en duda)' ELSE 'numero_recarga' END)::text;
         END IF;
       ELSE
@@ -124,8 +132,8 @@ BEGIN
   RETURN jsonb_build_object('completa', cardinality(v_faltan) = 0, 'faltan', to_jsonb(v_faltan));
 END $function$;
 
+
 REVOKE ALL ON FUNCTION public._cerebro_borrador_parte_completa(uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public._cerebro_borrador_parte_completa(uuid) TO service_role;
 
 -- (445a) F3: combo/visa are materializable, and the part carries its personas count.
 CREATE OR REPLACE FUNCTION public._cerebro_borrador_partes_materializables(p_conv uuid)
@@ -548,17 +556,19 @@ BEGIN
         v_faltantes := v_faltantes || 'recarga: falta el numero de Cuba'::text;
       END IF;
     ELSIF v_serv = 'saldo' THEN
-      -- (435) SALDO MOVIL: one Cuban mobile receives every package; no card;
-      -- the amount is a whole number of packages (cerebro_saldo_precio).
+      -- (435/467) SALDO MOVIL: one or more Cuban mobiles share the packages;
+      -- no card; the amount is a whole number of packages (cerebro_saldo_precio).
       IF v_tarjeta IS NOT NULL THEN
         v_faltantes := v_faltantes || 'saldo: un saldo movil no lleva tarjeta'::text;
       END IF;
-      IF jsonb_array_length(coalesce(v_p -> 'numeros_recarga', '[]'::jsonb)) <> 1 THEN
-        v_faltantes := v_faltantes || 'saldo: hace falta UN solo numero de Cuba (un numero recibe todos los paquetes)'::text;
-      ELSIF NOT EXISTS (
+      -- (467) A saldo part may carry several mobiles: at least one number and
+      -- every number must be a valid Cuban mobile. The writer writes them all.
+      IF jsonb_array_length(coalesce(v_p -> 'numeros_recarga', '[]'::jsonb)) = 0 THEN
+        v_faltantes := v_faltantes || 'saldo: hace falta al menos un numero de Cuba'::text;
+      ELSIF EXISTS (
         SELECT 1 FROM jsonb_array_elements_text(coalesce(v_p -> 'numeros_recarga', '[]'::jsonb)) x
-         WHERE regexp_replace(x, '\D', '', 'g') ~ '^(53)?[56][0-9]{7}$') THEN
-        v_faltantes := v_faltantes || 'saldo: el numero no es un celular cubano valido'::text;
+         WHERE regexp_replace(x, '\D', '', 'g') !~ '^(53)?[56][0-9]{7}$') THEN
+        v_faltantes := v_faltantes || 'saldo: algun numero no es un celular cubano valido'::text;
       END IF;
       IF v_monto IS NOT NULL AND v_monto > 0 AND public.cerebro_saldo_paquetes(v_monto) IS NULL THEN
         v_faltantes := v_faltantes || 'saldo: el monto debe ser un multiplo entero del precio del paquete (1000 GYD)'::text;
@@ -787,10 +797,13 @@ BEGIN
       DECLARE
         v_num_saldo text;
       BEGIN
-        SELECT x INTO v_num_saldo
-          FROM jsonb_array_elements_text(coalesce(v_p -> 'numeros_recarga', '[]'::jsonb)) x
-         LIMIT 1;
-        PERFORM public.cerebro_registrar_numero_saldo(p_conv, v_num_saldo, v_actor);
+        -- (467) every number of the part is registered on the same operation.
+        FOR v_num_saldo IN
+          SELECT x
+            FROM jsonb_array_elements_text(coalesce(v_p -> 'numeros_recarga', '[]'::jsonb)) x
+        LOOP
+          PERFORM public.cerebro_registrar_numero_saldo(p_conv, v_num_saldo, v_actor);
+        END LOOP;
       END;
     ELSIF v_serv = 'zelle' THEN
       -- (423) agregar=true: a new account is a NEW recipient, never the 285 ambiguity
@@ -994,5 +1007,5 @@ BEGIN
                             'plan_aplicado', v_aplicado);
 END $function$;
 
+
 REVOKE ALL ON FUNCTION public._cerebro_escribir_envio(uuid, jsonb, text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public._cerebro_escribir_envio(uuid, jsonb, text, text) TO service_role;

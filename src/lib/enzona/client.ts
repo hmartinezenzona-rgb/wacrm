@@ -3,6 +3,7 @@ import { resolveAccountEndpoint } from "./config";
 import type { RawResult } from "./outcome";
 
 const SEND_TIMEOUT_MS = 200_000;
+const SALDO_TIMEOUT_MS = 30_000;
 const VERIFY_TIMEOUT_MS = 60_000;
 const VALIDATE_TIMEOUT_MS = 60_000;
 const CAPTURE_TIMEOUT_MS = 150_000;
@@ -63,6 +64,54 @@ export function validarTransferencia(p: { account: string; tarjeta: string; mont
     { method: "POST", body: { tarjeta: p.tarjeta, monto: p.monto, celular: p.celular, uuid_origen: p.uuidOrigen } },
     VALIDATE_TIMEOUT_MS,
   );
+}
+
+/** One card as `GET /saldo` reports it. `balance`/`balanceAvailable` are null when EnZona could not read that card. */
+export interface EnzonaCardSaldo {
+  uuid: string;
+  currency: string | null;
+  balance: number | null;
+  balanceAvailable: number | null;
+  error: string | null;
+}
+
+export type SaldosResult =
+  | { kind: "ok"; saldos: EnzonaCardSaldo[] }
+  | { kind: "http"; status: number }
+  | Exclude<RawResult, { kind: "http" }>;
+
+/** `undefined`/`null`/"" and non-numeric strings stay null: a bad number must never look like 0.00. */
+function toNumber(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+/**
+ * Reads every card's balance of one EnZona account. The API answers per card (uuid, currency, balance,
+ * balance_available), not an account total; a card-level failure carries `error` with null balances.
+ * A 200 without a `saldos` array is an error, never an empty list that could zero a balance.
+ */
+export async function fetchSaldos(account: string): Promise<SaldosResult> {
+  const raw = await call(account, "/saldo", { method: "GET" }, SALDO_TIMEOUT_MS);
+  if (raw.kind !== "http") return raw;
+  if (raw.status !== 200 || raw.body === null || typeof raw.body !== "object") return { kind: "http", status: raw.status };
+  const body = raw.body as { saldos?: unknown };
+  if (!Array.isArray(body.saldos)) return { kind: "http", status: raw.status };
+  const saldos: EnzonaCardSaldo[] = [];
+  for (const row of body.saldos) {
+    if (row === null || typeof row !== "object") continue;
+    const card = row as Record<string, unknown>;
+    const uuid = typeof card.uuid === "string" ? card.uuid.trim().toLowerCase() : "";
+    if (!uuid) continue;
+    const currency = typeof card.moneda === "string" && card.moneda.trim() ? card.moneda.trim().toUpperCase() : null;
+    const error = typeof card.error === "string" && card.error.trim() ? card.error.trim() : null;
+    saldos.push({ uuid, currency, balance: toNumber(card.balance), balanceAvailable: toNumber(card.balance_available), error });
+  }
+  return { kind: "ok", saldos };
 }
 
 export function verificarEnvio(p: { account: string; ref: string }): Promise<RawResult> {

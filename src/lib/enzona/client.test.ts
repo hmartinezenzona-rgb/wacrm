@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { validarTransferencia, enviarTransferencia, traerImagenCaptura, tomarCaptura, verificarEnvio } from "./client";
+import { validarTransferencia, enviarTransferencia, fetchSaldos, traerImagenCaptura, tomarCaptura, verificarEnvio } from "./client";
 
 const fetchMock = vi.fn();
 
@@ -136,5 +136,66 @@ describe("validarTransferencia", () => {
     expect(await validarTransferencia({ account: "osmany", tarjeta: "x", monto: 1, celular: "", uuidOrigen: "u" })).toEqual({ kind: "timeout" });
     delete process.env.ENZONA_API_OSMANY_URL;
     expect(await validarTransferencia({ account: "osmany", tarjeta: "x", monto: 1, celular: "", uuidOrigen: "u" })).toEqual({ kind: "not_configured" });
+  });
+});
+
+describe("fetchSaldos", () => {
+  it("gets /saldo and maps the per-card balances", async () => {
+    fetchMock.mockResolvedValue(jsonRes(200, {
+      ok: true,
+      total: 3,
+      saldos: [
+        { uuid: "C8C2CCA7CBEF45DCB4E7CE3997F15281", moneda: "cup", tarjeta: "****6118", balance: "252072.50", balance_available: 250000, balance_cred: 0, banco: "BPA" },
+        { uuid: "aaaabbbbccccddddeeeeffff00001111", moneda: "USD", tarjeta: "****1971", balance: 100, balance_available: "99.5" },
+        { uuid: "11112222333344445555666677778888", moneda: "CUP", tarjeta: "****2878", balance: null, error: "sin_cookies" },
+      ],
+    }));
+    const res = await fetchSaldos("osmany");
+    expect(res).toEqual({
+      kind: "ok",
+      saldos: [
+        { uuid: "c8c2cca7cbef45dcb4e7ce3997f15281", currency: "CUP", balance: 252072.5, balanceAvailable: 250000, error: null },
+        { uuid: "aaaabbbbccccddddeeeeffff00001111", currency: "USD", balance: 100, balanceAvailable: 99.5, error: null },
+        { uuid: "11112222333344445555666677778888", currency: "CUP", balance: null, balanceAvailable: null, error: "sin_cookies" },
+      ],
+    });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://127.0.0.1:9001/saldo");
+    expect(init.method).toBe("GET");
+    expect(init.headers["X-API-Key"]).toBe("secret-key");
+    expect(init.cache).toBe("no-store");
+  });
+
+  it("skips rows without a uuid and non-object rows; unparseable numbers stay null", async () => {
+    fetchMock.mockResolvedValue(jsonRes(200, {
+      ok: true,
+      saldos: [
+        { moneda: "CUP", balance: 5 },
+        { uuid: "   ", moneda: "CUP", balance: 5 },
+        "basura",
+        { uuid: "AAAABBBBCCCCDDDDEEEEFFFF00002222", moneda: null, balance: "abc" },
+      ],
+    }));
+    expect(await fetchSaldos("osmany")).toEqual({
+      kind: "ok",
+      saldos: [{ uuid: "aaaabbbbccccddddeeeeffff00002222", currency: null, balance: null, balanceAvailable: null, error: null }],
+    });
+  });
+
+  it("treats a 200 without a saldos array as an http error, not an empty list", async () => {
+    fetchMock.mockResolvedValue(jsonRes(200, { ok: false, error: "sesion_expirada" }));
+    expect(await fetchSaldos("osmany")).toEqual({ kind: "http", status: 200 });
+  });
+
+  it("maps non-200, timeout, network and not_configured", async () => {
+    fetchMock.mockResolvedValueOnce(jsonRes(502, { ok: false }));
+    expect(await fetchSaldos("osmany")).toEqual({ kind: "http", status: 502 });
+    fetchMock.mockRejectedValueOnce(Object.assign(new Error("t"), { name: "TimeoutError" }));
+    expect(await fetchSaldos("osmany")).toEqual({ kind: "timeout" });
+    fetchMock.mockRejectedValueOnce(new Error("ECONNRESET"));
+    expect(await fetchSaldos("osmany")).toEqual({ kind: "network" });
+    delete process.env.ENZONA_API_OSMANY_URL;
+    expect(await fetchSaldos("osmany")).toEqual({ kind: "not_configured" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

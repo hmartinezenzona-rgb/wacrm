@@ -253,6 +253,66 @@ describe("beneficiary delivery rows (T5)", () => {
     await act(async () => root.unmount());
   });
 
+  it("copies each beneficiary datum on tap, as the panel always did", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+
+    const { node, root } = await render(
+      operation({
+        status: "ready_to_transfer",
+        beneficiaries: [
+          beneficiary({
+            id: "b-1",
+            beneficiaryType: "cuban_card",
+            name: "María López",
+            cardNumber: "9205123412349412",
+            phone: "55551234",
+            amount: 100,
+            currency: "CUP",
+          }),
+        ],
+      }),
+    );
+
+    const header = panelOf(row(node, "deliver")!).querySelector<HTMLElement>('[data-slot="beneficiary-row"]')!;
+    const byLabel = (label: string) => header.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+
+    await act(async () => byLabel("Copy Card").click());
+    expect(writeText).toHaveBeenLastCalledWith("9205123412349412");
+
+    await act(async () => byLabel("Copy Phone").click());
+    expect(writeText).toHaveBeenLastCalledWith("55551234");
+
+    await act(async () => root.unmount());
+  });
+
+  it("copies the phone of a recharge, which is its whole identity", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+
+    const { node, root } = await render(
+      operation({
+        status: "ready_to_transfer",
+        beneficiaries: [
+          beneficiary({
+            id: "b-1",
+            beneficiaryType: "recarga",
+            name: null,
+            cardNumber: null,
+            phone: "55559876",
+            amount: 500,
+            currency: "CUP",
+          }),
+        ],
+      }),
+    );
+
+    const header = panelOf(row(node, "deliver")!).querySelector<HTMLElement>('[data-slot="beneficiary-row"]')!;
+    await act(async () => header.querySelector<HTMLButtonElement>('button[aria-label="Copy Phone"]')!.click());
+    expect(writeText).toHaveBeenLastCalledWith("55559876");
+    await act(async () => root.unmount());
+  });
+
   it("keeps per-beneficiary amounts out of the collapsed card", async () => {
     const { node, root } = await render(
       operation({

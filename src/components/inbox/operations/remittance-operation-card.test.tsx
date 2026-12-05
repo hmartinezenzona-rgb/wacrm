@@ -1151,8 +1151,8 @@ describe("RemittanceOperationCard", () => {
     });
   });
 
-  describe("Zelle beneficiary: name and account chips, actions on the Deliver to line", () => {
-    it("shows the name as a copy chip, with pencil/move on the Deliver to line and no card/phone chips", async () => {
+  describe("Zelle beneficiary: a named row with its account and actions", () => {
+    it("shows the name as a copy chip, with the actions menu on the recipient's own row and no card/phone chips", async () => {
       const writeText = vi.fn().mockResolvedValue(undefined);
       stubClipboard(writeText);
       const { node, root } = await render(
@@ -1165,19 +1165,18 @@ describe("RemittanceOperationCard", () => {
       const nameChip = button(node, "Copy Name")!;
       expect(nameChip).not.toBeNull();
       expect(nameChip.textContent).toContain("Yaima Perez");
-      expect(nameChip.querySelector("svg")).not.toBeNull();
       await act(async () => nameChip.dispatchEvent(new MouseEvent("click", { bubbles: true })));
       expect(writeText).toHaveBeenCalledWith("Yaima Perez");
 
       const [trigger] = beneficiaryTriggers(node);
       const edit = await beneficiaryItem(node, en.Inbox.operationsPanel.editBeneficiary);
       const move = await beneficiaryItem(node, en.Inbox.operationsPanel.moveBeneficiary);
-      const deliverToLine = deliverHeading(node);
-      expect(deliverToLine.textContent).toContain(en.Inbox.operationsPanel.deliverTo);
+      expect(deliverHeading(node).textContent).toContain(en.Inbox.operationsPanel.deliverTo);
       expect(deliverPanel(node).contains(trigger!)).toBe(true);
       expect(edit).toBeDefined();
       expect(move).toBeDefined();
-      expect(node.querySelector("li")!.contains(trigger!)).toBe(false);
+      // T5: exactly one menu, on the recipient's own row (it no longer duplicates on the Deliver to line).
+      expect(node.querySelector("li")!.contains(trigger!)).toBe(true);
       expect(node.textContent).not.toContain("9205");
       await act(async () => root.unmount());
     });
@@ -1243,7 +1242,7 @@ describe("RemittanceOperationCard", () => {
       await act(async () => root.unmount());
     });
 
-    it("puts a single beneficiary's pencil/move on the Deliver to line", async () => {
+    it("puts a single beneficiary's menu on its own row", async () => {
       const { node, root } = await render(
         operation({ beneficiaries: [beneficiary({ cardNumber: "9205123412349412", amount: 60000, currency: "CUP" })] }),
         { otherOpenOperations: [{ id: "op-2", label: "x" }] },
@@ -1251,7 +1250,7 @@ describe("RemittanceOperationCard", () => {
 
       const [trigger] = beneficiaryTriggers(node);
       expect(deliverPanel(node).contains(trigger!)).toBe(true);
-      expect(trigger!.closest("li")).toBeNull();
+      expect(node.querySelector("li")!.contains(trigger!)).toBe(true);
       expect((await beneficiaryMenuItems(node)).map((i) => i.textContent)).toEqual([
         en.Inbox.operationsPanel.editBeneficiary,
         en.Inbox.operationsPanel.moveBeneficiary,
@@ -1260,7 +1259,7 @@ describe("RemittanceOperationCard", () => {
       await act(async () => root.unmount());
     });
 
-    it("puts each beneficiary's pencil/move on its own slim line when there are several", async () => {
+    it("puts each beneficiary's menu on its own row and names the beneficiary in the label", async () => {
       const { node, root } = await render(
         operation({
           beneficiaries: [
@@ -1273,16 +1272,16 @@ describe("RemittanceOperationCard", () => {
 
       const triggers = beneficiaryTriggers(node);
       expect(triggers).toHaveLength(2);
-      // One menu per recipient, each on its own slim line, numbered so assistive tech can tell them apart.
+      // One menu per recipient, on its own row, named after that recipient so assistive tech can tell them apart.
       expect(triggers.map((t) => t.getAttribute("aria-label"))).toEqual([
-        en.Inbox.operationsPanel.beneficiaryActionsNth.replace("{number}", "1"),
-        en.Inbox.operationsPanel.beneficiaryActionsNth.replace("{number}", "2"),
+        en.Inbox.operationsPanel.beneficiaryActionsFor.replace("{name}", "9205 1234 1234 9412"),
+        en.Inbox.operationsPanel.beneficiaryActionsFor.replace("{name}", "9205 9999 1234 9412"),
       ]);
-      const item = triggers[0]!.closest("li")!;
-      const actionLine = item.firstElementChild!;
-      expect(actionLine.contains(triggers[0]!)).toBe(true);
-      expect(actionLine.querySelectorAll("button")).toHaveLength(1);
-      expect(actionLine.textContent?.trim()).toBe("");
+      for (const trigger of triggers) {
+        const row = trigger.closest('[data-slot="beneficiary-row"]')!;
+        expect(row).not.toBeNull();
+        expect(row.querySelectorAll("[data-beneficiary-actions]")).toHaveLength(1);
+      }
       await act(async () => root.unmount());
     });
 
@@ -1332,7 +1331,7 @@ describe("RemittanceOperationCard", () => {
       return JSON.parse(stub.getAttribute("data-summary-amount")!);
     }
 
-    it("passes a Zelle-labeled amount for a single Zelle beneficiary and repeats it above the beneficiary data", async () => {
+    it("passes a Zelle-labeled amount for a single Zelle beneficiary and repeats it on the delivery row", async () => {
       const { node, root } = await render(
         operation({
           beneficiaries: [beneficiary({ beneficiaryType: "zelle", name: "Maria", amount: 100, currency: "USD" })],
@@ -1342,7 +1341,8 @@ describe("RemittanceOperationCard", () => {
       expect(summaryAmountFromStub(node)).toEqual({ kind: "amount", display: "100 Zelle" });
       const list = node.querySelector("ul")!;
       expect(list.textContent).toContain("100 Zelle");
-      expect(list.textContent!.indexOf("100 Zelle")).toBeLessThan(list.textContent!.indexOf("Maria"));
+      // T5: the name heads the row and the amount sits at its right.
+      expect(list.textContent!.indexOf("Maria")).toBeLessThan(list.textContent!.indexOf("100 Zelle"));
       expect(button(node, "Copy Amount")).toBeNull();
       await act(async () => root.unmount());
     });
@@ -2753,10 +2753,12 @@ describe("RemittanceOperationCard: the beneficiary menu", () => {
     await act(async () => root.unmount());
   });
 
-  it("uses the plain label when there is a single recipient", async () => {
+  it("names the recipient in a single recipient's menu label", async () => {
     const { node, root } = await render(operation({ beneficiaries: [two()[0]!] }));
 
-    expect(beneficiaryTriggers(node).map((t) => t.getAttribute("aria-label"))).toEqual([P.beneficiaryActions]);
+    expect(beneficiaryTriggers(node).map((t) => t.getAttribute("aria-label"))).toEqual([
+      P.beneficiaryActionsFor.replace("{name}", "9205 1234 1234 9412"),
+    ]);
     await act(async () => root.unmount());
   });
 

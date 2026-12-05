@@ -294,6 +294,31 @@ function isPhoneOnly(operation: RemittanceOperationRead): boolean {
   return isRecharge(operation) || isSaldo(operation);
 }
 
+/** Card-shaped recipients never display their name field (owner rule); the card number is what identifies them. */
+const CARD_BENEFICIARY_TYPES: ReadonlySet<string> = new Set(["cuban_card", "clasica", "tropical"]);
+
+/** Two initials for the delivery row's avatar; `null` when there is no name to take them from. */
+function initialsOf(name: string | null): string | null {
+  if (!name) return null;
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return null;
+  return `${parts[0]![0] ?? ""}${parts.length > 1 ? (parts[1]![0] ?? "") : ""}`.toUpperCase();
+}
+
+/** The method line under a delivery's name. México names its product; a phone-only operation names the operation's
+ *  own service (Top-up / Mobile balance); everything else uses the beneficiary type's canonical service name. */
+function deliveryMethodLabel(
+  operation: RemittanceOperationRead,
+  beneficiary: RemittanceBeneficiaryRead,
+  name: ServiceNameOf,
+  t: (key: string) => string,
+): string {
+  if (beneficiary.beneficiaryType === "mexico_cuenta") return t("mexicoAccount");
+  if (beneficiary.beneficiaryType === "mexico_retiro") return t("mexicoWithdrawal");
+  if (isPhoneOnly(operation)) return name(operation.serviceType);
+  return name(beneficiary.beneficiaryType);
+}
+
 /** "N package(s) · M CUP": the packages in the deposit (saldoPackages) and the saldo they carry (SALDO_UNIT_CUP each).
  *  `null` when the deposit is not a whole number of packages: nothing is rounded, the line waits for a person. */
 function saldoSummaryLabel(
@@ -548,7 +573,7 @@ export function RemittanceOperationCard({
     const canMove = editable && otherOpenOperations.length > 0;
     return (
       <DropdownMenu>
-        <DropdownMenuTrigger aria-label={label} title={label} className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }))}>
+        <DropdownMenuTrigger aria-label={label} title={label} data-beneficiary-actions className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }))}>
           <MoreHorizontal aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-40">
@@ -639,12 +664,6 @@ export function RemittanceOperationCard({
 
   const deliverActions = (
     <>
-      {operation.beneficiaries.length === 1 &&
-        beneficiaryActions(
-          operation.beneficiaries[0],
-          t("beneficiaryActions"),
-          openForm?.kind === "beneficiary" && openForm.beneficiaryId === operation.beneficiaries[0]!.id,
-        )}
       {canAddBeneficiaryButton && (
         <Button
           type="button"
@@ -671,10 +690,9 @@ export function RemittanceOperationCard({
         <p className="mt-1 text-xs text-muted-foreground">{t("noBeneficiaries")}</p>
       ) : (
         <ul className="mt-1.5 space-y-4">
-          {operation.beneficiaries.map((beneficiary, index) => {
+          {operation.beneficiaries.map((beneficiary) => {
             const isZelle = beneficiary.beneficiaryType === "zelle";
             const isCash = beneficiary.beneficiaryType === "efectivo_usd";
-            const isRecarga = beneficiary.beneficiaryType === "recarga";
             const isComboRecipient = beneficiary.beneficiaryType === "combo";
             const isMexico = isMexicoBeneficiaryType(beneficiary.beneficiaryType);
             const amount = resolveBeneficiaryAmount(beneficiary, operation);
@@ -684,7 +702,6 @@ export function RemittanceOperationCard({
               beneficiary.currency ?? (isComboRecipient ? "GYD" : operation.destinationCurrency),
               serviceName,
             );
-            const amountDisplay = amount === null ? null : money(amount, currencyLabel);
 
             const isEditingBeneficiary =
               openForm?.kind === "beneficiary" && openForm.beneficiaryId === beneficiary.id;
@@ -693,40 +710,163 @@ export function RemittanceOperationCard({
             const isRemovingBeneficiary =
               openForm?.kind === "removeBeneficiary" && openForm.beneficiaryId === beneficiary.id;
 
-            return (
-              <li key={beneficiary.id} className="space-y-1.5 text-xs">
-                {operation.beneficiaries.length >= 2 && sharedEditable && (
-                  <div className="flex justify-end gap-1">
-                    {beneficiaryActions(beneficiary, t("beneficiaryActionsNth", { number: index + 1 }), isEditingBeneficiary)}
-                  </div>
-                )}
+            // T5: one row per delivery — name on top, method + account/phone underneath, the amount right-aligned in
+            // the panel mono face, and exactly one ⋯ menu (named after this beneficiary, never duplicated above).
+            const displayName = beneficiary.name?.trim() || null;
+            const methodLabel = deliveryMethodLabel(operation, beneficiary, serviceName, t as (key: string) => string);
+            const formattedCard = beneficiary.cardNumber ? formatCardNumber(beneficiary.cardNumber) : null;
+            const rowLabel = displayName ?? formattedCard ?? beneficiary.phone ?? t("beneficiaryNameUnavailable");
+            const actionsMenu = sharedEditable
+              ? beneficiaryActions(beneficiary, t("beneficiaryActionsFor", { name: rowLabel }), isEditingBeneficiary)
+              : null;
 
-                {isEditingBeneficiary && isComboRecipient ? (
-                  <ComboBeneficiaryEditFields
-                    beneficiary={beneficiary}
-                    onCancel={() => setOpenForm(null)}
-                    onSaved={handleChanged}
-                  />
-                ) : isEditingBeneficiary ? (
-                  <BeneficiaryEditFields
-                    beneficiary={beneficiary}
-                    conversationId={conversationId}
-                    amount={amount}
-                    showAmountField={isMexico || (operation.beneficiaries.length >= 2 && amount !== null && !isPhoneOnly(operation))}
-                    t={t as (key: string) => string}
-                    onCancel={() => setOpenForm(null)}
-                    onSaved={handleChanged}
-                  />
+            let titleText: string;
+            let titleValue: string | null = null;
+            let titleAria: string | null = null;
+            let accountValue: string | null = null;
+            let accountDisplay: string | null = null;
+            let accountAria: string | null = null;
+
+            if (isZelle) {
+              titleText = displayName ?? t("beneficiaryNameUnavailable");
+              titleValue = displayName;
+              titleAria = displayName ? t("copyValue", { label: t("name") }) : null;
+              const account = beneficiary.zelleAccount ?? beneficiary.phone;
+              if (account) {
+                accountValue = account;
+                accountDisplay = account;
+                accountAria = t("copyValue", { label: beneficiary.zelleAccount ? t("zelleAccount") : t("phone") });
+              }
+            } else if (isComboRecipient || isCash || isMexico) {
+              titleText = displayName ?? methodLabel;
+              titleValue = displayName;
+              titleAria = displayName ? t("copyValue", { label: t("name") }) : null;
+              if (beneficiary.phone) {
+                accountValue = beneficiary.phone;
+                accountDisplay = beneficiary.phone;
+                accountAria = t("copyValue", { label: t("phone") });
+              }
+            } else if (CARD_BENEFICIARY_TYPES.has(beneficiary.beneficiaryType)) {
+              // A card's name field is never rendered: the card number (or phone) is what identifies it.
+              if (formattedCard) {
+                titleText = formattedCard;
+                titleValue = beneficiary.cardNumber;
+                titleAria = t("copyValue", { label: t("card") });
+                if (beneficiary.phone) {
+                  accountValue = beneficiary.phone;
+                  accountDisplay = beneficiary.phone;
+                  accountAria = t("copyValue", { label: t("phone") });
+                }
+              } else if (beneficiary.phone) {
+                titleText = beneficiary.phone;
+                titleValue = beneficiary.phone;
+                titleAria = t("copyValue", { label: t("phone") });
+              } else {
+                titleText = methodLabel;
+              }
+            } else if (displayName) {
+              titleText = displayName;
+              titleValue = displayName;
+              titleAria = t("copyValue", { label: t("name") });
+            } else if (beneficiary.phone) {
+              titleText = beneficiary.phone;
+              titleValue = beneficiary.phone;
+              titleAria = t("copyValue", { label: t("phone") });
+            } else if (formattedCard) {
+              titleText = formattedCard;
+              titleValue = beneficiary.cardNumber;
+              titleAria = t("copyValue", { label: t("card") });
+            } else {
+              titleText = methodLabel;
+            }
+
+            const initials = initialsOf(displayName);
+            const showAmount = amount !== null && !isPhoneOnly(operation);
+            // The method is a subtitle, never a repeat of a title that already said it.
+            const showMethodInSubtitle = methodLabel !== titleText;
+
+            return (
+              <li key={beneficiary.id} className="space-y-1.5 border-t border-border pt-2 text-xs first:border-t-0 first:pt-0">
+                {isEditingBeneficiary ? (
+                  <>
+                    {actionsMenu && <div className="flex justify-end gap-1">{actionsMenu}</div>}
+                    {isComboRecipient ? (
+                      <ComboBeneficiaryEditFields
+                        beneficiary={beneficiary}
+                        onCancel={() => setOpenForm(null)}
+                        onSaved={handleChanged}
+                      />
+                    ) : (
+                      <BeneficiaryEditFields
+                        beneficiary={beneficiary}
+                        conversationId={conversationId}
+                        amount={amount}
+                        showAmountField={isMexico || (operation.beneficiaries.length >= 2 && amount !== null && !isPhoneOnly(operation))}
+                        t={t as (key: string) => string}
+                        onCancel={() => setOpenForm(null)}
+                        onSaved={handleChanged}
+                      />
+                    )}
+                  </>
                 ) : (
                   <div className="space-y-1.5">
-                    {amount !== null && !isPhoneOnly(operation) && (
-                      <div className="flex items-center gap-2 text-sm leading-5">
-                        <span className="flex w-4 shrink-0 items-center justify-center">
-                          <Banknote className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                        </span>
-                        <span className="font-medium tabular-nums">{amountDisplay}</span>
+                    <div data-slot="beneficiary-row" className="flex items-center gap-2.5">
+                      <span
+                        aria-hidden="true"
+                        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground"
+                      >
+                        {initials ?? <UserRound className="size-3.5" />}
+                      </span>
+
+                      <div className="min-w-0 flex-1">
+                        {titleValue && titleAria ? (
+                          <CopyChip
+                            variant="inline"
+                            value={titleValue}
+                            display={<span className="block truncate font-sans text-xs font-medium text-foreground">{titleText}</span>}
+                            ariaLabel={titleAria}
+                          />
+                        ) : (
+                          <span className="block truncate text-xs font-medium text-foreground">{titleText}</span>
+                        )}
+                        {(accountValue && accountAria) || showMethodInSubtitle ? (
+                          accountValue && accountAria ? (
+                            <CopyChip
+                              variant="inline"
+                              value={accountValue}
+                              display={
+                                <span className="block truncate font-sans text-[11px] text-muted-foreground">
+                                  {showMethodInSubtitle && `${methodLabel} · `}
+                                  <span className="font-mono">{accountDisplay}</span>
+                                </span>
+                              }
+                              ariaLabel={accountAria}
+                            />
+                          ) : (
+                            <span className="block truncate text-[11px] text-muted-foreground">{methodLabel}</span>
+                          )
+                        ) : null}
                       </div>
-                    )}
+
+                      {showAmount && (
+                        <span
+                          data-slot="beneficiary-amount"
+                          className="shrink-0 font-panel-mono text-sm font-medium tabular-nums text-foreground"
+                        >
+                          {formatNumber(amount)}
+                          {currencyLabel && (
+                            <>
+                              {" "}
+                              <span data-slot="beneficiary-unit" className="font-sans text-xs font-medium text-muted-foreground">
+                                {currencyLabel}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      )}
+
+                      {actionsMenu}
+                    </div>
 
                     {shortfall && (
                       <p className="flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-400">
@@ -742,64 +882,20 @@ export function RemittanceOperationCard({
                       </p>
                     )}
 
-                    {isZelle && (
-                      beneficiary.name ? (
-                        <CopyChip
-                          value={beneficiary.name}
-                          display={<span className="font-sans text-sm font-medium">{beneficiary.name}</span>}
-                          icon={<UserRound className="size-3.5" aria-hidden="true" />}
-                          ariaLabel={t("copyValue", { label: t("name") })}
-                        />
-                      ) : (
-                        <p className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
-                          <UserRound className="size-3.5" aria-hidden="true" />
-                          {t("beneficiaryNameUnavailable")}
-                        </p>
-                      )
-                    )}
-                    {isZelle && beneficiary.zelleAccount && (
-                      <CopyChip
-                        value={beneficiary.zelleAccount}
-                        icon={<AtSign className="size-3.5" aria-hidden="true" />}
-                        ariaLabel={t("copyValue", { label: t("zelleAccount") })}
-                      />
-                    )}
-                    {isComboRecipient && beneficiary.name && (
-                      <CopyChip
-                        value={beneficiary.name}
-                        display={<span className="font-sans text-sm font-medium">{beneficiary.name}</span>}
-                        icon={<UserRound className="size-3.5" aria-hidden="true" />}
-                        ariaLabel={t("copyValue", { label: t("name") })}
-                      />
-                    )}
-                    {isCash && beneficiary.name && (
-                      <CopyChip
-                        value={beneficiary.name}
-                        display={<span className="font-sans text-sm font-medium">{beneficiary.name}</span>}
-                        icon={<UserRound className="size-3.5" aria-hidden="true" />}
-                        ariaLabel={t("copyValue", { label: t("name") })}
-                      />
-                    )}
-                    {isCash && (
-                      <p className="flex items-center gap-2 px-2 text-xs font-medium text-muted-foreground">
-                        <Banknote className="size-3.5" aria-hidden="true" />
-                        {serviceName("efectivo_usd")}
-                      </p>
-                    )}
-                    {isMexico && <MexicoRecipientRows beneficiary={beneficiary} />}
-                    {!isZelle && !isCash && !isRecarga && !isComboRecipient && !isMexico && beneficiary.cardNumber && (
-                      <CopyChip
-                        value={beneficiary.cardNumber}
-                        display={formatCardNumber(beneficiary.cardNumber)}
-                        icon={<CreditCard className="size-3.5" aria-hidden="true" />}
-                        ariaLabel={t("copyValue", { label: t("card") })}
-                      />
-                    )}
-                    {!isZelle && beneficiary.phone && (
+                    {beneficiary.phone && titleValue !== beneficiary.phone && accountValue !== beneficiary.phone && (
                       <CopyChip
                         value={beneficiary.phone}
                         icon={<Phone className="size-3.5" aria-hidden="true" />}
                         ariaLabel={t("copyValue", { label: t("phone") })}
+                      />
+                    )}
+                    {isMexico && <MexicoRecipientRows beneficiary={beneficiary} hideName />}
+                    {formattedCard && titleValue !== beneficiary.cardNumber && !isPhoneOnly(operation) && (
+                      <CopyChip
+                        value={beneficiary.cardNumber!}
+                        display={formattedCard}
+                        icon={<CreditCard className="size-3.5" aria-hidden="true" />}
+                        ariaLabel={t("copyValue", { label: t("card") })}
                       />
                     )}
                     {isComboRecipient && beneficiary.contactPhone && (

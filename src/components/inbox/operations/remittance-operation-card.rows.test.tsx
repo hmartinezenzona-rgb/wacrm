@@ -108,7 +108,8 @@ describe("summary rows", () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer", beneficiariesComplete: false }));
     expect(row(node, "deliver")!.getAttribute("aria-expanded")).toBe("true");
 
-    await act(async () => panelOf(row(node, "deliver")!).querySelector<HTMLElement>(`button[aria-label="${en.Inbox.operationsPanel.beneficiaryActions}"]`)!.click());
+    const rowName = "9205 1234 1234 9412";
+    await act(async () => panelOf(row(node, "deliver")!).querySelector<HTMLElement>(`button[aria-label="${en.Inbox.operationsPanel.beneficiaryActionsFor.replace("{name}", rowName)}"]`)!.click());
     await act(async () => Array.from(document.querySelectorAll<HTMLElement>("[role=menuitem]")).find((el) => el.textContent!.trim() === en.Inbox.operationsPanel.editBeneficiary)!.click());
 
     expect(panelOf(row(node, "deliver")!).querySelector("input")).not.toBeNull();
@@ -191,6 +192,82 @@ describe("summary rows", () => {
     const plain = await render(operation({}), { role: "admin" });
     expect(row(plain.node, "details")).toBeNull();
     await act(async () => plain.root.unmount());
+  });
+});
+
+describe("beneficiary delivery rows (T5)", () => {
+  it("puts the name on top, the method and account below, and the amount at the right in panel mono", async () => {
+    const { node, root } = await render(
+      operation({
+        status: "ready_to_transfer",
+        beneficiaries: [
+          beneficiary({
+            id: "b-1",
+            beneficiaryType: "zelle",
+            name: "María López",
+            zelleAccount: "55551234",
+            amount: 30,
+            currency: "USD",
+          }),
+        ],
+      }),
+    );
+
+    const header = panelOf(row(node, "deliver")!).querySelector<HTMLElement>('[data-slot="beneficiary-row"]')!;
+    expect(header).not.toBeNull();
+    expect(header.textContent).toContain("María López");
+    expect(header.textContent).toContain("Zelle");
+    expect(header.textContent).toContain("55551234");
+
+    const amount = header.querySelector<HTMLElement>('[data-slot="beneficiary-amount"]')!;
+    expect(amount).not.toBeNull();
+    expect(amount.textContent).toContain(formatNumber(30));
+    expect(amount.textContent).toContain("Zelle");
+    expect(amount.className).toContain("font-panel-mono");
+    const unit = amount.querySelector<HTMLElement>('[data-slot="beneficiary-unit"]')!;
+    expect(unit.className).toContain("text-muted-foreground");
+    await act(async () => root.unmount());
+  });
+
+  it("keeps per-beneficiary amounts out of the collapsed card", async () => {
+    const { node, root } = await render(
+      operation({
+        status: "awaiting_deposit",
+        beneficiaries: [
+          beneficiary({ id: "b-1", amount: 500, currency: "CUP" }),
+          beneficiary({ id: "b-2", amount: 700, currency: "CUP", position: 2 }),
+        ],
+      }),
+      { expanded: false },
+    );
+
+    expect(node.textContent).not.toContain(`${formatNumber(500)} CUP`);
+    expect(node.textContent).not.toContain(`${formatNumber(700)} CUP`);
+    await act(async () => root.unmount());
+  });
+
+  it("renders exactly one named actions menu per beneficiary, never a duplicate", async () => {
+    const { node, root } = await render(
+      operation({
+        status: "ready_to_transfer",
+        beneficiaries: [
+          beneficiary({ id: "b-1", beneficiaryType: "zelle", name: "María López", zelleAccount: "55551234" }),
+          beneficiary({ id: "b-2", beneficiaryType: "zelle", name: "Luis Pérez", zelleAccount: "56667788", position: 2 }),
+        ],
+      }),
+    );
+
+    const rows = Array.from(panelOf(row(node, "deliver")!).querySelectorAll("li"));
+    expect(rows).toHaveLength(2);
+    for (const li of rows) {
+      expect(li.querySelectorAll("[data-beneficiary-actions]")).toHaveLength(1);
+    }
+    const labels = rows.map((li) => li.querySelector("[data-beneficiary-actions]")!.getAttribute("aria-label"));
+    expect(labels).toEqual([
+      en.Inbox.operationsPanel.beneficiaryActionsFor.replace("{name}", "María López"),
+      en.Inbox.operationsPanel.beneficiaryActionsFor.replace("{name}", "Luis Pérez"),
+    ]);
+    await act(async () => root.unmount());
   });
 });
 

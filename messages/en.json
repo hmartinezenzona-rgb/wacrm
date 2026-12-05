@@ -444,6 +444,7 @@
       "editBeneficiary": "Edit",
       "moveBeneficiary": "Move",
       "beneficiaryActions": "Beneficiary actions",
+      "beneficiaryActionsFor": "Actions for {name}",
       "beneficiaryActionsNth": "Beneficiary actions {number}",
       "addBeneficiary": "Add beneficiary",
       "beneficiaryTypeLabel": "Type",

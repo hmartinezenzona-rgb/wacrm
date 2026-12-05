@@ -1,6 +1,5 @@
 // Helpers to drive the menus of the operations panel in tests that mock the dropdown with `test-menu-double.tsx`.
 import { act } from "react";
-import en from "../../../../messages/en.json";
 
 export const menuTrigger = (root: ParentNode, label: string): HTMLButtonElement | null =>
   root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"][aria-haspopup="menu"]`);
@@ -33,11 +32,10 @@ export const itemsOf = (trigger: HTMLElement): HTMLElement[] => {
   return menu ? Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')) : [];
 };
 
-/** The per-beneficiary "Beneficiary actions" triggers of a card, in document order. */
+/** The per-beneficiary action triggers of a card, in document order. Their label names the beneficiary, so they are
+ *  found by the marker the trigger carries rather than by a shared prefix. */
 export const beneficiaryTriggers = (root: ParentNode): HTMLButtonElement[] =>
-  Array.from(root.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')).filter((trigger) =>
-    trigger.getAttribute("aria-label")?.startsWith(en.Inbox.operationsPanel.beneficiaryActions),
-  );
+  Array.from(root.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"][data-beneficiary-actions]'));
 
 /** Opens the beneficiary menu at `index` (when it is closed) and returns its items; empty when there is no such menu. */
 export async function beneficiaryMenuItems(root: ParentNode, index = 0): Promise<HTMLElement[]> {

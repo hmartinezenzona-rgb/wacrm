@@ -19,6 +19,8 @@ interface CopyChipProps {
    *  the "Amount missing · add" chip, which opens the correction form. */
   onActivate?: () => void;
   disabled?: boolean;
+  /** `inline` is the delivery row's plain text that still copies: no chip background, no padding, no full width. */
+  variant?: "default" | "inline";
 }
 
 const COPIED_RESET_MS = 1200;
@@ -40,6 +42,7 @@ export function CopyChip({
   tone = "default",
   onActivate,
   disabled = false,
+  variant = "default",
 }: CopyChipProps) {
   const t = useTranslations("Inbox.operationsPanel");
   const [copied, setCopied] = useState(false);
@@ -76,15 +79,22 @@ export function CopyChip({
       ? "bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200"
       : "bg-muted text-foreground";
 
+  const inline = variant === "inline";
+
   return (
     <button
       type="button"
       aria-label={ariaLabel}
       title={ariaLabel}
       data-tone={tone}
+      data-variant={variant}
       disabled={disabled}
       onClick={handleClick}
-      className={`flex min-h-8 w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 ${toneClassName}`}
+      className={
+        inline
+          ? "inline-flex min-w-0 max-w-full items-center gap-0 rounded-md bg-transparent p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+          : `flex min-h-8 w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 ${toneClassName}`
+      }
     >
       {copied ? (
         <span aria-live="polite" className="font-mono text-xs">
@@ -97,7 +107,7 @@ export function CopyChip({
               {icon}
             </span>
           )}
-          <span className="min-w-0 flex-1 break-words font-mono text-xs">{display ?? value}</span>
+          <span className={inline ? "min-w-0 truncate" : "min-w-0 flex-1 break-words font-mono text-xs"}>{display ?? value}</span>
           {hint && <span className="shrink-0 text-xs text-muted-foreground">{hint}</span>}
         </>
       )}

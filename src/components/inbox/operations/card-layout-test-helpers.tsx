@@ -88,6 +88,8 @@ export interface RenderOptions {
   completedByGroup?: boolean;
   otherOpenOperations?: { id: string; label: string }[];
   onToggle?: () => void;
+  /** The mixed send's members, when the operation under test is one of them. */
+  mixedMembers?: RemittanceOperationRead[];
 }
 
 export async function render(op: RemittanceOperationRead, options: RenderOptions = {}) {
@@ -108,6 +110,7 @@ export async function render(op: RemittanceOperationRead, options: RenderOptions
         conversationId="conv-1"
         initialReceipts={options.initialReceipts}
         completedByGroup={options.completedByGroup}
+        mixedMembers={options.mixedMembers}
       />,
     ),
   );

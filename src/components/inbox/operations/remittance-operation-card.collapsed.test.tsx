@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// T9 of the operations panel redesign: a collapsed open card names its next step in one line, the expanded one is lifted,
-// and history cards keep today's rendering.
+// T2 + T3 of the operations panel redesign: a collapsed open card still shows the deposit + payout header, its status
+// dot + label and a chevron, with no rows, no actions and no next-step line. History cards keep the same header.
 
 import React, { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
-import es from "../../../../messages/es.json";
+import { formatNumber } from "@/lib/format-number";
 import { operation, render } from "./card-layout-test-helpers";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -57,64 +57,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const P = en.Inbox.operationsPanel;
+const amount = (node: Element) => node.querySelector<HTMLElement>('[data-slot="card-amount"]')!;
+const payout = (node: Element) => node.querySelector<HTMLElement>('[data-slot="card-payout"]');
+
 describe("collapsed open card", () => {
-  it("names the next step in one line, and shows no next-step box or rows", async () => {
+  it("shows the deposit + payout header, the status and a chevron, with no rows or next-step line", async () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer" }), { expanded: false });
 
-    const line = node.querySelector('[data-slot="next-step-line"]')!;
-    expect(line.textContent).toBe("Next: complete the transfer");
-    expect(node.querySelector('[data-slot="next-step"]')).toBeNull();
+    expect(amount(node).textContent).toBe(`${formatNumber(60000)} GYD`);
+    expect(payout(node)!.textContent).toBe("CUP");
+    expect(node.textContent).toContain(P.status.ready_to_transfer);
+    expect(node.querySelector(`button[aria-label="${P.expand}"]`)).not.toBeNull();
     expect(node.querySelector("button[data-row]")).toBeNull();
-    await act(async () => root.unmount());
-  });
-
-  it("reads \"Siguiente: <action in lower case>\" in Spanish, with no \"paso\"", () => {
-    const nextStep = es.Inbox.operationsPanel.nextStep;
-    const line = nextStep.line.replace("{title}", nextStep.complete.title.toLowerCase());
-    expect(line).toBe("Siguiente: completar la transferencia");
-    expect(line).not.toContain("paso");
-  });
-
-  it.each([
-    ["awaiting_deposit", "Next: waiting for the deposit"],
-    ["transferring", "Next: transferring"],
-    ["incident", "Next: incident"],
-    ["deposit_verification", "Next: verify the deposit"],
-  ] as const)("names the step of a collapsed %s card", async (status, line) => {
-    const { node, root } = await render(operation({ status }), { expanded: false });
-
-    expect(node.querySelector('[data-slot="next-step-line"]')!.textContent).toBe(line);
-    await act(async () => root.unmount());
-  });
-
-  it("names the step of a collapsed card still collecting information", async () => {
-    const { node, root } = await render(operation({ status: "collecting_information", beneficiariesComplete: false }), { expanded: false });
-
-    expect(node.querySelector('[data-slot="next-step-line"]')!.textContent).toBe("Next: collecting information");
-    await act(async () => root.unmount());
-  });
-
-  it("names the step from the data the panel prefetched (missing recipient data)", async () => {
-    const { node, root } = await render(operation({ status: "ready_to_transfer", beneficiariesComplete: false }), { expanded: false });
-
-    expect(node.querySelector('[data-slot="next-step-line"]')!.textContent).toBe("Next: complete the delivery details");
-    await act(async () => root.unmount());
-  });
-
-  it("is a muted line, never shown on an expanded card", async () => {
-    const collapsed = await render(operation({ status: "ready_to_transfer" }), { expanded: false });
-    expect(collapsed.node.querySelector('[data-slot="next-step-line"]')!.className).toContain("text-muted-foreground");
-    await act(async () => collapsed.root.unmount());
-
-    const open = await render(operation({ status: "ready_to_transfer" }));
-    expect(open.node.querySelector('[data-slot="next-step-line"]')).toBeNull();
-    await act(async () => open.root.unmount());
-  });
-
-  it("says nothing for a step that does not exist", async () => {
-    const { node, root } = await render(operation({ status: "completed" }), { expanded: false });
-
+    expect(node.querySelector('[data-slot="card-actions"]')).toBeNull();
     expect(node.querySelector('[data-slot="next-step-line"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("toggles from the header and from the chevron", async () => {
+    const onToggle = vi.fn();
+    const { node, root } = await render(operation({ status: "ready_to_transfer" }), { expanded: false, onToggle });
+
+    const toggle = node.querySelector<HTMLElement>('button[aria-expanded]:not([aria-haspopup])')!;
+    expect(toggle.textContent).toContain(`${formatNumber(60000)} GYD`);
+    await act(async () => toggle.click());
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    await act(async () => node.querySelector<HTMLElement>(`button[aria-label="${P.expand}"]`)!.click());
+    expect(onToggle).toHaveBeenCalledTimes(2);
     await act(async () => root.unmount());
   });
 
@@ -135,29 +105,28 @@ describe("collapsed open card", () => {
   });
 });
 
-describe("history cards keep today's rendering", () => {
+describe("history cards keep the same header", () => {
   const history = () => operation({ status: "completed", isHistory: true, completedAt: "2026-09-15T00:00:00Z" });
 
   for (const expanded of [true, false]) {
-    it(`has none of the new structure (expanded: ${expanded})`, async () => {
+    it(`renders the deposit + payout header (expanded: ${expanded})`, async () => {
       const { node, root } = await render(history(), { expanded, role: "owner" });
 
-      expect(node.querySelector('[data-slot="next-step"]')).toBeNull();
+      expect(amount(node).textContent).toBe(`${formatNumber(60000)} GYD`);
+      expect(node.textContent).toContain(P.status.completed);
       expect(node.querySelector('[data-slot="next-step-line"]')).toBeNull();
-      expect(node.querySelector("button[data-row]")).toBeNull();
       expect(node.querySelector('[data-slot="card-meta"]')).toBeNull();
-      expect(node.querySelector('[data-slot="card-header"]')).toBeNull();
       // Token match: the history card keeps its own `dark:bg-card-2`, which is not the lifted look.
       expect(node.querySelector("article")!.className.split(/\s+/)).not.toContain("bg-card-2");
       await act(async () => root.unmount());
     });
   }
 
-  it("a closed operation that is not in history also keeps the old layout", async () => {
+  it("a closed operation that is not in history also uses the new header", async () => {
     const { node, root } = await render(operation({ status: "completed", isHistory: false }), { role: "owner" });
 
-    expect(node.querySelector('[data-slot="next-step"]')).toBeNull();
-    expect(node.querySelector("button[data-row]")).toBeNull();
+    expect(amount(node).textContent).toBe(`${formatNumber(60000)} GYD`);
+    expect(node.querySelector('[data-slot="next-step-line"]')).toBeNull();
     await act(async () => root.unmount());
   });
 });

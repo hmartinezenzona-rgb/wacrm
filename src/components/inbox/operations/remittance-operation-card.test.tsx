@@ -15,7 +15,6 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatNumber } from "@/lib/format-number";
 import en from "../../../../messages/en.json";
 import { beneficiaryItem, beneficiaryMenuItems, beneficiaryTriggers, chooseBeneficiaryAction, chooseFromMenu, menuItem, menuItems, menuTrigger, openMenu } from "./menu-test-helpers";
 import type {
@@ -929,20 +928,19 @@ describe("RemittanceOperationCard", () => {
     });
   });
 
-  it("renders human labels instead of raw method values", async () => {
+  it("renders the destination service label instead of a raw method value", async () => {
     const { node, root } = await render(
       operation({ deliveryMethod: "cuban_card", depositMethod: "mmg", destinationCurrency: "CUP" }),
     );
 
     expect(node.textContent).toContain("CUP");
-    expect(node.textContent).toContain("MMG");
     expect(node.textContent).not.toContain("cuban_card");
     expect(node.textContent).not.toContain("mmg");
     await act(async () => root.unmount());
   });
 
-  // T10 (owner, 2026-12-01): the open card's header now carries the quoted destination amount, "45 000 GYD → 24 300 CUP".
-  it("shows the source amount and the quoted destination amount with its currency in the header", async () => {
+  // T2 (owner, 2026-12-05): the header is the deposit in GYD on top and the payout underneath, never a one-line arrow.
+  it("shows the deposit amount on top and the quoted payout with its service label underneath", async () => {
     const { node, root } = await render(
       operation({
         quotedSourceAmount: 26000,
@@ -953,7 +951,9 @@ describe("RemittanceOperationCard", () => {
       }),
     );
     const toggleButton = node.querySelector("button[aria-expanded]:not([aria-haspopup])")!;
-    expect(toggleButton.textContent).toBe("26\u202f000 GYD → 100 USD");
+    expect(toggleButton.querySelector('[data-slot="card-amount"]')!.textContent).toBe("26\u202f000 GYD");
+    expect(toggleButton.querySelector('[data-slot="card-payout"]')!.textContent).toBe("100 Zelle");
+    expect(toggleButton.textContent).not.toContain("→");
     await act(async () => root.unmount());
   });
 
@@ -2595,33 +2595,16 @@ describe("RemittanceOperationCard header layout", () => {
     await act(async () => root.unmount());
   });
 
-  it("shows the deposit method on the mono meta line under the amount of the expanded card", async () => {
-    const { node, root } = await render(operation({ depositMethod: "mmg", status: "deposit_verification" }));
+  it("never repeats deposit data in the header: no meta line, no deposit method, no TransID", async () => {
+    const expanded = await render(operation({ depositMethod: "mmg", status: "deposit_verification" }));
+    expect(expanded.node.querySelector('[data-slot="card-meta"]')).toBeNull();
+    expect(expanded.node.querySelector('[data-slot="card-header"]')!.textContent).not.toContain("MMG");
+    await act(async () => expanded.root.unmount());
 
-    const meta = node.querySelector('[data-slot="card-meta"]')!;
-    const method = Array.from(meta.querySelectorAll("span")).find((s) => s.textContent?.includes("MMG"))!;
-    expect(meta.className).toContain("text-muted-foreground");
-    expect(method.querySelector("svg")).toBeNull();
-    expect(method.querySelector(".sr-only")!.textContent).toContain(en.Inbox.operationsPanel.depositMethod);
-    expect(method.getAttribute("title")).toBe(en.Inbox.operationsPanel.depositMethod);
-    // Not repeated on the status row.
-    expect(node.querySelector("article")!.textContent!.match(/MMG/g)).toHaveLength(1);
-    await act(async () => root.unmount());
-  });
-
-  it("collapsed: shows the deposit method as plain muted text after the status, with no pill or icon", async () => {
-    const { node, root } = await render(operation({ depositMethod: "mmg", status: "deposit_verification" }), { expanded: false });
-
-    const statusRow = Array.from(node.querySelectorAll("article div")).find((d) => d.textContent?.includes("MMG") && d.querySelector(".sr-only") && d.className.includes("mt-1.5"))!;
-    const method = Array.from(statusRow.querySelectorAll("span")).find((s) => s.textContent?.includes("MMG"))!;
-    expect(statusRow.textContent).toContain("·");
-    expect(method.className).toContain("text-muted-foreground");
-    expect(method.className).not.toContain("rounded-full");
-    expect(method.className).not.toContain("border");
-    expect(method.querySelector("svg")).toBeNull();
-    expect(method.querySelector(".sr-only")!.textContent).toContain(en.Inbox.operationsPanel.depositMethod);
-    expect(method.getAttribute("title")).toBe(en.Inbox.operationsPanel.depositMethod);
-    await act(async () => root.unmount());
+    const collapsed = await render(operation({ depositMethod: "mmg", status: "deposit_verification" }), { expanded: false });
+    expect(collapsed.node.querySelector('[data-slot="card-meta"]')).toBeNull();
+    expect(collapsed.node.querySelector('[data-slot="card-header"]')!.textContent).not.toContain("MMG");
+    await act(async () => collapsed.root.unmount());
   });
 });
 

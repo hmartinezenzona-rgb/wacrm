@@ -465,6 +465,11 @@
       "optionalAmount": "Optional",
       "changeStatus": "Change state",
       "moreActions": "More actions",
+      "edit": "Edit",
+      "cardHeader": {
+        "mixed": "Mixed · {count} beneficiaries",
+        "combo": "Combo · {count} deliveries"
+      },
       "confirmChangeStatus": "Confirm the state change",
       "attachReceipt": {
         "label": "Attach a receipt from the chat",
@@ -675,37 +680,6 @@
           "other": "Could not verify ({code})"
         }
       },
-      "nextStep": {
-        "verify": {
-          "title": "Verify the deposit"
-        },
-        "complete": {
-          "title": "Complete the transfer"
-        },
-        "completeData": {
-          "title": "Complete the delivery details"
-        },
-        "addBeneficiary": {
-          "title": "Add the recipient"
-        },
-        "awaitingDeposit": {
-          "title": "Waiting for the deposit"
-        },
-        "collecting": {
-          "title": "Collecting information"
-        },
-        "transferring": {
-          "title": "Transferring"
-        },
-        "group": {
-          "title": "Completed with the mixed send"
-        },
-        "incident": {
-          "title": "Incident"
-        },
-        "line": "Next: {title}"
-      },
-      "cardMetaVerified": "TransID …{last4} · verified",
       "rows": {
         "deposit": "Deposit",
         "deliver": "Deliver to",

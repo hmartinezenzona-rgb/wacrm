@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { useServiceName } from "@/hooks/use-service-name";
 import { ArrowRightLeft, AtSign, Banknote, Building2, ChevronDown, CreditCard, Flag, Landmark, ListChecks, Lock, MapPin, MoreHorizontal, Pencil, Phone, SlidersHorizontal, Split, Trash2, UserPlus, UserRound, Users, Wallet, XCircle } from "lucide-react";
@@ -35,9 +35,10 @@ import { CupPlanBlock } from "./cup-plan-block";
 import { CopyChip } from "./copy-chip";
 import { MexicoRecipientRows } from "./mexico-recipient-rows";
 import { DepositReviewContainer } from "./deposit-review-container";
-import { isDepositVerified, verifiedTransId, type SummaryAmount } from "./deposit-review-section";
+import { isDepositVerified, type SummaryAmount } from "./deposit-review-section";
 import { OperationSummaryRow } from "./operation-summary-row";
 import { autoOpenRows, resolveNextStep, type NextStepKind } from "./next-step";
+import { cardHeaderModel } from "./card-header-model";
 import { ConfirmCancelButtons } from "./confirm-cancel-buttons";
 import { InlineEditField } from "./inline-edit-field";
 import { OperationClosingControl } from "./operation-closing-control";
@@ -483,11 +484,7 @@ export function RemittanceOperationCard({
     handleChanged();
   }
 
-  const source = money(operation.quotedSourceAmount, operation.sourceCurrency);
-  const destLabel = destinationLabel(operation, t as (key: string, params?: Record<string, unknown>) => string, serviceName);
   const destLocked = isLocked("delivery_method") || isLocked("destination_currency") || isLocked("quoted_destination_amount");
-
-  const methodLabel = (method: string): string => knownMethodLabel(method, t as (key: string) => string, serviceName);
 
   const lock = <Lock className="size-3 shrink-0" aria-label={t("lockedByOperator")} />;
 
@@ -507,8 +504,19 @@ export function RemittanceOperationCard({
   const showMoreActions = hasMenuItems || hasDestructiveItems;
 
   const showCompleteTransfer = status === "ready_to_transfer" && editable && !completedByGroup;
-  // The open card has the one-line header, the summary rows and its primary action at the end; a history or closed card keeps today's layout.
+  // Every card (open, closed or history) shares one two-line header: the deposit dominates, the payout sits under it.
   const isOpenCard = !operation.isHistory && !isClosed;
+  // Services whose destination amount is not a single payout figure keep their label alone; a mixed unit has no one
+  // figure either, so it also shows the label alone.
+  const payoutUnit = destinationLabel(operation, t as (key: string, params?: Record<string, unknown>) => string, serviceName);
+  const payoutIsLabelOnly = isRecharge(operation) || isSaldo(operation) || isVisa(operation) || payoutUnit === serviceName("mixed");
+  const header = cardHeaderModel({
+    operation,
+    mixedMembers,
+    payoutAmount: payoutIsLabelOnly ? null : operation.quotedDestinationAmount,
+    payoutUnit,
+  });
+  const bodyId = useId();
   const receipts = expanded ? (liveReceipts ?? initialReceipts) : initialReceipts;
   const verificationInteractive = Boolean(receipts?.canVerify) && editable;
   const canAddBeneficiary =
@@ -526,7 +534,6 @@ export function RemittanceOperationCard({
         canComplete: showCompleteTransfer,
       })
     : null;
-  const transId = verifiedTransId(receipts);
   const summaryAmount = computeSummaryAmount(operation, t as (key: string, params?: Record<string, unknown>) => string, serviceName);
   const shortfalls = shortfallByBeneficiary(operation, initialReceipts);
 
@@ -1013,76 +1020,51 @@ export function RemittanceOperationCard({
     </>
   ) : null;
 
-  // The open card's destination shows the quoted amount in the destination currency ("24 300 CUP"); a service-labelled
-  // destination (recharge, combo, visa, balance, mixed) keeps its label, and a missing amount leaves the currency alone.
-  const showsDestinationAmount =
-    operation.quotedDestinationAmount !== null &&
-    operation.destinationCurrency !== null &&
-    !isRecharge(operation) &&
-    !isCombo(operation) &&
-    !isVisa(operation) &&
-    !isSaldo(operation) &&
-    destLabel !== serviceName("mixed");
-  const openDestination = showsDestinationAmount ? money(operation.quotedDestinationAmount, operation.destinationCurrency) : destLabel;
-
-  const amountLine = isOpenCard ? (
-    // One line, never wrapped: the block takes the width the header buttons leave.
-    <span
-      data-slot="card-amount"
-      className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-base font-semibold tabular-nums text-foreground"
-    >
-      <span className="font-panel-mono">
-        {source ?? t("amountUnavailable")}
-        {isLocked("quoted_source_amount") && <> {lock}</>}
-      </span>
-      {openDestination && (
-        <>
-          <span aria-hidden="true" className="font-normal text-muted-foreground">
-            {" → "}
-          </span>
-          <span className="font-normal text-muted-foreground">
-            {openDestination}
+  // The line under the dominant figure: the payout for a plain send, the group/mixed label, or the combo deliveries.
+  const headerSubline =
+    header.subline === null ? null : header.subline.kind === "payout" ? (
+      <span data-slot="card-payout" className="mt-[5px] block text-xs text-muted-foreground">
+        {header.subline.amount !== null && (
+          <span className="font-panel-mono text-foreground">{header.subline.amount}</span>
+        )}
+        {header.subline.amount !== null && header.subline.unit !== null && " "}
+        {header.subline.unit !== null && (
+          <span>
+            {header.subline.unit}
             {destLocked && <> {lock}</>}
           </span>
-        </>
-      )}
-    </span>
-  ) : (
-    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 font-semibold tabular-nums text-foreground text-[15px]">
-      <span className="inline-flex items-center gap-1 font-panel-mono">
-        {source ?? t("amountUnavailable")}
-        {isLocked("quoted_source_amount") && lock}
+        )}
       </span>
-      {destLabel && (
-        <>
-          <span aria-hidden="true" className="text-muted-foreground">
-            →
-          </span>
-          <span className="inline-flex items-center gap-1">
-            {destLabel}
-            {destLocked && lock}
-          </span>
-        </>
-      )}
-    </span>
-  );
+    ) : (
+      <span data-slot="card-payout" className="mt-[5px] block text-xs text-muted-foreground">
+        {header.subline.kind === "mixed"
+          ? t("cardHeader.mixed", { count: header.subline.count })
+          : t("cardHeader.combo", { count: header.subline.count })}
+      </span>
+    );
 
-  // The open card's chevron is its own icon-only 36 px button at the far right of the header; every other card keeps it
-  // inside the toggle.
   const toggleButton = (
     <button
       type="button"
       aria-expanded={expanded}
+      aria-controls={expanded ? bodyId : undefined}
       onClick={onToggle}
-      className={`flex min-w-0 flex-1 items-center rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring ${isOpenCard ? "min-h-9" : "gap-2"}`}
+      className="min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {amountLine}
-      {!isOpenCard && (
-        <ChevronDown
-          className={`size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`}
-          aria-hidden="true"
-        />
-      )}
+      <span
+        data-slot="card-amount"
+        className="block font-panel-mono text-[21px] font-medium leading-[1.15] tracking-[-0.02em] tabular-nums text-foreground"
+      >
+        {header.amount ?? t("amountUnavailable")}
+        {header.currency !== null && (
+          <>
+            {" "}
+            <span className="font-sans text-xs font-medium tracking-normal text-muted-foreground">{header.currency}</span>
+          </>
+        )}
+        {isLocked("quoted_source_amount") && <> {lock}</>}
+      </span>
+      {headerSubline}
     </button>
   );
 
@@ -1099,44 +1081,11 @@ export function RemittanceOperationCard({
     </Button>
   );
 
-  const depositMethodChip = (operation.depositMethod !== null || isLocked("deposit_method")) && (
-    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={t("depositMethod")}>
-      <span aria-hidden="true">·</span>
-      <span className="sr-only">{t("depositMethod")}: </span>
-      {operation.depositMethod ? methodLabel(operation.depositMethod) : "—"}
-      {isLocked("deposit_method") && lock}
-    </span>
-  );
-
-  // The open card's meta line: the deposit method and, once a deposit is verified, its TransID, in mono on one line.
-  const hasMethod = operation.depositMethod !== null || isLocked("deposit_method");
-  const metaLine =
-    isOpenCard && expanded && (hasMethod || transId) ? (
-      <p data-slot="card-meta" className="mt-0.5 overflow-hidden text-ellipsis whitespace-nowrap font-panel-mono text-xs text-muted-foreground">
-        {hasMethod && (
-          <span title={t("depositMethod")}>
-            <span className="sr-only">{t("depositMethod")}: </span>
-            {operation.depositMethod ? methodLabel(operation.depositMethod) : "—"}
-            {isLocked("deposit_method") && <> {lock}</>}
-          </span>
-        )}
-        {hasMethod && transId && <span aria-hidden="true">{" · "}</span>}
-        {transId && <span>{t("cardMetaVerified", { last4: transId.slice(-4) })}</span>}
-      </p>
-    ) : null;
-
+  // In a completable group the status shows once, in the block header; a member never repeats it.
   const statusRow = (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-      {/* In a completable group the status shows once, in the block header; a member shows its own only when it differs. */}
       {!(completedByGroup && status === "ready_to_transfer") && (
         <StatusChip status={status} label={t(`status.${status}`)} size={isOpenCard ? "panel" : "default"} />
-      )}
-      {!(isOpenCard && expanded) && depositMethodChip}
-      {!expanded && operation.beneficiaries.length > 1 && (
-        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={t("beneficiaries")}>
-          <Users className="size-3.5" aria-hidden="true" />
-          {operation.beneficiaries.length}
-        </span>
       )}
     </div>
   );
@@ -1176,44 +1125,27 @@ export function RemittanceOperationCard({
     <article
       className={`rounded-xl border ${isOpenCard ? "p-3" : "px-2 py-2.5"} ${operation.isHistory ? "border-border bg-muted/50 opacity-85" : ""} ${cardLook}`}
     >
-      {isOpenCard ? (
-        <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 dark:bg-transparent" : ""}`}>
-          {showHeaderActions && (
-            <div data-slot="card-actions" className="mb-1 flex items-center justify-end gap-1">
-              {headerActions}
-            </div>
-          )}
-          <div data-slot="card-header" className="flex items-start gap-1">
-            {toggleButton}
-            <div className="flex shrink-0 items-center">{chevronButton}</div>
-          </div>
-          {metaLine}
-          {statusRow}
-          {quoteLine}
-          {!expanded && nextStepKind && (
-            <p data-slot="next-step-line" className="mt-1 font-panel-mono text-xs text-muted-foreground">
-              {t("nextStep.line", { title: t(`nextStep.${nextStepKind}.title`).toLowerCase() })}
-            </p>
-          )}
+      {showHeaderActions && (
+        <div data-slot="card-actions" className="mb-1 flex items-center justify-end gap-1">
+          {headerActions}
         </div>
-      ) : (
-        <>
-          {showHeaderActions && <div className="mb-1 flex items-center justify-end gap-1">{headerActions}</div>}
-          <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 px-2 py-1.5 dark:bg-transparent" : ""}`}>
-            <div className="flex items-center gap-1">{toggleButton}</div>
-            {statusRow}
-            {quoteLine}
-            {historyLine}
-          </div>
-        </>
       )}
+      <div className={`rounded-lg ${expanded ? "bg-primary-soft/40 dark:bg-transparent" : ""}`}>
+        <div data-slot="card-header" className="flex items-start gap-3">
+          {toggleButton}
+          <div className="flex shrink-0 items-center gap-1">{chevronButton}</div>
+        </div>
+        {statusRow}
+        {quoteLine}
+        {historyLine}
+      </div>
 
       {operation.status === "completed" && operation.pagadoPorTercero && (
         <p className="mt-1 text-[11px] text-muted-foreground">{t("thirdParty.paidLine")}</p>
       )}
 
       {expanded && (
-        <div className={isOpenCard ? "mt-3 space-y-3" : "mt-3 space-y-2.5"}>
+        <div id={bodyId} className={isOpenCard ? "mt-3 space-y-3" : "mt-3 space-y-2.5"}>
           {closedEditable && <ClosedEditBanner />}
 
           {openForm?.kind === "operation" && (

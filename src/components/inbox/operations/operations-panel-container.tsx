@@ -466,6 +466,7 @@ export function OperationsPanelContainer({ conversationId }: OperationsPanelCont
                     conversationId={conversationId}
                     refreshToken={refreshToken}
                     initialReceipts={data.receiptsByOperationId?.[operation.id]}
+                    mixedMembers={block.members}
                   />
                 ));
                 return block.grouped ? (

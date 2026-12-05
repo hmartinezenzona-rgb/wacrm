@@ -465,6 +465,11 @@
       "optionalAmount": "Opcional",
       "changeStatus": "Cambiar estado",
       "moreActions": "Más acciones",
+      "edit": "Editar",
+      "cardHeader": {
+        "mixed": "Mixta · {count} beneficiarios",
+        "combo": "Combo · {count} entregas"
+      },
       "confirmChangeStatus": "Confirmar el cambio de estado",
       "attachReceipt": {
         "label": "Adjuntar comprobante del chat",
@@ -675,37 +680,6 @@
           "other": "No se pudo verificar ({code})"
         }
       },
-      "nextStep": {
-        "verify": {
-          "title": "Verificar el depósito"
-        },
-        "complete": {
-          "title": "Completar la transferencia"
-        },
-        "completeData": {
-          "title": "Completar los datos de entrega"
-        },
-        "addBeneficiary": {
-          "title": "Agregar el beneficiario"
-        },
-        "awaitingDeposit": {
-          "title": "Esperando el depósito"
-        },
-        "collecting": {
-          "title": "Recopilando datos"
-        },
-        "transferring": {
-          "title": "Transfiriendo"
-        },
-        "group": {
-          "title": "Se completa con el envío mixto"
-        },
-        "incident": {
-          "title": "Incidencia"
-        },
-        "line": "Siguiente: {title}"
-      },
-      "cardMetaVerified": "TransID …{last4} · verificado",
       "rows": {
         "deposit": "Depósito",
         "deliver": "Entregar a",

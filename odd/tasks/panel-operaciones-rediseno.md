@@ -1,0 +1,58 @@
+# Operations panel redesign — 2026-12
+
+## Objective
+
+Match the approved design canvas (`https://claude.ai/artifact/UMoD5qbse2a9Wor5Cun3MR`) in code: widen the chat operations panel, rebuild the operation card anatomy around one primary action, and change the header to show the deposit amount (GYD) with the payout underneath.
+
+## Problem
+
+The panel lives in a ~288 px rail and exposes up to 9 controls per card header, two unlabeled icon menus, repeated data (amount in 5 places), inconsistent confirmations and 10–11 px key text. The owner reports it is hard to follow.
+
+## Scope
+
+- `src/components/inbox/operations/**` (panel, card, summary rows, group blocks)
+- `src/components/inbox/contact-sidebar.tsx` (rail width)
+- `src/app/(dashboard)/inbox/page.tsx` only if the rail width is set there
+- Panel-scoped tokens in `src/app/globals.css`
+
+Out of scope: chat column redesign, contact list, bot behavior, database migrations.
+
+## Constraints
+
+- Owner-approved mocks are the source of truth: `Main.dc.html` (main panel), `Entregar-expandido.dc.html`, `Combo.dc.html` in the design canvas. Element by element: order, copy, sizes, alignment.
+- Header model (owner decision 2026-12-05): big number = deposit amount in GYD; line under it = payout (`50 Zelle`); completed shows total GYD + payout; mixed shows total GYD + `Mixta · N beneficiarios`; combo shows total GYD + `Combo · N entregas`; per-beneficiary amounts appear only when expanded.
+- No stepper/progress bar. No "Siguiente paso" box. Primary action sits at the bottom of the operation card.
+- Warm panel palette: ground `#0b0b0a`, card `#121211`, card-2 `#171716`, hairline `#2a2926`, text `#faf9f5`, muted `#a3a197`, badge `#1f1f1d`; violet is NOT used in the panel; status keeps semantic tones.
+- CTA outline by default (`1px solid #faf9f5`, transparent ground, `#faf9f5` text); filled is the alternative.
+- Every interactive change keeps keyboard access, visible focus, `aria-label` on icon-only controls, and `aria-expanded`/`aria-controls` pairs.
+- Do not touch unrelated dirty files in the worktree.
+
+## Tasks
+
+- [x] T1 — Rail width: panel column goes to 400 px on `lg+`; mobile sheet unchanged. Evidence: `w-70 lg:w-100` in `contact-sidebar.tsx` (lines 183, 195); `contact-sidebar.test.tsx` 9/9 green; commit `9d4ed0b9`.
+- [x] T2 — Header model: deposit GYD as the dominant number, payout line under it, TransID moved into the deposit row, mixed/combo labels. Evidence: `card-header-model.ts` + 8 tests; card layout suite 27/27; commit `31b28725`.
+- [x] T3 — Card anatomy: three summary rows (Depósito / Entregar a / Detalles), one labeled actions menu + Editar, CTA full width at card bottom (outline), no next-step block. Evidence: commit `44856b48`; 858 operations tests green; typecheck clean.
+- [x] T4 — Visual system, palette: warm tokens scoped to `html[data-mode="dark"] .ops-panel` (`#0b0b0a`, `#121211`, `#171716`, `#2a2926`, `#faf9f5`, `#a3a197`, `#1f1f1d`); light mode untouched by design. Evidence: `globals.css`; 862 operations tests green; commit `11eb8241`.
+- [ ] T4b — No violet inside the panel: default/primary buttons in `src/components/inbox/operations/**` render as outline; destructive unchanged.
+- [ ] T5 — Beneficiaries expanded: amount right-aligned in mono with muted unit, one `⋯` per beneficiary with `aria-label` naming them; amounts hidden while collapsed. Evidence: tests.
+- [ ] T6 — Grouped (mixed) and combo cards: shared deposit row, `Mixta · N beneficiarios` / `Combo · N entregas`, per-delivery amounts in the expanded block. Evidence: tests.
+- [ ] T7 — EnZona integration: the `EnzonaTransferBlock` (branch `feat/enzona-payouts`, `enzona-transfer-block.tsx`) must render above the CTA inside the new card footer, one row per CUP/Clásica/Tropical beneficiary, with its states and elapsed seconds. Depends on rebasing this branch onto `feat/enzona-payouts`.
+
+## Checks
+
+- `npx vitest run src/components/inbox/operations`
+- `npm run typecheck`
+- `npm run lint`
+- Visual comparison against the three artboards before reporting done.
+
+## TDD
+
+Mode: enabled (global CLAUDE.md). Runner: `npx vitest run`. RED before each behavior, GREEN, then refactor.
+
+## Delivery
+
+Work-unit commits on `feat/panel-operaciones-rediseno`, one per task, Conventional Commits, tests alongside behavior. Push and PR are the owner's decision.
+
+## Progress
+
+- 2026-12-05: branch created; T1 `9d4ed0b9`, T2 `31b28725`, T3 `44856b48`, correction `b5d40665` (862 tests green), palette `11eb8241`. Running: T4b + T5 + T6. Pending: T7 EnZona (needs rebase onto `feat/enzona-payouts`).

@@ -30,7 +30,8 @@ import { OperationStatusControl } from "./operation-status-control";
 import { ComboBeneficiaryEditFields } from "./combo-beneficiary-edit-fields";
 import { ComboCostField } from "./combo-cost-field";
 import { CompleteTransferContainer } from "./complete-transfer-container";
-import { enzonaInfoOf } from "./enzona-transfer-block";
+import { EnzonaTransferBlock, enzonaInfoOf } from "./enzona-transfer-block";
+import { useEnzonaProofDrafts } from "./use-enzona-proof-drafts";
 import { CupPlanBlock } from "./cup-plan-block";
 import { CopyChip } from "./copy-chip";
 import { MexicoRecipientRows } from "./mexico-recipient-rows";
@@ -476,6 +477,12 @@ export function RemittanceOperationCard({
   const [liveReceipts, setLiveReceipts] = useState<OperationReceiptsRead | undefined>(undefined);
   // The person's own open/close of a summary row; until they touch one, the pending action decides (autoOpenRows).
   const [rowChoice, setRowChoice] = useState<Partial<Record<SummaryRowName, boolean>>>({});
+  // The EnZona captures fetched before the complete-transfer form exists; it merges them when it opens.
+  const { drafts: enzonaDrafts, onProofReady: handleEnzonaProof } = useEnzonaProofDrafts(operation.id);
+  const enzonaItems = operation.beneficiaries.flatMap((b) => {
+    const info = enzonaInfoOf(b);
+    return info ? [{ beneficiaryId: b.id, info }] : [];
+  });
 
   // Owner/admin only. The raw status (not the effective one) decides, since
   // that is what the RPCs check.
@@ -630,6 +637,7 @@ export function RemittanceOperationCard({
           enzona: enzonaInfoOf(b),
         }))}
         thirdParty={canBePaidByThirdParty(operation) ? thirdPartyInitialOf(operation) : undefined}
+        initialDrafts={enzonaDrafts}
         onDone={handleChanged}
         onCancel={() => setOpenForm(null)}
       />
@@ -1341,6 +1349,11 @@ export function RemittanceOperationCard({
               onDone={handleChanged}
               onCancel={() => setOpenForm(null)}
             />
+          )}
+
+          {/* The admin's EnZona block sits above the primary action, visible as soon as the card is expanded. */}
+          {showCompleteTransfer && enzonaItems.length > 0 && (
+            <EnzonaTransferBlock operationId={operation.id} items={enzonaItems} onProofReady={handleEnzonaProof} />
           )}
 
           {showCompleteTransfer && completeAction}

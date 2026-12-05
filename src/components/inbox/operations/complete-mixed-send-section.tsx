@@ -13,6 +13,8 @@ import { useTranslations } from "next-intl";
 import { ConfirmCancelButtons, cancelOnEscape } from "./confirm-cancel-buttons";
 import type { ThirdPartyInitial } from "@/lib/remittance-operations/third-party";
 import { CompleteTransferContainer, type CompletePartHandle, type CompleteTransferBeneficiary } from "./complete-transfer-container";
+import { EnzonaTransferBlock } from "./enzona-transfer-block";
+import { useEnzonaProofDrafts } from "./use-enzona-proof-drafts";
 import { NotifyToggle } from "./notify-toggle";
 import { MethodIcon } from "./operation-icons";
 
@@ -39,6 +41,40 @@ export interface CompleteMixedSendSectionProps {
 function CustomerMessage({ text }: { text: string }): ReactNode {
   return text.split(/(\*[^*]+\*)/).map((piece, index) =>
     piece.startsWith("*") && piece.endsWith("*") && piece.length > 2 ? <strong key={index}>{piece.slice(1, -1)}</strong> : piece,
+  );
+}
+
+interface MixedSendPartBodyProps {
+  part: CompleteMixedSendPart;
+  conversationId: string;
+  notify: boolean;
+  handleRef: MutableRefObject<CompletePartHandle | null>;
+  onReadyChange: (ready: boolean) => void;
+  onDone: () => void;
+}
+
+/** One part's body: its EnZona block (when payable that way) above the usual complete-transfer form. The capture the
+ *  block fetches is held here until the form merges it as an initial draft. */
+function MixedSendPartBody({ part, conversationId, notify, handleRef, onReadyChange, onDone }: MixedSendPartBodyProps) {
+  const { drafts, onProofReady } = useEnzonaProofDrafts(part.id);
+  const enzonaItems = part.beneficiaries.flatMap((b) => (b.enzona ? [{ beneficiaryId: b.id, info: b.enzona }] : []));
+  return (
+    <>
+      {enzonaItems.length > 0 && (
+        <EnzonaTransferBlock operationId={part.id} items={enzonaItems} onProofReady={onProofReady} />
+      )}
+      <CompleteTransferContainer
+        operationId={part.id}
+        conversationId={conversationId}
+        isZelle={part.isZelle}
+        beneficiaries={part.beneficiaries}
+        thirdParty={part.thirdParty}
+        initialDrafts={drafts}
+        onDone={onDone}
+        onCancel={() => {}}
+        part={{ handleRef, notify, onReadyChange }}
+      />
+    </>
   );
 }
 
@@ -114,19 +150,13 @@ export function CompleteMixedSendSection({ conversationId, parts, onClose }: Com
               )}
             </header>
             {!doneIds.has(part.id) && (
-              <CompleteTransferContainer
-                operationId={part.id}
+              <MixedSendPartBody
+                part={part}
                 conversationId={conversationId}
-                isZelle={part.isZelle}
-                beneficiaries={part.beneficiaries}
-                thirdParty={part.thirdParty}
+                notify={notify}
+                handleRef={handleFor(part.id) as MutableRefObject<CompletePartHandle | null>}
+                onReadyChange={(isReady) => setReady((prev) => (prev[part.id] === isReady ? prev : { ...prev, [part.id]: isReady }))}
                 onDone={() => markDone(part.id)}
-                onCancel={() => {}}
-                part={{
-                  handleRef: handleFor(part.id) as MutableRefObject<CompletePartHandle | null>,
-                  notify,
-                  onReadyChange: (isReady) => setReady((prev) => (prev[part.id] === isReady ? prev : { ...prev, [part.id]: isReady })),
-                }}
               />
             )}
           </section>

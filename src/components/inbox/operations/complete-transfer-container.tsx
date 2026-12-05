@@ -58,7 +58,7 @@ import { CupPlanBlock } from "./cup-plan-block";
 import { UsdPlanBlock } from "./usd-plan-block";
 import { ThirdPartyField } from "./third-party-field";
 import { CompleteTransferMultiSection, type CompleteTransferProofItem } from "./complete-transfer-multi-section";
-import { EnzonaTransferBlock, type EnzonaBeneficiaryInfo } from "./enzona-transfer-block";
+import type { EnzonaBeneficiaryInfo } from "./enzona-transfer-block";
 
 /** A current beneficiary, as far as this container needs to know: which
  *  panel to render (and whether it shows the caption box) once there are
@@ -114,6 +114,9 @@ export interface CompleteTransferContainerProps {
   /** Migration 428: present only for a CUP / Clásica / Tropical operation, which can be paid through a third party; it
    *  holds the stored mark and cost the toggle starts from. Absent = no toggle. */
   thirdParty?: ThirdPartyInitial;
+  /** Proof drafts the card already captured through EnZona, keyed by beneficiary id. They are merged into this form's
+   *  own state without replacing a proof the admin attached (or edited) here. */
+  initialDrafts?: Record<string, DeliveryProofDraft>;
 }
 
 export function CompleteTransferContainer({
@@ -125,6 +128,7 @@ export function CompleteTransferContainer({
   onCancel,
   part,
   thirdParty,
+  initialDrafts,
 }: CompleteTransferContainerProps) {
   const t = useTranslations("Inbox.operationsPanel.completeTransfer");
   const canSend = useCan("send-messages");
@@ -184,6 +188,13 @@ export function CompleteTransferContainer({
   // beneficiaries a LATER render marked as sent, not the map the render
   // that built the closure captured.
   const beneficiaryDraftsRef = useRef<Record<string, DeliveryProofDraft>>({});
+  // Preview URLs created at card level (the EnZona drafts) belong to the card's hook: this form must not revoke them,
+  // or reopening it would show a dead thumbnail.
+  const externalPreviewUrls = useRef<Set<string>>(new Set());
+
+  const revokePreview = useCallback((url: string) => {
+    if (!externalPreviewUrls.current.has(url)) URL.revokeObjectURL(url);
+  }, []);
 
   const setDraft = useCallback(
     (updater: DeliveryProofDraft | null | ((prev: DeliveryProofDraft | null) => DeliveryProofDraft | null)) => {
@@ -198,15 +209,15 @@ export function CompleteTransferContainer({
 
   const clearDraft = useCallback(() => {
     setDraft((prev) => {
-      if (prev) URL.revokeObjectURL(prev.previewUrl);
+      if (prev) revokePreview(prev.previewUrl);
       return null;
     });
-  }, [setDraft]);
+  }, [revokePreview, setDraft]);
 
   const handleFileAccepted = useCallback(
     (file: File, kind: ProofImageKind) => {
       setDraft((prev) => {
-        if (prev) URL.revokeObjectURL(prev.previewUrl);
+        if (prev) revokePreview(prev.previewUrl);
         return {
           dealId: operationId,
           file,
@@ -217,7 +228,7 @@ export function CompleteTransferContainer({
       });
       setBanner(null);
     },
-    [operationId, setDraft],
+    [operationId, revokePreview, setDraft],
   );
 
   const handleFileRejected = useCallback(
@@ -305,7 +316,7 @@ export function CompleteTransferContainer({
     (beneficiaryId: string, file: File, kind: ProofImageKind) => {
       setBeneficiaryDrafts((prev) => {
         const previous = prev[beneficiaryId];
-        if (previous) URL.revokeObjectURL(previous.previewUrl);
+        if (previous) revokePreview(previous.previewUrl);
         return {
           ...prev,
           [beneficiaryId]: {
@@ -319,7 +330,7 @@ export function CompleteTransferContainer({
       });
       setBanner(null);
     },
-    [operationId, setBeneficiaryDrafts],
+    [operationId, revokePreview, setBeneficiaryDrafts],
   );
 
   const clearBeneficiaryDraft = useCallback(
@@ -327,13 +338,13 @@ export function CompleteTransferContainer({
       setBeneficiaryDrafts((prev) => {
         const existing = prev[beneficiaryId];
         if (!existing) return prev;
-        URL.revokeObjectURL(existing.previewUrl);
+        revokePreview(existing.previewUrl);
         const next = { ...prev };
         delete next[beneficiaryId];
         return next;
       });
     },
-    [setBeneficiaryDrafts],
+    [revokePreview, setBeneficiaryDrafts],
   );
 
   const handleBeneficiaryCaptionChange = useCallback(
@@ -349,28 +360,38 @@ export function CompleteTransferContainer({
 
   const clearAllBeneficiaryDrafts = useCallback(() => {
     setBeneficiaryDrafts((prev) => {
-      for (const d of Object.values(prev)) URL.revokeObjectURL(d.previewUrl);
+      for (const d of Object.values(prev)) revokePreview(d.previewUrl);
       return {};
     });
-  }, [setBeneficiaryDrafts]);
+  }, [revokePreview, setBeneficiaryDrafts]);
 
-  // An EnZona capture becomes THIS operation's proof draft (drafts carry the operation id), through the same accept
-  // path as a manual attach. It never replaces a proof the admin already attached, and a file that fails validation is
-  // dropped silently: the manual flow stays as it was.
-  const handleEnzonaProof = useCallback(
-    async (beneficiaryId: string, file: File) => {
-      const result = await validateProofFile(file);
-      if (!result.ok) return;
-      if (multiMode) {
-        if (beneficiaryDraftsRef.current[beneficiaryId]) return;
-        handleBeneficiaryFileAccepted(beneficiaryId, file, result.kind);
-      } else {
-        if (draftRef.current) return;
-        handleFileAccepted(file, result.kind);
+  // EnZona drafts captured at card level: merge them once, never replacing a proof this form already holds. An effect
+  // (not initial state) so a capture that arrives AFTER the operator opened this form still lands here.
+  const appliedInitialDrafts = useRef(new Set<string>());
+  useEffect(() => {
+    if (!initialDrafts) return;
+    const incoming = Object.entries(initialDrafts).filter(([beneficiaryId]) => {
+      if (appliedInitialDrafts.current.has(beneficiaryId)) return false;
+      return multiMode ? !beneficiaryDraftsRef.current[beneficiaryId] : !draftRef.current;
+    });
+    if (incoming.length === 0) return;
+    if (multiMode) {
+      for (const [beneficiaryId, draft] of incoming) {
+        appliedInitialDrafts.current.add(beneficiaryId);
+        externalPreviewUrls.current.add(draft.previewUrl);
       }
-    },
-    [multiMode, handleBeneficiaryFileAccepted, handleFileAccepted],
-  );
+      setBeneficiaryDrafts((prev) => {
+        const next = { ...prev };
+        for (const [beneficiaryId, draft] of incoming) if (!next[beneficiaryId]) next[beneficiaryId] = draft;
+        return next;
+      });
+    } else {
+      const [beneficiaryId, draft] = incoming[0]!;
+      appliedInitialDrafts.current.add(beneficiaryId);
+      externalPreviewUrls.current.add(draft.previewUrl);
+      setDraft(draft);
+    }
+  }, [initialDrafts, multiMode, setBeneficiaryDrafts, setDraft]);
 
   const handleCancel = useCallback(() => {
     clearDraft();
@@ -732,14 +753,10 @@ export function CompleteTransferContainer({
 
   // Paid through a third party: no CUP / USD plan (nothing leaves the admin's cards), so a short balance cannot lock completing.
   const paidByThirdParty = thirdParty !== undefined && thirdPartyOn;
-  const enzonaItems = beneficiaries.flatMap((b) => (b.enzona ? [{ beneficiaryId: b.id, info: b.enzona }] : []));
   const planBlocks = (
     <>
       {thirdParty && (
         <ThirdPartyField on={thirdPartyOn} onChange={setThirdPartyOn} disabled={busy} />
-      )}
-      {!paidByThirdParty && enzonaItems.length > 0 && (
-        <EnzonaTransferBlock operationId={operationId} items={enzonaItems} onProofReady={(id, file) => void handleEnzonaProof(id, file)} />
       )}
       {!paidByThirdParty && (
         <>

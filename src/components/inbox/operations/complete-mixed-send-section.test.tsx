@@ -52,6 +52,22 @@ vi.mock("@/lib/supabase/client", () => ({
   },
 }));
 vi.mock("@/hooks/use-can", () => ({ useCan: () => true }));
+
+// Each part keeps the EnZona block above its complete form (the container no longer owns it).
+const auth = vi.hoisted(() => ({ accountRole: "admin" as string | null, profileLoading: false }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => auth }));
+const listAttempts = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/enzona/panel-commands", () => ({
+  listAttempts: async (...args: unknown[]) => {
+    const rows = await listAttempts(...args);
+    return rows === null ? null : { attempts: rows, mode: "enviar" };
+  },
+  transferBeneficiary: vi.fn(),
+  verifyBeneficiary: vi.fn(),
+  captureOperation: vi.fn(),
+  fetchCaptureFile: vi.fn(),
+}));
+
 vi.mock("./cup-plan-block", () => ({ CupPlanBlock: () => null }));
 
 const S = en.Inbox.operationsPanel.completeMixedSend;
@@ -305,6 +321,36 @@ describe("CompleteMixedSendSection: a part paid through a third party (migration
     const calls = deliverOperation.mock.calls.filter((call) => call[0] === "op-cup");
     expect(calls).toHaveLength(1);
     expect(calls[0]![4]).toEqual({ porTercero: true });
+    await act(async () => root.unmount());
+  });
+});
+
+describe("CompleteMixedSendSection: EnZona block", () => {
+  const ENZONA_PARTS = [
+    {
+      id: "op-cup",
+      title: "CUP card · 15,000 CUP",
+      method: "cuban_card",
+      isZelle: false,
+      beneficiaries: [
+        { id: "b2", isZelle: false, enzona: { service: "cuban_card", amount: 100, currency: "CUP", last4: "9412" } },
+      ],
+    },
+  ];
+
+  it("keeps the block above each part's complete form", async () => {
+    listAttempts.mockResolvedValue([]);
+    const { CompleteMixedSendSection } = await import("./complete-mixed-send-section");
+    const node = document.createElement("div");
+    document.body.appendChild(node);
+    const root = createRoot(node);
+    await act(async () =>
+      root.render(<CompleteMixedSendSection conversationId="conv-1" parts={ENZONA_PARTS as never} onClose={vi.fn()} />),
+    );
+    await settle();
+
+    expect(button(en.Inbox.operationsPanel.enzona.button)).toBeDefined();
+    expect(listAttempts).toHaveBeenCalledWith("op-cup");
     await act(async () => root.unmount());
   });
 });

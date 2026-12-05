@@ -642,15 +642,27 @@ html[data-mode="dark"] {
 /* ============================================================
  * Operations panel (chat sidebar) scope.
  *
- * The panel follows the app theme (grounds, cards, text). In dark mode it only
- * raises the field border to 3:1 against the ground (non-text contrast), and
- * takes the expanded-card border and the placeholder from the theme.
+ * The panel is the one surface that leaves the app's tinted dark for the warm
+ * ground the owner chose (2026-12-01). Remapping the semantic tokens here keeps
+ * every component unchanged: bg-card, border-border and text-muted-foreground
+ * pick the warm values up inside `.ops-panel` only. Light mode keeps the app
+ * theme until it gets its own decision.
  * ============================================================ */
 html[data-mode="dark"] .ops-panel {
-  --input: color-mix(in oklch, var(--foreground) 45%, var(--background));
-  --ops-placeholder: var(--muted-foreground);
-  --ops-secondary-border: color-mix(in oklch, var(--foreground) 35%, var(--background));
-  --ops-active-border: var(--primary);
+  --background: #0b0b0a;
+  --card: #121211;
+  --card-2: #171716;
+  --popover: #171716;
+  --foreground: #faf9f5;
+  --border: #2a2926;
+  --input: #2a2926;
+  --muted: #1f1f1d;
+  --muted-foreground: #a3a197;
+  --secondary: #1f1f1d;
+  --accent: #1f1f1d;
+  --ops-placeholder: #7f7d75;
+  --ops-secondary-border: #2a2926;
+  --ops-active-border: #33312c;
 }
 
 .ops-panel {

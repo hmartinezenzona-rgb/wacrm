@@ -190,3 +190,12 @@ lines from `/etc/wacrm-hermes/wacrm.env` (staging) into `/home/ubuntu/wacrm.env`
 APIs answers /health 200 and /saldo 200 with its key, 401 without. Production still serves
 X26eIowJaiObBgCXKiTjj (ssgManifest 200, login 200), `anterior` = 0da42b00. Still NO `ENZONA_MODE`: every send
 from the panel validates only.
+
+T7 production step 4 DONE (2026-12-05, owner OK): `ENZONA_MODE=enviar` added to `/home/ubuntu/wacrm.env`
+(backup `.bak-mode-<timestamp>`, count 1), `pm2 restart wacrm --update-env` (online, restarts 45); production
+still serves X26eIowJaiObBgCXKiTjj, ssgManifest and login 200. Real sends are now possible. BLOCKER verified
+for the first send: production has NO inventory card linked to EnZona (`cup_cards` 0 linked of 4, `usd_cards`
+0 of 1; `enzona_account`/`enzona_card_uuid` null), and the panel has no linking UI — only the admin RPC
+`crm_enzona_vincular_tarjeta(kind, card_id, enzona_account, enzona_card_uuid)`. Next: map each inventory card
+to its EnZona account and card uuid (GET /tarjetas per account), link at least one per service, then the first
+real transfer per service. T8 (inventory reconciliation) is still open and the CRM balances are known wrong.

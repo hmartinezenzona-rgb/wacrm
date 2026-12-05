@@ -224,3 +224,13 @@ in the panel). End-to-end EnZona payout confirmed in production for `cuban_card`
 `ready_to_transfer` until the admin sends the usual confirmation. Note: the attempt's FKs are NO ACTION, so the
 test operation's row cannot be deleted while the attempt exists (money moved); decide whether to close it
 normally with the capture as proof.
+
+DEFECT found by the owner after the test (2026-12-05): with the completion bell ("avisar al cliente") OFF, the
+proof image still reached the customer. Verified: two panel-action image messages at 04:22:54Z and 04:26:50Z
+(`is_panel_action=true`, media `…/1796444572192-prueba-entrega.png` and `…/1796444807737-prueba-entrega.png`).
+Root cause in code: `sendProofImage` sends the image BEFORE `moveToDelivered`, and the `notify` flag only reaches
+the deliver RPC (`p_notify`); it never gates the image send. The operation did NOT close: it has 0 GYD of
+verified funding against 100 GYD quoted, so `crm_entregar_operacion` refused after the image was already sent
+(test fixture lacks a deposit; inferred from the RPC guards, no audit row). Owner's rule: bell off = NOTHING
+reaches the customer, including manual panel sends. Open design question: per-action gate vs. a persisted
+conversation mute that also blocks the composer.

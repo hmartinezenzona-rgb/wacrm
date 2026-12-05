@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { CreditCard, Loader2, Plus } from "lucide-react";
+import { CreditCard, Loader2, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -25,6 +25,7 @@ import { moveCardPriorities } from "@/lib/cup-inventory/format";
 import type { InventoryReport } from "@/lib/cup-inventory/read-model";
 import type { UsdReport } from "@/lib/usd-inventory/read-model";
 import { filterCards, serviceTotals, unifyCards, type CardFilter, type CardService, type UnifiedCard, type UnifiedLot } from "@/lib/card-inventory/unify";
+import { requestBalanceSync } from "@/lib/card-inventory/sync-client";
 
 type LoadState = "loading" | "ok" | "error";
 
@@ -85,6 +86,7 @@ export default function InventarioCupPage() {
   const [lotDialog, setLotDialog] = useState<{ cardKey: string; lot: UnifiedLot | null; picking: boolean } | null>(null);
   const [balanceDialog, setBalanceDialog] = useState<{ card: UnifiedCard } | null>(null);
   const [deletingLot, setDeletingLot] = useState<{ card: UnifiedCard; lot: UnifiedLot } | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
   const load = useCallback(async () => {
     const query = showInactive ? "?includeInactive=1" : "";
@@ -232,6 +234,24 @@ export default function InventarioCupPage() {
     await load();
   }
 
+  /** Aligns every linked card with its real EnZona balance and reloads the inventory with what it changed. */
+  async function syncBalances() {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const result = await requestBalanceSync();
+      if (!result.ok) {
+        toast.error(t("syncFailed"));
+        return;
+      }
+      const { equal, lowered, raised, skipped, errors } = result.summary;
+      toast.success(t("syncDone", { equal, lowered, raised, skipped, errors }));
+      await load();
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   /** Priorities are per service: the order of Clásica never mixes with CUP or Tropical. */
   async function moveCard(card: UnifiedCard, direction: "up" | "down") {
     const sameService = cards.filter((other) => other.service === card.service);
@@ -261,6 +281,10 @@ export default function InventarioCupPage() {
         icon={CreditCard}
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void syncBalances()} disabled={syncing}>
+              <RefreshCw className={syncing ? "size-4 animate-spin" : "size-4"} aria-hidden="true" />
+              {syncing ? t("syncRunning") : t("syncButton")}
+            </Button>
             <Button variant="outline" onClick={() => setCardDialog({ card: null })}>
               {t("newCard")}
             </Button>

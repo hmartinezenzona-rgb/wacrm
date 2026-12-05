@@ -3188,6 +3188,11 @@
     "emptyHint": "Create the first card and buy the balance it holds.",
     "newCard": "New card",
     "showInactive": "Show inactive cards",
+    "syncButton": "Sync with EnZona",
+    "syncRunning": "Syncing...",
+    "syncDone": "Sync done: {equal} unchanged, {lowered} lowered, {raised} raised, {skipped} skipped, {errors} errors",
+    "syncFailed": "Could not sync with EnZona.",
+    "syncLotBadge": "EnZona sync · review rate",
     "card": {
       "inactive": "Inactive",
       "priority": "Priority {n}",

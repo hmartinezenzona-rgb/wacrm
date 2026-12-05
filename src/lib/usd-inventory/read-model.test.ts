@@ -35,6 +35,38 @@ describe("mapUsdReport", () => {
     expect(card.consumptionsMonth[1]).toMatchObject({ amountUsd: -5, kind: "ajuste", reason: "fix", operationId: null });
   });
 
+  it("keeps where the lot came from and whether its rate can still be edited", () => {
+    const report = mapUsdReport({
+      cards: [
+        {
+          id: "c1", service: "CLASICA", name: "Clásica A",
+          lots: [
+            { id: "l-sync", amount_usd: "100", remaining_usd: "100", usdt_paid: "100", usd_per_usdt: "1.05", loaded_at: "2026-11-02T10:00:00Z", source: "enzona_sync", rate_editable: true },
+          ],
+        },
+      ],
+    });
+    expect(report.cards[0].lots[0]).toMatchObject({ source: "enzona_sync", rateEditable: true });
+  });
+
+  it("older lots without source are manual and not rate-editable; an unknown source falls back to manual", () => {
+    const report = mapUsdReport({
+      cards: [
+        {
+          id: "c1", service: "CLASICA", name: "Clásica A",
+          lots: [
+            { id: "l-old", amount_usd: "100", remaining_usd: "100", usdt_paid: "100", usd_per_usdt: "1" },
+            { id: "l-odd", amount_usd: "100", remaining_usd: "100", usdt_paid: "100", usd_per_usdt: "1", source: "otro", rate_editable: false },
+          ],
+        },
+      ],
+    });
+    expect(report.cards[0].lots.map((lot) => [lot.source, lot.rateEditable])).toEqual([
+      ["manual", false],
+      ["manual", false],
+    ]);
+  });
+
   it("maps totals for both services", () => {
     const report = mapUsdReport(REPORT);
     expect(report.totals.CLASICA).toEqual({ cards: 1, balanceUsd: 400, monthlyLimitUsd: 5000, usedThisMonthUsd: 100, remainingMonthUsd: 4900 });

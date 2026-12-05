@@ -7,6 +7,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { format } from "date-fns";
+import { toast } from "sonner";
 import en from "../../../../messages/en.json";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -722,5 +723,82 @@ describe("Inventario de tarjetas: unified CUP + Clásica + Tropical", () => {
     const keys = (o: unknown, prefix = ""): string[] =>
       typeof o === "object" && o !== null ? Object.entries(o).flatMap(([k, v]) => keys(v, `${prefix}${k}.`)) : [prefix];
     expect(keys(es.CupInventory).sort()).toEqual(keys(en.CupInventory).sort());
+  });
+});
+
+// ---- EnZona balance sync (feature enzona-saldo, T6b) -------------------------------------------------------------------------------
+
+describe("Inventario de tarjetas: sync with EnZona", () => {
+  const SUMMARY = { checked: 3, equal: 1, lowered: 1, raised: 1, skipped: 0, errors: 0 };
+
+  /** Normal inventory GETs; the sync POST is answered by `sync`. */
+  function serveSync(sync: () => Promise<unknown>) {
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (url === "/api/enzona/sincronizar-saldos" && init?.method === "POST") return sync();
+      if (init?.method && init.method !== "GET") return { ok: true, status: 200, json: async () => ({}) };
+      if (url.startsWith("/api/inventario-usd")) return { ok: true, status: 200, json: async () => USD_EMPTY };
+      if (url.startsWith("/api/calculator/rates")) return { ok: true, status: 200, json: async () => ({ rates: null }) };
+      return { ok: true, status: 200, json: async () => REPORT };
+    });
+  }
+  const getCount = () => fetchMock.mock.calls.filter(([, init]) => !init?.method || init.method === "GET").length;
+
+  it("Sincronizar con EnZona posts the sync route, toasts the counts and reloads the inventory", async () => {
+    serveSync(async () => ({ ok: true, status: 200, json: async () => ({ ok: true, summary: SUMMARY }) }));
+    await mountCollapsed();
+
+    const before = getCount();
+    const button = buttonByText(t.syncButton)!;
+    expect(button).toBeTruthy();
+    await act(async () => button.click());
+    await act(async () => {});
+
+    expect(fetchMock.mock.calls.some(([url, init]) => url === "/api/enzona/sincronizar-saldos" && init?.method === "POST")).toBe(true);
+    expect(toast.success).toHaveBeenCalledWith(
+      t.syncDone
+        .replace("{equal}", "1")
+        .replace("{lowered}", "1")
+        .replace("{raised}", "1")
+        .replace("{skipped}", "0")
+        .replace("{errors}", "0"),
+    );
+    expect(getCount()).toBeGreaterThan(before);
+  });
+
+  it("while running the button is disabled, spins and shows the running label", async () => {
+    let release!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    serveSync(() => pending);
+    await mountCollapsed();
+
+    const button = buttonByText(t.syncButton)!;
+    await act(async () => button.click());
+    await act(async () => {});
+
+    expect(button.disabled).toBe(true);
+    expect(button.textContent?.trim()).toBe(t.syncRunning);
+    expect(button.querySelector("svg")?.getAttribute("class")).toContain("animate-spin");
+
+    await act(async () => {
+      release({ ok: true, status: 200, json: async () => ({ ok: true, summary: SUMMARY }) });
+    });
+    await act(async () => {});
+
+    expect(button.disabled).toBe(false);
+    expect(button.textContent?.trim()).toBe(t.syncButton);
+  });
+
+  it("a failed sync shows an error toast and never crashes", async () => {
+    serveSync(async () => ({ ok: false, status: 500, json: async () => ({ error: "Internal server error" }) }));
+    await mountCollapsed();
+
+    await act(async () => buttonByText(t.syncButton)!.click());
+    await act(async () => {});
+
+    expect(toast.error).toHaveBeenCalledWith(t.syncFailed);
+    // still mounted and ready to retry
+    expect(buttonByText(t.syncButton)).toBeTruthy();
   });
 });

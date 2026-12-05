@@ -6,14 +6,14 @@ import { costPerUsd, filterCards, limitPercent, profitPerUsd, serviceTotals, uni
 const cupCard = (over: Partial<InventoryCard> = {}): InventoryCard => ({
   id: "cup-1", name: "Eliaba", last4: "6118", priority: 1, active: true, dailyLimitCup: 120000, balanceCup: 240000,
   usedTodayCup: 30000, remainingLimitTodayCup: 90000,
-  lots: [{ id: "l-c", amountCup: 240000, remainingCup: 240000, rateCupPerUsdt: 960, loadedAt: "2026-11-01T10:00:00Z", note: "n", editable: true, exhausted: false, adjusted: false, adjustmentNetCup: 0 }],
+  lots: [{ id: "l-c", amountCup: 240000, remainingCup: 240000, rateCupPerUsdt: 960, loadedAt: "2026-11-01T10:00:00Z", note: "n", editable: true, exhausted: false, adjusted: false, adjustmentNetCup: 0, source: "manual", rateEditable: false }],
   consumptionsToday: [{ id: "m-c", consumedAt: "2026-11-02T10:00:00Z", amountCup: 30000, lotId: "l-c", lotRateCupPerUsdt: 960, operationId: "op", entryId: "e", source: "completed_operation", customerName: "Ana", kind: "operacion", reason: null }],
   ...over,
 });
 const usdCard = (over: Partial<UsdCard> = {}): UsdCard => ({
   id: "usd-1", service: "CLASICA", name: "Clásica A", last4: "1234", priority: 1, active: true, monthlyLimitUsd: 5000, balanceUsd: 400,
   usedThisMonthUsd: 100, remainingMonthUsd: 4900,
-  lots: [{ id: "l-u", amountUsd: 500, remainingUsd: 400, usdtPaid: 476.19, usdPerUsdt: 1.05, loadedAt: "2026-11-01T10:00:00Z", note: null, editable: false, exhausted: false, adjusted: false, adjustmentNetUsd: 0 }],
+  lots: [{ id: "l-u", amountUsd: 500, remainingUsd: 400, usdtPaid: 476.19, usdPerUsdt: 1.05, loadedAt: "2026-11-01T10:00:00Z", note: null, editable: false, exhausted: false, adjusted: false, adjustmentNetUsd: 0, source: "manual", rateEditable: false }],
   consumptionsMonth: [{ id: "m-u", consumedAt: "2026-11-02T10:00:00Z", amountUsd: 100, lotId: "l-u", lotUsdPerUsdt: 1.05, operationId: "op", entryId: "e", source: "completed_operation", customerName: "Bea", kind: "operacion", reason: null }],
   ...over,
 });
@@ -39,6 +39,16 @@ describe("unifyCards", () => {
     const [card] = unifyCards([], [usdCard()]);
     expect(card).toMatchObject({ key: "CLASICA:usd-1", unit: "USD", period: "month", balance: 400, limit: 5000, used: 100, remaining: 4900 });
     expect(card.lots[0]).toMatchObject({ usdtPaid: 476.19, usdPerUsdt: 1.05, rateCupPerUsdt: null });
+  });
+
+  it("passes the lot source and its rate-editing flag through for CUP and USD lots", () => {
+    const [cup] = unifyCards(
+      [cupCard({ lots: [{ ...cupCard().lots[0], id: "l-sync", source: "enzona_sync", rateEditable: true }] })],
+      [],
+    );
+    const [usd] = unifyCards([], [usdCard({ lots: [{ ...usdCard().lots[0], id: "l-sync-u", source: "enzona_sync", rateEditable: true }] })]);
+    expect(cup.lots[0]).toMatchObject({ source: "enzona_sync", rateEditable: true });
+    expect(usd.lots[0]).toMatchObject({ source: "enzona_sync", rateEditable: true });
   });
 });
 

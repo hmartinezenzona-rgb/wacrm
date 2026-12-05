@@ -3188,6 +3188,11 @@
     "emptyHint": "Crea la primera tarjeta y compra el saldo que tiene.",
     "newCard": "Nueva tarjeta",
     "showInactive": "Mostrar tarjetas inactivas",
+    "syncButton": "Sincronizar con EnZona",
+    "syncRunning": "Sincronizando...",
+    "syncDone": "Sincronización: {equal} sin cambios, {lowered} bajados, {raised} subidos, {skipped} omitidos, {errors} errores",
+    "syncFailed": "No se pudo sincronizar con EnZona.",
+    "syncLotBadge": "Sincronización EnZona · revisar tasa",
     "card": {
       "inactive": "Inactiva",
       "priority": "Prioridad {n}",

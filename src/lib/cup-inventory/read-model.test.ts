@@ -63,6 +63,8 @@ describe("mapLot", () => {
       exhausted: false,
       adjusted: false,
       adjustmentNetCup: 0,
+      source: "manual",
+      rateEditable: false,
     });
   });
 
@@ -70,6 +72,23 @@ describe("mapLot", () => {
     const lot = mapLot({ ...LOT_ROW, note: undefined, editable: undefined });
     expect(lot.note).toBeNull();
     expect(lot.editable).toBe(false);
+  });
+
+  it("keeps where the lot came from and whether its rate can still be edited", () => {
+    expect(mapLot({ ...LOT_ROW, source: "enzona_sync", rate_editable: true })).toMatchObject({
+      source: "enzona_sync",
+      rateEditable: true,
+    });
+  });
+
+  it("an older lot without source is manual and its rate is not editable", () => {
+    const lot = mapLot({ ...LOT_ROW, source: undefined, rate_editable: undefined });
+    expect(lot.source).toBe("manual");
+    expect(lot.rateEditable).toBe(false);
+  });
+
+  it("an unknown source falls back to manual", () => {
+    expect(mapLot({ ...LOT_ROW, source: "otro" }).source).toBe("manual");
   });
 });
 

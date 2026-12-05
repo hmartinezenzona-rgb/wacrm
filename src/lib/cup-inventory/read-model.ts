@@ -1,5 +1,6 @@
 // Read model of the CUP inventory: the report RPC (`crm_inventario_cup`, migration 239) speaks snake_case jsonb whose
 // numerics may arrive as numbers or strings; the app works with camelCase numbers.
+import type { LotSource } from "@/lib/card-inventory/lot-source";
 
 export interface InventoryLot {
   id: string;
@@ -16,6 +17,10 @@ export interface InventoryLot {
   adjusted: boolean;
   /** Net CUP taken off the lot by adjustments (negative = given back). */
   adjustmentNetCup: number;
+  /** 'manual' for a lot loaded by hand; 'enzona_sync' for one created by the balance sync. */
+  source: LotSource;
+  /** True on sync lots: the cost rate may be corrected even after the lot was used. */
+  rateEditable: boolean;
 }
 
 export type ConsumptionKind = "operacion" | "manual" | "ajuste";
@@ -77,6 +82,9 @@ export function mapLot(row: Row): InventoryLot {
     exhausted: row.agotado === undefined ? num(row.remaining_cup) === 0 : row.agotado === true,
     adjusted: row.adjusted === true,
     adjustmentNetCup: num(row.adjustment_net_cup),
+    // Older reports have no source: a lot is manual unless it says otherwise.
+    source: row.source === "enzona_sync" ? "enzona_sync" : "manual",
+    rateEditable: row.rate_editable === true,
   };
 }
 

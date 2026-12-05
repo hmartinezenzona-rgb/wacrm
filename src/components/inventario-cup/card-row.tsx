@@ -199,7 +199,12 @@ export function CardRow({ card, expanded, onToggle, rates, isFirst, isLast, onMo
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{formatCup(lot.remaining)}</TableCell>
                         {showCost && rates ? <CostCell lot={lot} rates={rates} /> : null}
-                        <TableCell className="text-muted-foreground max-w-48 truncate">{lot.note}</TableCell>
+                        <TableCell className="text-muted-foreground max-w-48">
+                          {lot.source === "enzona_sync" ? (
+                            <span className="block text-xs font-medium text-amber-700 dark:text-amber-300">{t("syncLotBadge")}</span>
+                          ) : null}
+                          <span className="block truncate">{lot.note}</span>
+                        </TableCell>
                         <TableCell className="text-right">
                           <LotActions lot={lot} onEdit={() => onEditLot(lot)} onDelete={() => onDeleteLot(lot)} />
                         </TableCell>

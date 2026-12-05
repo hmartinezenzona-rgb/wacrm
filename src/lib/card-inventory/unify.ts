@@ -1,6 +1,7 @@
 // One shape for the CUP cards and the Clásica / Tropical (USD) cards, so the inventory page can list, filter and total them
 // together. Pure: no I/O. The two read models stay the source of truth; this only normalizes them.
 import type { InventoryCard } from "@/lib/cup-inventory/read-model";
+import type { LotSource } from "@/lib/card-inventory/lot-source";
 import type { UsdCard, UsdService } from "@/lib/usd-inventory/read-model";
 
 export type CardService = "CUP" | UsdService;
@@ -25,6 +26,10 @@ export interface UnifiedLot {
   editable: boolean;
   exhausted: boolean;
   adjusted: boolean;
+  /** Where the lot came from: loaded by hand or created by the EnZona balance sync. */
+  source: LotSource;
+  /** True on sync lots: their cost rate may be corrected after the lot was used. */
+  rateEditable: boolean;
 }
 
 export interface UnifiedMovement {
@@ -85,6 +90,8 @@ function fromCup(card: InventoryCard): UnifiedCard {
       editable: lot.editable,
       exhausted: lot.exhausted,
       adjusted: lot.adjusted,
+      source: lot.source,
+      rateEditable: lot.rateEditable,
     })),
     movements: card.consumptionsToday.map((move) => ({
       id: move.id,
@@ -126,6 +133,8 @@ function fromUsd(card: UsdCard): UnifiedCard {
       editable: lot.editable,
       exhausted: lot.exhausted,
       adjusted: lot.adjusted,
+      source: lot.source,
+      rateEditable: lot.rateEditable,
     })),
     movements: card.consumptionsMonth.map((move) => ({
       id: move.id,

@@ -1,5 +1,6 @@
 // Read model of the USD card inventory: `crm_inventario_usd` (migration 355) speaks snake_case jsonb whose numerics may
 // arrive as numbers or strings; the app works with camelCase numbers.
+import type { LotSource } from "@/lib/card-inventory/lot-source";
 
 export type UsdService = "CLASICA" | "TROPICAL";
 export const USD_SERVICES: readonly UsdService[] = ["CLASICA", "TROPICAL"];
@@ -18,6 +19,10 @@ export interface UsdLot {
   exhausted: boolean;
   adjusted: boolean;
   adjustmentNetUsd: number;
+  /** 'manual' for a lot loaded by hand; 'enzona_sync' for one created by the balance sync. */
+  source: LotSource;
+  /** True on sync lots: the cost rate may be corrected even after the lot was used. */
+  rateEditable: boolean;
 }
 
 export type UsdConsumptionKind = "operacion" | "manual" | "ajuste";
@@ -95,6 +100,9 @@ export function mapUsdLot(row: Row): UsdLot {
     exhausted: row.agotado === undefined ? num(row.remaining_usd) === 0 : row.agotado === true,
     adjusted: row.adjusted === true,
     adjustmentNetUsd: num(row.adjustment_net_usd),
+    // Older reports have no source: a lot is manual unless it says otherwise.
+    source: row.source === "enzona_sync" ? "enzona_sync" : "manual",
+    rateEditable: row.rate_editable === true,
   };
 }
 

@@ -199,3 +199,11 @@ for the first send: production has NO inventory card linked to EnZona (`cup_card
 `crm_enzona_vincular_tarjeta(kind, card_id, enzona_account, enzona_card_uuid)`. Next: map each inventory card
 to its EnZona account and card uuid (GET /tarjetas per account), link at least one per service, then the first
 real transfer per service. T8 (inventory reconciliation) is still open and the CRM balances are known wrong.
+
+T7 production card links (2026-12-05, owner OK): 5 inventory cards linked through `crm_enzona_vincular_tarjeta`
+(5 audit rows `human_enzona_card_link`): Eliaba Bandec 2878 -> eliaba/fe0e405b…; Eliaba BPA 6118 ->
+eliaba/40b5960f…; Osmany BPA 1 1066 -> osmany/2f825713…; Osmany BPA 2 9554 -> osmany/c8c2cca7…; Lisy
+(service CLASICA) -> lisy/5515e056… (USD card ending 1971). The CRM row said 1820, which in EnZona is Lisy's
+CUP card; corrected with an audited `human_correction` (usd_cards aef2d13d…, last4 1820 -> 1971). Still open:
+there is NO `usd_cards` row for service TROPICAL, so a Tropical send would fail `sin_tarjeta_origen`; needs a
+row and an EnZona USD card chosen by the owner.

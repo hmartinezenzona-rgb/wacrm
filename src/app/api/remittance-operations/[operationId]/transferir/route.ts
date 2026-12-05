@@ -34,7 +34,8 @@ type Prepared = {
 };
 
 // What the panel may know about an attempt: never the ref, the full card, the phone or the EnZona card uuid.
-const LIST_COLUMNS = "beneficiary_id, state, error_code, error_detail, capture_state, capture_path, destination_last4, amount, currency, service";
+// created_at / updated_at are not sensitive and let the panel show the elapsed time of a transfer.
+const LIST_COLUMNS = "beneficiary_id, state, error_code, error_detail, capture_state, capture_path, destination_last4, amount, currency, service, created_at, updated_at";
 
 const STATUS_BY_STATE = { sent: 200, uncertain: 409, failed: 422 } as const;
 

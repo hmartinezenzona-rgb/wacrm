@@ -12,6 +12,8 @@ export interface EnzonaAttemptView {
   amount: number | string;
   currency: string | null;
   service: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface EnzonaCallResult {

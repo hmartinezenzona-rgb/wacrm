@@ -77,7 +77,8 @@ function pngFile(): File {
 }
 const attempt = (beneficiary_id: string, over: Partial<EnzonaAttemptView> = {}): EnzonaAttemptView => ({
   beneficiary_id, state: "sent", error_code: null, capture_state: "ok", capture_path: `account-a/enzona/${beneficiary_id}.png`,
-  destination_last4: "1234", amount: 25.5, currency: "USD", service: "clasica", ...over,
+  destination_last4: "1234", amount: 25.5, currency: "USD", service: "clasica",
+  created_at: "2026-12-04T12:00:00.000Z", updated_at: "2026-12-04T12:02:05.000Z", ...over,
 });
 
 async function renderContainer(props: { beneficiaries: { id: string; isZelle: boolean; enzona?: typeof INFO }[]; thirdParty?: { marked: boolean } }) {

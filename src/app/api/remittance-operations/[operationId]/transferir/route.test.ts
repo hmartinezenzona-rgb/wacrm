@@ -377,7 +377,7 @@ describe("GET transferir: list the operation's attempts", () => {
   });
   it("returns only the safe columns, filtered by operation", async () => {
     const { GET } = await import("./route");
-    const rows = [{ beneficiary_id: BENEFICIARY_ID, state: "sent", capture_state: "ok", capture_path: "p", error_code: null, destination_last4: "1234", amount: 10, currency: "USD", service: "clasica" }];
+    const rows = [{ beneficiary_id: BENEFICIARY_ID, state: "sent", capture_state: "ok", capture_path: "p", error_code: null, destination_last4: "1234", amount: 10, currency: "USD", service: "clasica", created_at: "2026-12-04T12:00:00.000Z", updated_at: "2026-12-04T12:02:05.000Z" }];
     const { ctx, select, eq } = listCtx({ data: rows, error: null });
     requireRole.mockResolvedValueOnce(ctx);
     const res = await GET(getRequest(), params());
@@ -386,6 +386,8 @@ describe("GET transferir: list the operation's attempts", () => {
     expect(eq).toHaveBeenCalledWith("operation_id", OPERATION_ID);
     const cols = String(select.mock.calls[0][0]);
     expect(cols).not.toMatch(/destination_card|phone|ref\b|enzona_card_uuid/);
+    expect(cols).toContain("created_at");
+    expect(cols).toContain("updated_at");
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it("a read error -> 500", async () => {

@@ -48,9 +48,12 @@ const OP = "op-1";
 const BEN = "ben-1";
 const INFO = { service: "clasica" as const, amount: 25.5, currency: "USD", last4: "1234" };
 
+const BASE_MS = Date.parse("2026-12-04T12:00:00.000Z");
+const iso = (ms: number) => new Date(BASE_MS + ms).toISOString();
 const attempt = (over: Partial<EnzonaAttemptView> = {}): EnzonaAttemptView => ({
   beneficiary_id: BEN, state: "sent", error_code: null, capture_state: "none", capture_path: null,
-  destination_last4: "1234", amount: 25.5, currency: "USD", service: "clasica", ...over,
+  destination_last4: "1234", amount: 25.5, currency: "USD", service: "clasica",
+  created_at: iso(-30_000), updated_at: iso(0), ...over,
 });
 
 async function renderBlock(onProofReady = vi.fn()) {
@@ -401,6 +404,93 @@ describe("EnzonaTransferBlock long requests: polling instead of trusting the HTT
     const calls = listAttempts.mock.calls.length;
     await advance(60_000);
     expect(listAttempts.mock.calls.length).toBe(calls);
+  });
+});
+
+describe("EnzonaTransferBlock elapsed time", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const elapsed = (node: Element) => node.textContent?.match(/\d+:\d{2}/)?.[0];
+
+  it("a pending attempt shows the live elapsed time from created_at and ticks every second", async () => {
+    const now = Date.now();
+    listAttempts.mockResolvedValue([attempt({
+      state: "pending", created_at: new Date(now - 30_000).toISOString(), updated_at: new Date(now).toISOString(),
+    })]);
+    const { node, root } = await renderBlock();
+    expect(node.textContent).toContain("0:30");
+    await advance(1000);
+    expect(node.textContent).toContain("0:31");
+    await act(async () => root.unmount());
+  });
+
+  it("sent with the capture pending keeps a running timer", async () => {
+    const now = Date.now();
+    listAttempts.mockResolvedValue([attempt({
+      state: "sent", capture_state: "pending",
+      created_at: new Date(now - 130_000).toISOString(), updated_at: new Date(now).toISOString(),
+    })]);
+    const { node, root } = await renderBlock();
+    expect(node.textContent).toContain(T.capturing);
+    expect(node.textContent).toContain("2:10");
+    await advance(1000);
+    expect(node.textContent).toContain("2:11");
+    await act(async () => root.unmount());
+  });
+
+  it("sent with the capture ok shows the frozen total from created_at to updated_at and never ticks", async () => {
+    const now = Date.now();
+    listAttempts.mockResolvedValue([attempt({
+      state: "sent", capture_state: "ok", capture_path: "p",
+      created_at: new Date(now - 222_000).toISOString(), updated_at: new Date(now).toISOString(),
+    })]);
+    const { node, root } = await renderBlock();
+    expect(node.textContent).toContain(T.captureOk);
+    expect(node.textContent).toContain("3:42");
+    await advance(1000);
+    expect(node.textContent).toContain("3:42");
+    expect(node.textContent).not.toContain("3:43");
+    await act(async () => root.unmount());
+  });
+
+  it("sent with the capture failed (terminal) shows no time", async () => {
+    const now = Date.now();
+    listAttempts.mockResolvedValue([attempt({
+      state: "sent", capture_state: "failed",
+      created_at: new Date(now - 30_000).toISOString(), updated_at: new Date(now).toISOString(),
+    })]);
+    const { node, root } = await renderBlock();
+    expect(node.textContent).toContain(T.captureFailed);
+    expect(elapsed(node)).toBeUndefined();
+    await act(async () => root.unmount());
+  });
+
+  it.each(["failed", "uncertain"] as const)("%s rows show no time", async (state) => {
+    const now = Date.now();
+    listAttempts.mockResolvedValue([attempt({
+      state, error_code: state === "failed" ? "saldo_insuficiente" : "timeout",
+      created_at: new Date(now - 30_000).toISOString(), updated_at: new Date(now).toISOString(),
+    })]);
+    const { node, root } = await renderBlock();
+    expect(elapsed(node)).toBeUndefined();
+    await act(async () => root.unmount());
+  });
+
+  it("clamps a created_at in the future to 0:00", async () => {
+    const now = Date.now();
+    listAttempts.mockResolvedValue([attempt({
+      state: "pending", created_at: new Date(now + 60_000).toISOString(), updated_at: new Date(now).toISOString(),
+    })]);
+    const { node, root } = await renderBlock();
+    expect(elapsed(node)).toBe("0:00");
+    await act(async () => root.unmount());
+  });
+
+  it("shows no timer when there is no attempt yet", async () => {
+    const { node, root } = await renderBlock();
+    expect(elapsed(node)).toBeUndefined();
+    await act(async () => root.unmount());
   });
 });
 

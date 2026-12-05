@@ -70,6 +70,19 @@ const MAX_POLLS = 96; // ~8 minutes
 
 const SERVICE_KEY = { cuban_card: "serviceCup", clasica: "serviceClasica", tropical: "serviceTropical" } as const;
 
+/**
+ * Elapsed time of an attempt, measured from its server `created_at` (so a page reload keeps the right value).
+ * m:ss, and h:mm:ss from an hour; a negative difference (clock skew) clamps to 0.
+ */
+function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
+}
+
 /** The recorded answer of a validate-only run: "valido", "avisos: a,b" or EnZona's error code. */
 function ValidationResult({ detail }: { detail: string }) {
   const t = useTranslations("Inbox.operationsPanel.enzona");
@@ -101,6 +114,8 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
   const [timedOut, setTimedOut] = useState<Set<string>>(new Set());
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [confirmFor, setConfirmFor] = useState<string | null>(null);
+  // The block's clock for the elapsed indicator: the anchor is each attempt's server `created_at`.
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Synchronous guards: a double click lands before React re-renders.
   const busyRef = useRef(new Set<string>());
@@ -150,6 +165,22 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
       }
     }
   }, [attempts, items, isAdmin]);
+
+  // One 1-second clock for the whole block, alive only while a row is still waiting; idle rows never tick.
+  // "Sent + capture none" waits only while that row's own action is in flight (once idle it shows the terminal
+  // capture-failed line), so the interval follows the same waiting states the rows render.
+  const hasWaiting = items.some(({ beneficiaryId }) => {
+    const a = attempts[beneficiaryId];
+    if (!a) return false;
+    if (a.state === "pending") return !timedOut.has(beneficiaryId);
+    return a.state === "sent" && (a.capture_state === "pending" || (a.capture_state === "none" && busy[beneficiaryId] !== undefined));
+  });
+  useEffect(() => {
+    if (!hasWaiting) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [hasWaiting]);
 
   /**
    * Runs one server action and then WAITS for its real outcome. The server keeps working after a proxy cuts the HTTP
@@ -240,6 +271,21 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
         const needsVerify = a?.state === "uncertain" || a?.state === "pending" || unresolved;
         const captureRetryable = a?.state === "sent" && (a.capture_state === "none" || a.capture_state === "failed");
         const busyLabel = flow === "verify" ? t("verifying") : flow === "capture" ? t("capturing") : t("sending");
+        // Live from `created_at` while the row is waiting; frozen at `updated_at - created_at` once the capture is ok.
+        const createdAt = a ? Date.parse(a.created_at) : NaN;
+        const updatedAt = a ? Date.parse(a.updated_at) : NaN;
+        const waitingForCapture =
+          a !== undefined &&
+          ((a.state === "pending" && !unresolved) ||
+            (a.state === "sent" && (a.capture_state === "pending" || (a.capture_state === "none" && isBusy))));
+        const elapsed =
+          a === undefined || !Number.isFinite(createdAt)
+            ? null
+            : waitingForCapture
+              ? formatElapsed(nowMs - createdAt)
+              : a.state === "sent" && a.capture_state === "ok" && Number.isFinite(updatedAt)
+                ? formatElapsed(updatedAt - createdAt)
+                : null;
         return (
           <div key={beneficiaryId} className="rounded-md border p-2 text-sm" data-testid="enzona-row">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -268,7 +314,12 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
             {validation !== null && <ValidationResult detail={validation} />}
             {a?.state === "failed" && validation === null && <p className="mt-1 text-destructive">{t("failed", { code: a.error_code ?? "error" })}</p>}
             {(a?.state === "uncertain" || unresolved) && <p className="mt-1 text-amber-600 dark:text-amber-400">{t("uncertain")}</p>}
-            {a?.state === "pending" && !unresolved && <p className="mt-1 text-amber-600 dark:text-amber-400">{t("pending")}</p>}
+            {a?.state === "pending" && !unresolved && (
+              <p className="mt-1 text-amber-600 dark:text-amber-400">
+                {t("pending")}
+                {elapsed !== null && <> · <span className="tabular-nums">{elapsed}</span></>}
+              </p>
+            )}
             {a?.state === "sent" && (
               <p className="mt-1 text-emerald-600 dark:text-emerald-400">
                 {t("sent")}
@@ -277,6 +328,7 @@ export function EnzonaTransferBlock({ operationId, items, onProofReady }: Enzona
                 {!isBusy && a.capture_state !== "ok" && a.capture_state !== "pending" && (
                   <span className="block text-amber-600 dark:text-amber-400">{t("captureFailed")}</span>
                 )}
+                {elapsed !== null && <> · <span className="tabular-nums">{elapsed}</span></>}
               </p>
             )}
             {note && a?.state !== "failed" && <p className="mt-1 text-muted-foreground">{note}</p>}

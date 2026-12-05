@@ -178,3 +178,15 @@ hqztotshnlzaiziwjyzh. Built sha 4532eafa, BUILD_ID X26eIowJaiObBgCXKiTjj; pushed
 production serves X26eIowJaiObBgCXKiTjj; rollback target `anterior` = 0da42b00. Smoke: POST transferir,
 transferir/verificar and transferir/captura without session → 401; GET on verificar/captura → 405. Production
 still has no EnZona env keys, no tunnel and no `ENZONA_MODE`: nothing can send yet.
+
+T7 production step 3 DONE (2026-12-05, owner OK): private link and keys on PRODUCTION (oracle,
+129.159.93.221). New key `/home/ubuntu/.ssh/enzona_api_tunnel` (ed25519, "wacrm-production"); VPS
+72.62.165.225 authorized it with `from="129.159.93.221",restrict,port-forwarding,command="/bin/false"` and
+`permitopen` 127.0.0.1:8101-8106 only. systemd `enzona-api-tunnel.service` (User=ubuntu, Restart=always,
+six -L forwards) enabled and active; from oracle all six /health = 200. Copied the 12 `ENZONA_API_<ACC>_URL/KEY`
+lines from `/etc/wacrm-hermes/wacrm.env` (staging) into `/home/ubuntu/wacrm.env` (backup
+`wacrm.env.bak-enzona-<timestamp>`, mode 600, never printed); the releases link `.env.local` to that file, and
+`pm2 restart wacrm --update-env` reloaded it (status online, restarts 44). Checks from oracle: each of the six
+APIs answers /health 200 and /saldo 200 with its key, 401 without. Production still serves
+X26eIowJaiObBgCXKiTjj (ssgManifest 200, login 200), `anterior` = 0da42b00. Still NO `ENZONA_MODE`: every send
+from the panel validates only.

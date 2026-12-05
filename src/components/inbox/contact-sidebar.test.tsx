@@ -96,6 +96,15 @@ describe("ContactSidebar", () => {
     await act(async () => root.unmount());
   });
 
+  it("does not render the notes section nor query contact_notes", async () => {
+    const { node, root } = await render();
+
+    expect(node.textContent).not.toContain(en.Inbox.sidebar.notes);
+    expect(node.textContent).not.toContain(en.Inbox.sidebar.addNotePlaceholder);
+    expect(queriedTables).not.toContain("contact_notes");
+    await act(async () => root.unmount());
+  });
+
   it("renders the bot pause control above the tags section", async () => {
     const { node, root } = await render();
 
@@ -162,7 +171,7 @@ describe("ContactSidebar", () => {
       const toggle = node.querySelector('[role="switch"]');
       expect(toggle?.getAttribute("aria-checked")).toBe("false");
       expect(toggle?.getAttribute("aria-label")).toBe(en.Inbox.sidebar.pauseBot);
-      expect(node.textContent).toContain(en.Inbox.sidebar.botAutoPausedHint);
+      expect(node.textContent).not.toContain(en.Inbox.sidebar.botAutoPausedHint);
       await act(async () => root.unmount());
     });
 
@@ -190,7 +199,7 @@ describe("ContactSidebar", () => {
       } as Conversation);
       const toggle = node.querySelector('[role="switch"]') as HTMLElement;
       expect(toggle.getAttribute("aria-checked")).toBe("true");
-      expect(node.textContent).toContain(en.Inbox.sidebar.botPausedHint);
+      expect(node.textContent).not.toContain(en.Inbox.sidebar.botPausedHint);
       await act(async () => toggle.click());
       expect(calls[0].body).toEqual({ paused: false });
       await act(async () => root.unmount());

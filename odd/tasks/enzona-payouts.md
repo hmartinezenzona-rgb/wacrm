@@ -146,3 +146,12 @@ only POST /transferir/validar. A second validation arrived at 16:49:07 UTC on th
 attempt), the real cleanup deleted 2 attempts + 4 audit rows. Cleanup: PRUEBA contact/conversation/operation/2
 beneficiaries removed, test card unlinked; check = 0/0/0/0. Pending: a validation EnZona ACCEPTS (needs the
 account's payment password and a real destination card).
+
+T7 accepted validation (2026-12-05 01:39 UTC, staging, validate-only): payment password now set in all 6
+EnZona resources (owner, same value, verified by fingerprint inside containers). PRUEBA fixture n=0452 (op
+1b197059…, CUP 100), source "PRUEBA Tarjeta A" → Osmany 9554. The owner put HIS OWN card on the beneficiary in
+the panel (Editar); "Validar con EnZona" → attempt destination ****4918, EnZona answer `valido`; API received only
+POST /transferir/validar; operation stayed ready_to_transfer. Finding: EnZona's validation step also answered
+`valido` for the fake card 9200…0000 → it checks password/format/card type, not that the destination exists.
+"Validación OK" ≠ guaranteed delivery; a non-existent card would be rejected only on the real send (mapped to a
+safe `failed`). Cleanup dry run: 2 attempts, 4 audit rows, contact/conversation/op, 2 beneficiaries, card unlink.

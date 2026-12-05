@@ -56,3 +56,4 @@ Work-unit commits on `feat/panel-operaciones-rediseno`, one per task, Convention
 ## Progress
 
 - 2026-12-05: branch created; T1 `7af55807`, T2 `31b28725`, T3 `44856b48`, correction `b5d40665` (862 tests green), palette `11eb8241`. T4b `64dae14c`, T5 `60a85ebc`, T6 `a0133835`. Rebased onto `feat/enzona-payouts` (no conflicts): 919 operations tests green, typecheck clean, lint 0 errors. All tasks closed. Pending: visual check and delivery decision (push/PR).
+- 2026-12-05 (owner correction): money uses the panel format, blank grouping and no forced decimals (`13 000`); delivery rows are service-aware — CUP/Clásica/Tropical lead with the card, recarga/saldo lead with the phone and never show a name, and a missing phone is not an error. Commit `b947b0f2`; 926 operations tests green.

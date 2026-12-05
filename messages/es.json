@@ -244,6 +244,7 @@
     "actions": {
       "reply": "Responder",
       "copyText": "Copiar texto",
+      "copyImage": "Copiar imagen",
       "delete": "Eliminar",
       "react": "Reaccionar",
       "reactWith": "Reaccionar con {emoji}",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { CornerUpLeft, Copy, SmilePlus } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,11 @@ import {
 } from "@/components/ui/popover";
 import type { Message } from "@/types";
 import { useTranslations } from "next-intl";
+import {
+  copyMessageToClipboard,
+  copyableImageSrc,
+  NothingToCopyError,
+} from "@/lib/inbox/copy-message";
 
 // WhatsApp's own quick-reaction bar starts with these six. Picking the same
 // set keeps the affordance familiar without pulling in a 300KB emoji library.
@@ -45,22 +50,33 @@ export function MessageActions({
   const isAgent =
     message.sender_type === "agent" || message.sender_type === "bot";
 
+  // The "what can be copied" rule lives in lib/inbox/copy-message; here we
+  // only need to know whether this is a photo, for the label and the
+  // native-context-menu decision.
+  const imageSrc = copyableImageSrc(message);
+
+  // A long-press on touch fires `contextmenu`, so the pointer that started
+  // it tells us whether this is the toolbar gesture or a real right-click.
+  const lastPointerType = useRef<string>("mouse");
+
   const handleContextMenu = (e: React.MouseEvent) => {
+    // Right-clicking a photo must keep the native menu: that is where the
+    // browser's own "Copy image" lives when the toolbar is not in reach.
+    if (imageSrc && lastPointerType.current !== "touch") return;
     e.preventDefault();
     setTouchOpen(true);
   };
 
   const handleCopy = async () => {
-    const text = message.content_text ?? "";
-    if (!text) {
-      toast.error(t("nothingToCopy"));
-      return;
-    }
     try {
-      await navigator.clipboard.writeText(text);
+      await copyMessageToClipboard(message);
       toast.success(t("copied"));
-    } catch {
-      toast.error(t("copyFailed"));
+    } catch (error) {
+      toast.error(
+        error instanceof NothingToCopyError
+          ? t("nothingToCopy")
+          : t("copyFailed"),
+      );
     }
     setTouchOpen(false);
   };
@@ -85,6 +101,9 @@ export function MessageActions({
         "flex w-full",
         isAgent ? "justify-end" : "justify-start",
       )}
+      onPointerDown={(e) => {
+        lastPointerType.current = e.pointerType;
+      }}
       onContextMenu={handleContextMenu}
       onBlur={() => setTouchOpen(false)}
     >
@@ -140,7 +159,8 @@ export function MessageActions({
           type="button"
           onClick={handleCopy}
           className="flex h-5 w-5 items-center justify-center rounded-full text-popover-foreground hover:bg-muted hover:text-foreground"
-          aria-label={t("copyText")}
+          aria-label={imageSrc ? t("copyImage") : t("copyText")}
+          title={imageSrc ? t("copyImage") : t("copyText")}
         >
           <Copy className="h-3.5 w-3.5" />
         </button>

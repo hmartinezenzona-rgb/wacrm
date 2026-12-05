@@ -215,3 +215,12 @@ status ready_to_transfer, beneficiary 0637f05b… "Prueba EnZona", cuban_card, 1
 crm_crear_operacion + crm_agregar_beneficiario + crm_cambiar_estado as owner. ENZONA_MODE=enviar is active, so
 that press is a REAL 100 CUP send. Cleanup of the test operation is pending after the test. Older PRUEBA
 operations exist in the same conversation (8e196cba…, 8a731462…, 2026-12-03); untouched.
+
+FIRST REAL TRANSFER IN PRODUCTION (2026-12-05, owner did it): operation cb0700be…, beneficiary edited to the
+owner's real card 9238…4918. Attempt 05133fd1… state `sent`, 100.00 CUP, source account osmany (cup), destination
+****4918, attempts 1, no error; capture state `ok` at
+`account-465fb4ce-33b6-4473-ad2c-42818772f587/enzona/05133fd1-032a-4e5d-9954-7192b7cfda09.png` (proposed proof
+in the panel). End-to-end EnZona payout confirmed in production for `cuban_card`. The operation stays
+`ready_to_transfer` until the admin sends the usual confirmation. Note: the attempt's FKs are NO ACTION, so the
+test operation's row cannot be deleted while the attempt exists (money moved); decide whether to close it
+normally with the capture as proof.

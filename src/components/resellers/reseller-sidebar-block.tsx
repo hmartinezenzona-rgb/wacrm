@@ -10,6 +10,7 @@ import type { ResellerDetail } from "@/lib/resellers/read-model";
 import { Button } from "@/components/ui/button";
 import { ResellerAdjustDialog } from "./reseller-adjust-dialog";
 import { ResellerResetDialog } from "./reseller-reset-dialog";
+import { ResellerPendingClaims } from "./reseller-pending-claims";
 
 /**
  * Inbox sidebar block for a reseller-tagged contact. The parent renders it only
@@ -105,9 +106,16 @@ export function ResellerSidebarBlock({ contactId }: { contactId: string }) {
           </div>
         </dl>
         {detail.pendingClaims > 0 ? (
-          <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
-            {t("pendingClaims", { count: detail.pendingClaims })}
-          </p>
+          <div className="mt-1 flex flex-col gap-1.5">
+            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+              {t("pendingClaims", { count: detail.pendingClaims })}
+            </p>
+            <ResellerPendingClaims
+              contactId={contactId}
+              claims={detail.pending}
+              onChanged={() => setVersion((value) => value + 1)}
+            />
+          </div>
         ) : null}
         {current.operationsMissingAmount > 0 ? (
           <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">

@@ -24,6 +24,16 @@ const detail = {
     phone: "5551234",
     isReseller: true,
     pendingClaims: 1,
+    pending: [
+      {
+        id: "claim-1",
+        compId: "COMP-1",
+        referenceRead: "20481000000001",
+        amountRead: 20000,
+        currencyRead: "GYD",
+        createdAt: "2026-12-05T15:48:46Z",
+      },
+    ],
     current: {
       periodStart: "2026-11-21T12:00:00Z",
       depositsGyd: 8000,
@@ -82,12 +92,16 @@ describe("ResellerSidebarBlock", () => {
     await unmount();
   });
 
-  it("shows the pending claims count", async () => {
+  it("shows the pending claim with its resolve and discard actions", async () => {
     stubDetail();
     const { text, unmount } = await renderWithIntl(<ResellerSidebarBlock contactId="c1" />);
     await settle();
 
     expect(text()).toContain("1 comprobante pendiente");
+    expect(text()).toContain("20481000000001");
+    const copyClaims = es.Resellers.detail.claims;
+    expect(() => buttonByText(copyClaims.resolve)).not.toThrow();
+    expect(() => buttonByText(copyClaims.discard)).not.toThrow();
     await unmount();
   });
 

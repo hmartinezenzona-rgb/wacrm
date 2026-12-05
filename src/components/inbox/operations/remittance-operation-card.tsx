@@ -821,7 +821,7 @@ export function RemittanceOperationCard({
                   <div className="space-y-1">
                     <div data-slot="beneficiary-row" className="space-y-1">
                       {/* Amount and the row menu sit above the data, right-aligned with the add button. */}
-                      <div className="flex items-center justify-end gap-2">
+                      <div className="flex items-center justify-between gap-2">
                         {showAmount && (
                           <span
                             data-slot="beneficiary-amount"
@@ -838,8 +838,10 @@ export function RemittanceOperationCard({
                             )}
                           </span>
                         )}
-                        {operation.beneficiaries.length === 1 && deliverActions}
-                        {actionsMenu}
+                        <span className="flex items-center gap-1">
+                          {operation.beneficiaries.length === 1 && deliverActions}
+                          {actionsMenu}
+                        </span>
                       </div>
 
                       <div className="flex min-w-0 items-start gap-2">
@@ -870,7 +872,7 @@ export function RemittanceOperationCard({
                                 variant="inline"
                                 value={accountValue}
                                 display={
-                                  <span className="block truncate font-sans text-[10px] text-muted-foreground">
+                                  <span className="block truncate font-sans text-xs text-muted-foreground">
                                     <span className="font-mono">{accountDisplay}</span>
                                   </span>
                                 }

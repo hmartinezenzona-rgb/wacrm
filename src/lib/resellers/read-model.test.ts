@@ -159,6 +159,16 @@ describe("mapResellerDetail", () => {
       phone: "+584120000000",
       is_reseller: true,
       pending_claims: 2,
+      pending: [
+        {
+          id: "claim-1",
+          comp_id: "COMP-1",
+          reference_read: "20481000000001",
+          amount_read: "20000",
+          currency_read: "GYD",
+          created_at: "2026-12-05T15:48:46Z",
+        },
+      ],
       current: {
         period_start: "2026-11-01T10:00:00Z",
         deposits_gyd: "5000",
@@ -206,6 +216,16 @@ describe("mapResellerDetail", () => {
       phone: "+584120000000",
       isReseller: true,
       pendingClaims: 2,
+      pending: [
+        {
+          id: "claim-1",
+          compId: "COMP-1",
+          referenceRead: "20481000000001",
+          amountRead: 20000,
+          currencyRead: "GYD",
+          createdAt: "2026-12-05T15:48:46Z",
+        },
+      ],
       current: {
         periodStart: "2026-11-01T10:00:00Z",
         depositsGyd: 5000,
@@ -364,5 +384,33 @@ describe("mapBatchResult", () => {
         resets: [],
       }),
     ).toMatchObject({ count: 0, grandTotalGyd: 0, resets: [] });
+  });
+});
+
+describe("mapResellerDetail — pending list", () => {
+  it("defaults the pending list to empty when the payload predates 481", () => {
+    const detail = mapResellerDetail({
+      contact_id: "contact-2",
+      name: null,
+      phone: "+584120000001",
+      is_reseller: false,
+      pending_claims: 0,
+      current: {
+        period_start: null,
+        deposits_gyd: 0,
+        deposits_count: 0,
+        operations_gyd: 0,
+        operations_count: 0,
+        operations_missing_amount: 0,
+        adjustments_gyd: 0,
+        adjustments_count: 0,
+        counted_gyd: 0,
+        total_gyd: 0,
+        adjustments: [],
+      },
+      periods: [],
+    });
+
+    expect(detail.pending).toEqual([]);
   });
 });

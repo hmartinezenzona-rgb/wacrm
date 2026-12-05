@@ -86,6 +86,16 @@ export interface ResellerCurrentPeriod extends ResellerTotals {
   adjustments: ResellerAdjustment[];
 }
 
+export interface ResellerPendingClaim {
+  id: string;
+  compId: string | null;
+  /** Reference the system read from the receipt image. */
+  referenceRead: string | null;
+  amountRead: number | null;
+  currencyRead: string | null;
+  createdAt: string;
+}
+
 export interface ResellerDetail {
   contactId: string;
   name: string | null;
@@ -93,6 +103,8 @@ export interface ResellerDetail {
   isReseller: boolean;
   /** Pending (unverified) reseller receipt claims; never counted in the total. */
   pendingClaims: number;
+  /** The pending claims themselves (481), newest first; empty on older payloads. */
+  pending: ResellerPendingClaim[];
   current: ResellerCurrentPeriod;
   /** Newest first, at most 100 (the RPC limit). */
   periods: ResellerPeriod[];
@@ -159,6 +171,15 @@ function str(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+function nullableNum(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
 function nullableStr(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
@@ -216,6 +237,17 @@ export function mapResellerDetail(payload: unknown): ResellerDetail {
     phone: str(root.phone),
     isReseller: root.is_reseller === true,
     pendingClaims: num(root.pending_claims),
+    pending: list(root.pending).map((entry) => {
+      const row = obj(entry);
+      return {
+        id: str(row.id),
+        compId: nullableStr(row.comp_id),
+        referenceRead: nullableStr(row.reference_read),
+        amountRead: nullableNum(row.amount_read),
+        currencyRead: nullableStr(row.currency_read),
+        createdAt: str(row.created_at),
+      };
+    }),
     current: {
       periodStart: nullableStr(current.period_start),
       ...mapTotals(current),

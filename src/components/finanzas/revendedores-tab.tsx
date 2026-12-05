@@ -228,7 +228,7 @@ export function RevendedoresTab({ active = true }: { active?: boolean }) {
             {detailError ? (
               <p className="text-sm text-muted-foreground">{t("detail.error")}</p>
             ) : detail ? (
-              <ResellerDetailView detail={detail} />
+              <ResellerDetailView detail={detail} onChanged={afterWrite} />
             ) : (
               <p className="text-sm text-muted-foreground">{t("detail.loading")}</p>
             )}

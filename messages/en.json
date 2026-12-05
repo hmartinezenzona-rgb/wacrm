@@ -2756,7 +2756,28 @@
       "noAdjustments": "No adjustments in this period.",
       "notReseller": "This contact no longer has the reseller tag.",
       "loading": "Loading the detail…",
-      "error": "Could not read the reseller detail."
+      "error": "Could not read the reseller detail.",
+      "claims": {
+        "title": "Pending receipts",
+        "hint": "Confirm them with the bank: registering one adds it to the total exactly once; discarding adds nothing.",
+        "reference": "Reference",
+        "amountRead": "Amount read",
+        "resolve": "Mark as verified",
+        "discard": "Discard",
+        "resolveTitle": "Register the receipt as verified",
+        "resolveHint": "The amount enters the total exactly once, as a manual verification.",
+        "discardTitle": "Discard the receipt",
+        "discardHint": "It is not counted in the total. Use it when an adjustment already covered it or the receipt is not valid.",
+        "amountLabel": "Amount in GYD",
+        "reasonLabel": "Reason (optional)",
+        "discardReasonLabel": "Reason",
+        "confirmResolve": "Register verification",
+        "confirmDiscard": "Discard receipt",
+        "cancel": "Cancel",
+        "saving": "Saving…",
+        "error": "Could not save. Check the data and try again.",
+        "reasonRequired": "Write a reason to discard."
+      }
     },
     "history": {
       "title": "Previous periods",

@@ -98,3 +98,49 @@ export function parseAdjustBody(body: unknown): Parsed<AdjustInput> {
 
   return { ok: true, value: { amountGyd: amount, reason: reason.value } };
 }
+
+export type ClaimMode = "verificar" | "anular";
+
+export interface ClaimInput {
+  claimId: string;
+  mode: ClaimMode;
+  /** Required for `verificar`, null for `anular`. */
+  amountGyd: number | null;
+  /** Required for `anular`, optional for `verificar`. */
+  reason: string | null;
+}
+
+/** Body of POST /api/revendedores/{contactId}/reclamos (migration 481). */
+export function parseClaimBody(body: unknown): Parsed<ClaimInput> {
+  if (!isObject(body)) return fail("Body must be a JSON object");
+  const extra = unknownKey(body, ["claimId", "mode", "amountGyd", "reason"]);
+  if (extra) return fail(`Unknown field: ${extra}`);
+
+  const claimId = typeof body.claimId === "string" ? body.claimId.trim() : "";
+  if (claimId === "") return fail("claimId is required");
+
+  if (body.mode !== "verificar" && body.mode !== "anular") {
+    return fail("mode must be verificar or anular");
+  }
+  const mode: ClaimMode = body.mode;
+
+  const reason = parseReason(body.reason);
+  if (!reason.ok) return reason;
+
+  if (mode === "anular") {
+    if (body.amountGyd !== undefined && body.amountGyd !== null) {
+      return fail("amountGyd does not apply when discarding a claim");
+    }
+    if (reason.value === null) return fail("a reason is required to discard a claim");
+    return { ok: true, value: { claimId, mode, amountGyd: null, reason: reason.value } };
+  }
+
+  const amount = body.amountGyd;
+  if (typeof amount !== "number" || !Number.isFinite(amount)) {
+    return fail("amountGyd must be a finite number");
+  }
+  if (amount <= 0) return fail("amountGyd must be positive");
+  if (amount >= AMOUNT_LIMIT) return fail("amountGyd must be under 1e12");
+
+  return { ok: true, value: { claimId, mode, amountGyd: amount, reason: reason.value } };
+}

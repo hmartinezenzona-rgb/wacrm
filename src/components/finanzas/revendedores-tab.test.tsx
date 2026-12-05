@@ -72,6 +72,7 @@ const detail = {
     phone: "5551234",
     isReseller: true,
     pendingClaims: 2,
+    pending: [],
     current: {
       periodStart: "2026-11-21T12:00:00Z",
       depositsGyd: 12000,

@@ -140,3 +140,21 @@ export async function adjustReseller(
   if (!response.ok) await throwResponseError(response, "currentTotalGyd");
   return unwrap<ResellerAdjustmentResult>(await readJson(response), "adjustment");
 }
+
+export interface ClaimBody {
+  claimId: string;
+  mode: "verificar" | "anular";
+  /** Present only for `mode: "verificar"`. */
+  amountGyd?: number;
+  reason?: string | null;
+}
+
+/** Resolve (verify manually) or discard one pending receipt claim (481). */
+export async function submitResellerClaim(
+  contactId: string,
+  body: ClaimBody,
+): Promise<unknown> {
+  const response = await fetch(`/api/revendedores/${contactId}/reclamos`, postInit(body));
+  if (!response.ok) await throwResponseError(response, "currentTotalGyd");
+  return unwrap<unknown>(await readJson(response), "claim");
+}

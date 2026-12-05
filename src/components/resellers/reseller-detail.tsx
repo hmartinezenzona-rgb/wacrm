@@ -4,13 +4,21 @@ import { useLocale, useTranslations } from "next-intl";
 import type { ResellerDetail } from "@/lib/resellers/read-model";
 import { formatGyd, formatResellerDate, formatSignedGyd } from "@/lib/resellers/format";
 import { ResellerHistory } from "./reseller-history";
+import { ResellerPendingClaims } from "./reseller-pending-claims";
 
 /**
  * The reseller detail: current-period breakdown (operations, adjustments and
  * the missing-amount note), the adjustment history and the closed periods.
  * Adjustments are shown as their own line, never folded into the operations.
  */
-export function ResellerDetailView({ detail }: { detail: ResellerDetail }) {
+export function ResellerDetailView({
+  detail,
+  onChanged,
+}: {
+  detail: ResellerDetail;
+  /** Reload the detail after a pending claim is resolved or discarded. */
+  onChanged?: () => void;
+}) {
   const t = useTranslations("Resellers.detail");
   const tRoot = useTranslations("Resellers");
   const tHistory = useTranslations("Resellers.history");
@@ -70,6 +78,13 @@ export function ResellerDetailView({ detail }: { detail: ResellerDetail }) {
           >
             <p className="font-medium">{tRoot("pendingClaims", { count: detail.pendingClaims })}</p>
             <p className="text-muted-foreground">{tRoot("pendingClaimsHint")}</p>
+            <div className="mt-2">
+              <ResellerPendingClaims
+                contactId={detail.contactId}
+                claims={detail.pending}
+                onChanged={onChanged}
+              />
+            </div>
           </div>
         ) : null}
         {current.operationsMissingAmount > 0 ? (

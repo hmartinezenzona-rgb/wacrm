@@ -2756,7 +2756,28 @@
       "noAdjustments": "Sin ajustes en este periodo.",
       "notReseller": "Este contacto ya no tiene la etiqueta de revendedor.",
       "loading": "Cargando el detalle…",
-      "error": "No se pudo leer el detalle del revendedor."
+      "error": "No se pudo leer el detalle del revendedor.",
+      "claims": {
+        "title": "Comprobantes pendientes",
+        "hint": "Confírmalos con el banco: registrarlos los suma al total una sola vez; descartarlos no suma nada.",
+        "reference": "Referencia",
+        "amountRead": "Monto leído",
+        "resolve": "Dar por verificado",
+        "discard": "Descartar",
+        "resolveTitle": "Registrar el comprobante como verificado",
+        "resolveHint": "El monto entra al total una sola vez, como verificación manual.",
+        "discardTitle": "Descartar el comprobante",
+        "discardHint": "No se cuenta en el total. Úsalo si ya lo compensaste con un ajuste o si el comprobante no es válido.",
+        "amountLabel": "Monto en GYD",
+        "reasonLabel": "Motivo (opcional)",
+        "discardReasonLabel": "Motivo",
+        "confirmResolve": "Registrar verificación",
+        "confirmDiscard": "Descartar comprobante",
+        "cancel": "Cancelar",
+        "saving": "Guardando…",
+        "error": "No se pudo guardar. Revisa e intenta de nuevo.",
+        "reasonRequired": "Escribe el motivo para descartar."
+      }
     },
     "history": {
       "title": "Periodos anteriores",

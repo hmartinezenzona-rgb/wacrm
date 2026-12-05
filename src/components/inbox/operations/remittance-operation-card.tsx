@@ -818,55 +818,70 @@ export function RemittanceOperationCard({
                     )}
                   </>
                 ) : (
-                  <div className="space-y-1.5">
-                    <div data-slot="beneficiary-row" className="flex items-start gap-2.5">
-                      <div className="min-w-0 flex-1">
-                        {titleValue && titleAria ? (
-                          <CopyChip
-                            variant="inline"
-                            value={titleValue}
-                            display={<span className="block truncate font-sans text-xs font-medium text-foreground">{titleText}</span>}
-                            ariaLabel={titleAria}
-                          />
-                        ) : (
-                          <span className="block truncate text-xs font-medium text-foreground">{titleText}</span>
-                        )}
-                        {(accountValue && accountAria) || showMethodInSubtitle ? (
-                          accountValue && accountAria ? (
-                            <CopyChip
-                              variant="inline"
-                              value={accountValue}
-                              display={
-                                <span className="block truncate font-sans text-[10px] text-muted-foreground">
-                                  <span className="font-mono">{accountDisplay}</span>
+                  <div className="space-y-1">
+                    <div data-slot="beneficiary-row" className="space-y-1">
+                      {/* Amount and the row menu sit above the data, right-aligned with the add button. */}
+                      <div className="flex items-center justify-end gap-2">
+                        {showAmount && (
+                          <span
+                            data-slot="beneficiary-amount"
+                            className="font-panel-mono text-sm font-medium tabular-nums leading-4 text-foreground"
+                          >
+                            {formatNumber(amount)}
+                            {currencyLabel && (
+                              <>
+                                {" "}
+                                <span data-slot="beneficiary-unit" className="font-sans text-xs font-medium text-muted-foreground">
+                                  {currencyLabel}
                                 </span>
-                              }
-                              ariaLabel={accountAria}
-                            />
-                          ) : (
-                            <span className="block truncate text-[11px] text-muted-foreground">{methodLabel}</span>
-                          )
-                        ) : null}
+                              </>
+                            )}
+                          </span>
+                        )}
+                        {operation.beneficiaries.length === 1 && deliverActions}
+                        {actionsMenu}
                       </div>
 
-                      {showAmount && (
-                        <span
-                          data-slot="beneficiary-amount"
-                          className="shrink-0 self-start font-panel-mono text-sm font-medium tabular-nums leading-4 text-foreground"
-                        >
-                          {formatNumber(amount)}
-                          {currencyLabel && (
-                            <>
-                              {" "}
-                              <span data-slot="beneficiary-unit" className="font-sans text-xs font-medium text-muted-foreground">
-                                {currencyLabel}
-                              </span>
-                            </>
+                      <div className="flex min-w-0 items-start gap-2">
+                        <span aria-hidden="true" className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+                          {isZelle || isMexico || isComboRecipient || isCash ? (
+                            <UserRound className="size-3.5" />
+                          ) : (
+                            <CreditCard className="size-3.5" />
                           )}
                         </span>
-                      )}
-
-                      {actionsMenu && <div className="self-start">{actionsMenu}</div>}
+                        <div className="min-w-0 flex-1">
+                          {titleValue && titleAria ? (
+                            <CopyChip
+                              variant="inline"
+                              value={titleValue}
+                              display={<span className="block truncate font-sans text-xs font-medium text-foreground">{titleText}</span>}
+                              ariaLabel={titleAria}
+                            />
+                          ) : (
+                            <span className="block truncate text-xs font-medium text-foreground">{titleText}</span>
+                          )}
+                          {accountValue && accountAria ? (
+                            <div className="flex min-w-0 items-center gap-1">
+                              <span aria-hidden="true" className="flex size-3 shrink-0 items-center justify-center text-muted-foreground">
+                                {isZelle ? <AtSign className="size-3" /> : <Phone className="size-3" />}
+                              </span>
+                              <CopyChip
+                                variant="inline"
+                                value={accountValue}
+                                display={
+                                  <span className="block truncate font-sans text-[10px] text-muted-foreground">
+                                    <span className="font-mono">{accountDisplay}</span>
+                                  </span>
+                                }
+                                ariaLabel={accountAria}
+                              />
+                            </div>
+                          ) : showMethodInSubtitle ? (
+                            <span className="block truncate text-[10px] text-muted-foreground">{methodLabel}</span>
+                          ) : null}
+                        </div>
+                      </div>
                     </div>
 
                     {shortfall && (
@@ -1051,7 +1066,9 @@ export function RemittanceOperationCard({
           open={rowOpen("deliver")}
           onToggle={() => toggleRow("deliver")}
         >
-          <div className="flex items-center justify-end gap-1 empty:hidden">{deliverActions}</div>
+          {operation.beneficiaries.length !== 1 && (
+            <div className="flex items-center justify-end gap-1 empty:hidden">{deliverActions}</div>
+          )}
           {deliverContent}
         </OperationSummaryRow>
       )}

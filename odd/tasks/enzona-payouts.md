@@ -207,3 +207,11 @@ eliaba/40b5960f…; Osmany BPA 1 1066 -> osmany/2f825713…; Osmany BPA 2 9554 -
 CUP card; corrected with an audited `human_correction` (usd_cards aef2d13d…, last4 1820 -> 1971). Still open:
 there is NO `usd_cards` row for service TROPICAL, so a Tropical send would fail `sin_tarjeta_origen`; needs a
 row and an EnZona USD card chosen by the owner.
+
+T7 first real-transfer test setup (2026-12-05, owner request): test operation created in PRODUCTION on the
+owner's test number 5219624564224 (contact "onlinebussines", conversation 529de785…): op cb0700be…,
+status ready_to_transfer, beneficiary 0637f05b… "Prueba EnZona", cuban_card, 100 CUP, placeholder card
+9200000000000001 (the owner edits it in the panel to his real card before pressing). Created through
+crm_crear_operacion + crm_agregar_beneficiario + crm_cambiar_estado as owner. ENZONA_MODE=enviar is active, so
+that press is a REAL 100 CUP send. Cleanup of the test operation is pending after the test. Older PRUEBA
+operations exist in the same conversation (8e196cba…, 8a731462…, 2026-12-03); untouched.

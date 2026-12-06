@@ -9,8 +9,8 @@ describe("parseDeleteRefusal", () => {
     expect(parseDeleteRefusal(message, 400)).toBe("alreadyClosed");
   });
 
-  it("maps a verified deposit to verifiedDeposit", () => {
-    expect(parseDeleteRefusal("an operation with a verified deposit cannot be deleted", 400)).toBe("verifiedDeposit");
+  it("no longer knows a verified-deposit refusal: the RPC allows that delete", () => {
+    expect(parseDeleteRefusal("an operation with a verified deposit cannot be deleted", 400)).toBeNull();
   });
 
   it("maps the RPC owner/admin refusal and any 403 to notAdmin", () => {

@@ -54,6 +54,7 @@ async function render(
   onCancel = vi.fn(),
   needsService?: boolean,
   thirdParty?: { marked: boolean },
+  moneyMoved?: boolean,
 ) {
   const { OperationClosingControl } = await import("./operation-closing-control");
   const node = document.createElement("div");
@@ -68,6 +69,7 @@ async function render(
         onCancel={onCancel}
         needsService={needsService}
         thirdParty={thirdParty}
+        moneyMoved={moneyMoved}
       />,
     ),
   );
@@ -188,6 +190,42 @@ describe("OperationClosingControl", () => {
     expect(eliminarOperacion).toHaveBeenCalledWith("op-1");
     expect(cerrarOperacionManual).not.toHaveBeenCalled();
     expect(onDone).toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
+  it("delete with money moved: warns and keeps the action locked until the acknowledgment", async () => {
+    eliminarOperacion.mockResolvedValue({ ok: true, newStatus: "cancelled" });
+    const { node, root, onDone } = await render("delete", undefined, undefined, undefined, undefined, true);
+
+    expect(node.textContent).toContain(t.deleteMoneyMovedWarning);
+    const confirm = buttonByLabel(node, t.deleteConfirm);
+    expect(confirm.disabled).toBe(true);
+
+    const ack = node.querySelector<HTMLInputElement>('[data-testid="delete-money-moved-ack"]')!;
+    expect(ack).not.toBeNull();
+    await act(async () => ack.click());
+    expect(confirm.disabled).toBe(false);
+
+    await act(async () => confirm.click());
+    expect(eliminarOperacion).toHaveBeenCalledWith("op-1");
+    expect(onDone).toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
+  it("delete without money moved: no warning, no acknowledgment, the action is ready", async () => {
+    const { node, root } = await render("delete");
+
+    expect(node.textContent).not.toContain(t.deleteMoneyMovedWarning);
+    expect(node.querySelector('[data-testid="delete-money-moved-ack"]')).toBeNull();
+    expect(buttonByLabel(node, t.deleteConfirm).disabled).toBe(false);
+    await act(async () => root.unmount());
+  });
+
+  it("close never asks for the money-moved acknowledgment, even on a verified operation", async () => {
+    const { node, root } = await render("close", undefined, undefined, undefined, undefined, true);
+
+    expect(node.textContent).not.toContain(t.deleteMoneyMovedWarning);
+    expect(node.querySelector('[data-testid="delete-money-moved-ack"]')).toBeNull();
     await act(async () => root.unmount());
   });
 
@@ -342,7 +380,6 @@ describe("OperationClosingControl service icons are told apart", () => {
   describe.each([
     ["an operation that is cancelled cannot be deleted", 400, "alreadyClosed"],
     ["an operation that is completed cannot be deleted", 400, "alreadyClosed"],
-    ["an operation with a verified deposit cannot be deleted", 400, "verifiedDeposit"],
     ["only an owner or admin can delete an operation", 400, "notAdmin"],
     ["Forbidden", 403, "notAdmin"],
   ] as const)("a refused delete (%s)", (message, status, key) => {

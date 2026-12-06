@@ -43,6 +43,9 @@ interface OperationClosingControlProps {
   /** Migration 428: the stored "paid through a third party" mark and cost of a CUP / Clásica / Tropical operation; absent
    *  = no toggle. When the service is picked here (`needsService`), the toggle follows the picked service instead. */
   thirdParty?: ThirdPartyInitial;
+  /** Delete only (owner decision 2026-12-05): the operation already moved money (verified deposit or EnZona transfer).
+   *  The confirmation warns and keeps the action locked until the acknowledgment is checked; the records stay. */
+  moneyMoved?: boolean;
 }
 
 /**
@@ -52,11 +55,13 @@ interface OperationClosingControlProps {
  * The server re-checks role and status, so a refusal (e.g. a remesa holding
  * a consumed deposit) surfaces here as its message.
  */
-export function OperationClosingControl({ operationId, kind, onDone, onCancel, needsService = false, thirdParty }: OperationClosingControlProps) {
+export function OperationClosingControl({ operationId, kind, onDone, onCancel, needsService = false, thirdParty, moneyMoved = false }: OperationClosingControlProps) {
   const t = useTranslations("Inbox.operationsPanel");
   const serviceName = useServiceName();
   const [notify, setNotify] = useState(false);
   const [service, setService] = useState<string | null>(null);
+  // Delete with money already moved: the extra acknowledgment (owner decision 2026-12-05).
+  const [acknowledged, setAcknowledged] = useState(false);
   // (257) Optional sending card of a CUP transfer; null = automatic (by priority). The block renders nothing for non-CUP operations.
   const [cupSourceCardId, setCupSourceCardId] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -64,6 +69,7 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
   const [thirdPartyOn, setThirdPartyOn] = useState(thirdParty?.marked ?? false);
 
   const isClose = kind === "close";
+  const asksMoneyMoved = !isClose && moneyMoved;
   const askService = isClose && needsService;
   // (428) Without a service yet, the toggle follows the picked one; otherwise the operation's own service decides.
   const thirdPartyInitial: ThirdPartyInitial | null = !isClose
@@ -111,6 +117,22 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
   return (
     <div className="space-y-2 border-l-2 border-border pl-2" onKeyDown={cancelOnEscape(onCancel)}>
       <ConfirmMessage>{isClose ? t("closing.closeMessage") : t("closing.deleteMessage")}</ConfirmMessage>
+      {asksMoneyMoved && (
+        <>
+          <p className="text-xs leading-5 text-status-danger">{t("closing.deleteMoneyMovedWarning")}</p>
+          <label className="flex items-start gap-2 text-xs leading-5 text-foreground">
+            <input
+              type="checkbox"
+              data-testid="delete-money-moved-ack"
+              checked={acknowledged}
+              onChange={(event) => setAcknowledged(event.target.checked)}
+              disabled={pending}
+              className="mt-0.5 size-4 shrink-0 accent-[var(--status-danger)]"
+            />
+            {t("closing.deleteMoneyMovedAck")}
+          </label>
+        </>
+      )}
       {error && <p className="text-xs text-destructive">{error}</p>}
 
       {askService && (
@@ -161,7 +183,7 @@ export function OperationClosingControl({ operationId, kind, onDone, onCancel, n
         confirmLabel={confirmLabel}
         destructive={!isClose}
         pending={pending}
-        confirmDisabled={askService && service === null}
+        confirmDisabled={(askService && service === null) || (asksMoneyMoved && !acknowledged)}
       >
         {isClose && <NotifyToggle notify={notify} onChange={setNotify} disabled={pending} />}
       </LabelledConfirmButtons>

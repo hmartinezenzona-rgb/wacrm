@@ -535,10 +535,11 @@
         "closeMessage": "It moves to the history as “Closed manually” and cannot be reopened. No screenshot is sent.",
         "deleteConfirm": "Delete operation",
         "deleteMessage": "It disappears from the panel and cannot be undone.",
+        "deleteMoneyMovedWarning": "Money already moved on this operation: its deposit is verified or it was already sent through EnZona. It will disappear from the panel and the history, but the deposit and the transfer stay recorded.",
+        "deleteMoneyMovedAck": "I understand that money already moved",
         "deleted": "Operation deleted",
         "deleteRefusal": {
           "alreadyClosed": "This operation was already deleted or closed.",
-          "verifiedDeposit": "It cannot be deleted: it has a verified deposit.",
           "notAdmin": "Only an admin can delete operations."
         }
       },

@@ -125,8 +125,6 @@ const TERMINAL_STATUSES: ReadonlyArray<string> = ["completed", "cancelled"];
 
 /** Statuses a remesa can no longer be deleted from: finished, or already
  *  verified (money moved) — mirrors `crm_eliminar_operacion` (migration 190). */
-const NOT_DELETABLE_STATUSES: ReadonlyArray<string> = ["completed", "cancelled", "ready_to_transfer", "transferring"];
-
 /** Statuses a verified remesa can be closed manually from
  *  (`crm_cerrar_operacion_manual`, migration 190). */
 const MANUALLY_CLOSABLE_STATUSES: ReadonlyArray<string> = ["ready_to_transfer", "transferring"];
@@ -518,7 +516,9 @@ export function RemittanceOperationCard({
   // The combo cost follows its own role so a history card can still get it.
   const effectiveCostRole = costRole === undefined ? role : costRole;
   const canSetComboCost = isCombo(operation) && effectiveCostRole !== null && canForceVerify(effectiveCostRole);
-  const canDelete = isManager && !operation.isHistory && !NOT_DELETABLE_STATUSES.includes(operation.status);
+  // Owner decision 2026-12-05: every non-closed operation can be deleted; the confirmation warns when money already
+  // moved (verified deposit or EnZona transfer) and the records stay in the database.
+  const canDelete = isManager && !operation.isHistory && !TERMINAL_STATUSES.includes(operation.status);
   const canCloseManually =
     isManager && !operation.isHistory && MANUALLY_CLOSABLE_STATUSES.includes(operation.status) && !closedByGroup;
 
@@ -545,6 +545,13 @@ export function RemittanceOperationCard({
   });
   const bodyId = useId();
   const receipts = expanded ? (liveReceipts ?? initialReceipts) : initialReceipts;
+  // A verified operation, or one whose deposit is already consumed, has money in motion: deleting it needs the
+  // extra acknowledgment in the confirmation. The deposit and EnZona records are never released.
+  const moneyMoved =
+    operation.status === "ready_to_transfer" ||
+    operation.status === "transferring" ||
+    (receipts?.consumedDeposits.length ?? 0) > 0 ||
+    (receipts?.receipts.some((receipt) => receipt.matchedDeposit !== null) ?? false);
   const verificationInteractive = Boolean(receipts?.canVerify) && editable;
   const canAddBeneficiary =
     sharedEditable &&
@@ -1351,6 +1358,7 @@ export function RemittanceOperationCard({
             <OperationClosingControl
               operationId={operation.id}
               kind="delete"
+              moneyMoved={moneyMoved}
               onDone={handleDeleted}
               onCancel={() => setOpenForm(null)}
             />

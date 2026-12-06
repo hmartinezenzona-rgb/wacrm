@@ -535,10 +535,11 @@
         "closeMessage": "Pasa al historial como «Cerrada manualmente» y no se puede reabrir. No se envía captura.",
         "deleteConfirm": "Eliminar operación",
         "deleteMessage": "Desaparece del panel y no se puede deshacer.",
+        "deleteMoneyMovedWarning": "Esta operación ya movió dinero: el depósito está verificado o ya se envió por EnZona. Desaparecerá del panel y del historial, pero el depósito y el envío quedan registrados.",
+        "deleteMoneyMovedAck": "Entiendo que ya se movió dinero",
         "deleted": "Operación eliminada",
         "deleteRefusal": {
           "alreadyClosed": "Esta operación ya estaba eliminada o cerrada.",
-          "verifiedDeposit": "No se puede eliminar: tiene un depósito verificado.",
           "notAdmin": "Solo un administrador puede eliminar operaciones."
         }
       },

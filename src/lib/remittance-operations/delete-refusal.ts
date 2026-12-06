@@ -7,7 +7,7 @@
 // ============================================================
 
 /** Key under `Inbox.operationsPanel.closing.deleteRefusal`. */
-export type DeleteRefusalKey = "alreadyClosed" | "verifiedDeposit" | "notAdmin";
+export type DeleteRefusalKey = "alreadyClosed" | "notAdmin";
 
 export function parseDeleteRefusal(message: string, status: number): DeleteRefusalKey | null {
   if (status === 403 || message.includes("only an owner or admin can delete an operation")) {
@@ -15,9 +15,6 @@ export function parseDeleteRefusal(message: string, status: number): DeleteRefus
   }
   if (/an operation that is (cancelled|completed) cannot be deleted/.test(message)) {
     return "alreadyClosed";
-  }
-  if (message.includes("an operation with a verified deposit cannot be deleted")) {
-    return "verifiedDeposit";
   }
   return null;
 }

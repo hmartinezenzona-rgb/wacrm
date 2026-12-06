@@ -19,6 +19,7 @@ import en from "../../../../messages/en.json";
 import { beneficiaryItem, beneficiaryMenuItems, beneficiaryTriggers, chooseBeneficiaryAction, chooseFromMenu, menuItem, menuItems, menuTrigger, openMenu } from "./menu-test-helpers";
 import type {
   ConversationQuoteRead,
+  OperationReceiptsRead,
   RemittanceBeneficiaryRead,
   RemittanceOperationRead,
   RemittanceOperationStatus,
@@ -152,8 +153,8 @@ vi.mock("./deposit-review-container", () => ({
 // operation-closing-control.test.tsx) — stubbed so this file asserts only on
 // when the card offers each action and which kind it opens.
 vi.mock("./operation-closing-control", () => ({
-  OperationClosingControl: ({ kind, onDone }: { kind: string; onDone: () => void }) => (
-    <div data-testid="closing-stub" data-kind={kind}>
+  OperationClosingControl: ({ kind, moneyMoved, onDone }: { kind: string; moneyMoved?: boolean; onDone: () => void }) => (
+    <div data-testid="closing-stub" data-kind={kind} data-money-moved={String(Boolean(moneyMoved))}>
       <button type="button" data-testid="closing-done" onClick={onDone}>
         done
       </button>
@@ -229,6 +230,7 @@ interface RenderOptions {
   onToggle?: () => void;
   conversationId?: string;
   quote?: ConversationQuoteRead | null;
+  initialReceipts?: OperationReceiptsRead;
 }
 
 async function render(op: RemittanceOperationRead, options: RenderOptions = {}) {
@@ -251,6 +253,7 @@ async function render(op: RemittanceOperationRead, options: RenderOptions = {}) 
         onToggle={onToggle}
         conversationId={options.conversationId ?? "conv-1"}
         quote={options.quote}
+        initialReceipts={options.initialReceipts}
       />,
     ),
   );
@@ -2376,7 +2379,7 @@ describe("RemittanceOperationCard closing actions", () => {
     await act(async () => second.root.unmount());
   });
 
-  it.each(["ready_to_transfer", "transferring", "completed", "cancelled"] as const)(
+  it.each(["completed", "cancelled"] as const)(
     "hides Delete operation when the status is %s",
     async (status) => {
       const { node, root } = await render(operation({ status: status as RemittanceOperationStatus }), { role: "owner" });
@@ -2385,6 +2388,50 @@ describe("RemittanceOperationCard closing actions", () => {
       await act(async () => root.unmount());
     },
   );
+
+  it.each(["ready_to_transfer", "transferring"] as const)(
+    "offers Delete operation when the status is %s (owner decision 2026-12-05: allow with a warning)",
+    async (status) => {
+      const { node, root } = await render(operation({ status: status as RemittanceOperationStatus }), { role: "owner" });
+
+      expect(await deleteItem(node)).toBeDefined();
+      await act(async () => root.unmount());
+    },
+  );
+
+  it("tells the delete form that money already moved on a verified operation", async () => {
+    const verified = await render(operation({ status: "ready_to_transfer" }), { role: "owner" });
+    await chooseFromMenu(verified.node, more, copy.deleteOperation);
+    expect(verified.node.querySelector('[data-testid="closing-stub"]')?.getAttribute("data-money-moved")).toBe("true");
+    await act(async () => verified.root.unmount());
+
+    const consumed = await render(operation({ status: "deposit_verification" }), {
+      role: "owner",
+      initialReceipts: {
+        operationId: "op-1",
+        status: "deposit_verification",
+        dealId: null,
+        canVerify: false,
+        objetivo: 60000,
+        depositado: 60000,
+        saldo: 0,
+        moneda: "GYD",
+        receipts: [],
+        consumedDeposits: [{ transId: "1", amount: 60000, currency: "GYD", receivedAt: null, consumedAt: null }],
+      },
+    });
+    await chooseFromMenu(consumed.node, more, copy.deleteOperation);
+    expect(consumed.node.querySelector('[data-testid="closing-stub"]')?.getAttribute("data-money-moved")).toBe("true");
+    await act(async () => consumed.root.unmount());
+  });
+
+  it("does not flag money moved on a plain operation without a deposit", async () => {
+    const { node, root } = await render(operation({ status: "collecting_information" }), { role: "owner" });
+
+    await chooseFromMenu(node, more, copy.deleteOperation);
+    expect(node.querySelector('[data-testid="closing-stub"]')?.getAttribute("data-money-moved")).toBe("false");
+    await act(async () => root.unmount());
+  });
 
   it("hides Delete operation on a history operation", async () => {
     const { node, root } = await render(operation({ status: "incident", isHistory: true }), { role: "owner" });
@@ -2707,7 +2754,14 @@ describe("RemittanceOperationCard: the actions menu", () => {
   it("puts Close without completing after the separator for an admin on a verified operation", async () => {
     const { node, root } = await render(operation({ status: "ready_to_transfer" }), { role: "admin" });
 
-    expect(await labelsOf(node)).toEqual([P.splitDeposit.button, P.editSplit.button, P.changeStatus, P.closing.closeWithoutCompleting]);
+    // Owner decision 2026-12-05: a verified operation also offers Delete, after Close.
+    expect(await labelsOf(node)).toEqual([
+      P.splitDeposit.button,
+      P.editSplit.button,
+      P.changeStatus,
+      P.closing.closeWithoutCompleting,
+      P.closing.deleteOperation,
+    ]);
     expect(node.querySelectorAll('[role="separator"]')).toHaveLength(1);
     await act(async () => root.unmount());
   });

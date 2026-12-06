@@ -470,6 +470,11 @@ BEGIN
                            AND d2.evento_id IN (SELECT nullif(x ->> 'evento_id', '')::bigint
                                                   FROM jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) x
                                                  WHERE nullif(x ->> 'evento_id', '') IS NOT NULL))
+             -- (477b) A word alone (no number in its burst) is the same
+             -- pending recarga: reuse the part that still waits for its amount
+             -- instead of opening an empty second intention.
+             OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) x
+                             WHERE lower(coalesce(x ->> 'tipo', '')) = 'celular')
            )
          ORDER BY p.posicion, p.creada_at, p.id
          LIMIT 1;

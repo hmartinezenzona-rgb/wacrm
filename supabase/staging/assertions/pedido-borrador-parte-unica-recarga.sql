@@ -106,5 +106,25 @@ BEGIN
   END IF;
 END $$;
 
+-- ── §4: a word alone later reuses the pending part (no empty second) ───────
+DO $$
+DECLARE v_user uuid; v_acc uuid; v_conv uuid; v_d uuid; v_e1 bigint; v_e2 bigint; v_n int;
+BEGIN
+  SELECT p.user_id,p.account_id INTO v_user,v_acc FROM whatsapp_config w JOIN profiles p ON p.account_id=w.account_id ORDER BY (p.account_role='owner') DESC LIMIT 1;
+  v_conv:=pg_temp.t477_conv(v_user,v_acc,'59902537774');
+  -- No deposit here: the part stays pending its amount, which is the case
+  -- where a repeated word must reuse it.
+  INSERT INTO cerebro_borrador (conversation_id) VALUES (v_conv) RETURNING id INTO v_d;
+  v_e1:=pg_temp.t477_ev(v_conv,'wamid.477.4a','recarga 5358185473');
+  PERFORM public.cerebro_borrador_ingerir(v_conv, jsonb_build_array(
+    pg_temp.t477_item(v_e1,'wamid.477.4a',0,'palabra','recarga'),
+    pg_temp.t477_item(v_e1,'wamid.477.4a',1,'celular','5358185473')), 'exec477-4a');
+  v_e2:=pg_temp.t477_ev(v_conv,'wamid.477.4b','si, la recarga');
+  PERFORM public.cerebro_borrador_ingerir(v_conv, jsonb_build_array(
+    pg_temp.t477_item(v_e2,'wamid.477.4b',0,'palabra','recarga')), 'exec477-4b');
+  SELECT count(*) INTO v_n FROM cerebro_borrador_parte p WHERE p.borrador_id=v_d AND p.estado='active';
+  IF v_n <> 1 THEN RAISE EXCEPTION '4: a word alone must reuse the pending recarga, got % parts', v_n; END IF;
+END $$;
+
 DO $$ BEGIN RAISE EXCEPTION 'ALL PASS (rolled back on purpose)'; END $$;
 ROLLBACK;

@@ -123,10 +123,12 @@ CREATE FUNCTION pg_temp.t448_ingest_zelle(p_conv uuid, p_cuenta text, p_wamid te
 LANGUAGE plpgsql AS $f$
 DECLARE v_ev bigint;
 BEGIN
-  v_ev := pg_temp.t448_event(p_conv, 'mi cuenta zelle es ' || p_cuenta, p_wamid);
+  v_ev := pg_temp.t448_event(p_conv, 'mi cuenta zelle es ' || p_cuenta || ' a nombre de Titular Prueba', p_wamid);
   RETURN public.cerebro_borrador_ingerir(p_conv,
     jsonb_build_array(jsonb_build_object('evento_id', v_ev, 'wamid', p_wamid, 'ts', now(), 'orden', 0,
-                                         'origen', 'text', 'tipo', 'zelle_cuenta', 'valor', p_cuenta)),
+                                         'origen', 'text', 'tipo', 'zelle_cuenta', 'valor', p_cuenta),
+                       jsonb_build_object('evento_id', v_ev, 'wamid', p_wamid, 'ts', now(), 'orden', 1,
+                       'origen', 'text', 'tipo', 'zelle_nombre', 'valor', 'Titular Prueba')),
     'exec448-zelle-' || p_wamid);
 END $f$;
 
@@ -147,6 +149,7 @@ BEGIN
   -- Zelle 55 USD already bound (14300 GYD at the staging rate).
   v_pz := pg_temp.t448_parte(v_d, 1, 'zelle', 14300, 'customer');
   PERFORM pg_temp.t448_dato(v_d, v_pz, 'zelle_cuenta', 'cliente448a@example.com');
+  PERFORM pg_temp.t448_dato(v_d, v_pz, 'nombre', 'Titular Clientea');
   -- Two cards without an amount.
   v_p1 := pg_temp.t448_parte(v_d, 2, 'cuban_card', NULL);
   PERFORM pg_temp.t448_dato(v_d, v_p1, 'tarjeta', '9200000000000001');
@@ -219,6 +222,7 @@ BEGIN
   v_d := pg_temp.t448_draft(v_conv);
   v_pz := pg_temp.t448_parte(v_d, 1, 'zelle', 14300, 'customer');
   PERFORM pg_temp.t448_dato(v_d, v_pz, 'zelle_cuenta', 'cliente448b@example.com');
+  PERFORM pg_temp.t448_dato(v_d, v_pz, 'nombre', 'Titular Clienteb');
   v_p1 := pg_temp.t448_parte(v_d, 2, 'cuban_card', NULL);
   PERFORM pg_temp.t448_dato(v_d, v_p1, 'tarjeta', '9200000000000001');
   v_op := pg_temp.t448_op(v_conv, 29300);
@@ -269,6 +273,7 @@ BEGIN
   v_d := pg_temp.t448_draft(v_conv);
   v_pz := pg_temp.t448_parte(v_d, 1, 'zelle', 14300, 'customer');
   PERFORM pg_temp.t448_dato(v_d, v_pz, 'zelle_cuenta', 'cliente448c2@example.com');
+  PERFORM pg_temp.t448_dato(v_d, v_pz, 'nombre', 'Titular Clientec');
   v_p1 := pg_temp.t448_parte(v_d, 2, 'cuban_card', NULL);
   PERFORM pg_temp.t448_dato(v_d, v_p1, 'tarjeta', '9200000000000001');
   v_p2 := pg_temp.t448_parte(v_d, 3, 'cuban_card', NULL);

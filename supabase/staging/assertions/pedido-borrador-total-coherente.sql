@@ -111,12 +111,16 @@ BEGIN
   PERFORM pg_temp.t459_dep(v_op, 65000, '1');
   v_p1 := pg_temp.t459_parte(v_d, 1, 'zelle', 13000);
   PERFORM pg_temp.t459_dato(v_d, v_p1, 'zelle_cuenta', 'q1@example.com');
+  PERFORM pg_temp.t459_dato(v_d, v_p1, 'nombre', 'Titular Q');
   v_p2 := pg_temp.t459_parte(v_d, 2, 'zelle', 13000);
   PERFORM pg_temp.t459_dato(v_d, v_p2, 'zelle_cuenta', 'q2@example.com');
+  PERFORM pg_temp.t459_dato(v_d, v_p2, 'nombre', 'Titular Q');
   v_p3 := pg_temp.t459_parte(v_d, 3, 'zelle', 13000);
   PERFORM pg_temp.t459_dato(v_d, v_p3, 'zelle_cuenta', 'q3@example.com');
+  PERFORM pg_temp.t459_dato(v_d, v_p3, 'nombre', 'Titular Q');
   v_p4 := pg_temp.t459_parte(v_d, 4, 'zelle', 26000);
   PERFORM pg_temp.t459_dato(v_d, v_p4, 'zelle_cuenta', 'q4@example.com');
+  PERFORM pg_temp.t459_dato(v_d, v_p4, 'nombre', 'Titular Q');
   PERFORM pg_temp.t459_total(v_d, 26000);
 
   PERFORM public._cerebro_borrador_asignar_total(v_d);
@@ -146,6 +150,7 @@ BEGIN
   PERFORM pg_temp.t459_dep(v_op, 15000, '2');
   v_p := pg_temp.t459_parte(v_d, 1, 'zelle', 15000);
   PERFORM pg_temp.t459_dato(v_d, v_p, 'zelle_cuenta', 'q5@example.com');
+  PERFORM pg_temp.t459_dato(v_d, v_p, 'nombre', 'Titular Q');
   PERFORM pg_temp.t459_total(v_d, 15000);
 
   PERFORM public._cerebro_borrador_asignar_total(v_d);
@@ -170,8 +175,10 @@ BEGIN
   PERFORM pg_temp.t459_dep(v_op, 65000, '3');
   v_p1 := pg_temp.t459_parte(v_d, 1, 'zelle', 13000);
   PERFORM pg_temp.t459_dato(v_d, v_p1, 'zelle_cuenta', 'q6@example.com');
+  PERFORM pg_temp.t459_dato(v_d, v_p1, 'nombre', 'Titular Q');
   v_p2 := pg_temp.t459_parte(v_d, 2, 'zelle', 26000);
   PERFORM pg_temp.t459_dato(v_d, v_p2, 'zelle_cuenta', 'q7@example.com');
+  PERFORM pg_temp.t459_dato(v_d, v_p2, 'nombre', 'Titular Q');
   PERFORM pg_temp.t459_total(v_d, 26000);
 
   PERFORM public._cerebro_borrador_asignar_total(v_d);
@@ -200,8 +207,10 @@ BEGIN
   PERFORM pg_temp.t459_dep(v_op, 65000, '4');
   v_p1 := pg_temp.t459_parte(v_d, 1, 'zelle', 39000);
   PERFORM pg_temp.t459_dato(v_d, v_p1, 'zelle_cuenta', 'q8@example.com');
+  PERFORM pg_temp.t459_dato(v_d, v_p1, 'nombre', 'Titular Q');
   v_p2 := pg_temp.t459_parte(v_d, 2, 'zelle', 26000);
   PERFORM pg_temp.t459_dato(v_d, v_p2, 'zelle_cuenta', 'q9@example.com');
+  PERFORM pg_temp.t459_dato(v_d, v_p2, 'nombre', 'Titular Q');
   PERFORM pg_temp.t459_total(v_d, 65000);
 
   PERFORM public._cerebro_borrador_asignar_total(v_d);
@@ -226,6 +235,7 @@ BEGIN
   PERFORM pg_temp.t459_dep(v_op, 65000, '5');
   v_p1 := pg_temp.t459_parte(v_d, 1, 'zelle', 39000);
   PERFORM pg_temp.t459_dato(v_d, v_p1, 'zelle_cuenta', 'qa@example.com');
+  PERFORM pg_temp.t459_dato(v_d, v_p1, 'nombre', 'Titular Qa');
   v_p2 := pg_temp.t459_parte(v_d, 2, 'zelle', 26000);
   -- v_p2 has no zelle_cuenta on purpose: the draft is incomplete.
   PERFORM pg_temp.t459_total(v_d, 26000);
@@ -249,6 +259,7 @@ BEGIN
   v_ev := pg_temp.t459_event(v_conv, 'cliente459a@example.com 55 USD', 'wamid.459.6a');
   PERFORM pg_temp.t459_ingest(v_conv, jsonb_build_array(
     pg_temp.t459_item(v_ev, 'wamid.459.6a', 0, 'zelle_cuenta', 'cliente459a@example.com'),
+    pg_temp.t459_item(v_ev, 'wamid.459.6a', 0, 'zelle_nombre', 'Titular Clientea'),
     pg_temp.t459_item(v_ev, 'wamid.459.6a', 1, 'monto', '55', 'USD')), 'exec459-6a');
   v_ev := pg_temp.t459_event(v_conv, '9200000000005901 10000 en tarjetas', 'wamid.459.6b');
   PERFORM pg_temp.t459_ingest(v_conv, jsonb_build_array(

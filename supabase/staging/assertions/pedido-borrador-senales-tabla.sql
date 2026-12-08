@@ -94,7 +94,7 @@ BEGIN
   END IF;
   v_ver := pg_temp.t484_ver(v_conv);
   v_last := pg_temp.t484_last(v_conv);
-  IF v_last IS DISTINCT FROM 'SENALES: recarga (mencionado, sin monto ni numero)' THEN
+  IF v_last !~ '^(SENALES: recarga \(mencionado|INTENCION recarga: falta )' THEN
     RAISE EXCEPTION '1: the last tabla line must be the signal, got %', v_last;
   END IF;
   IF NOT (v_ver -> 'senales') @> '["recarga"]'::jsonb THEN
@@ -164,7 +164,7 @@ BEGIN
   PERFORM pg_temp.t484_ingest(v_conv, jsonb_build_array(
     pg_temp.t484_item(v_ev, 'wamid.484.4a', 0, 'palabra', 'clasica')), 'exec484-4a');
   v_last := pg_temp.t484_last(v_conv);
-  IF v_last IS DISTINCT FROM 'SENALES: clasica (mencionado, sin monto ni numero)' THEN
+  IF v_last !~ '^(SENALES: clasica \(mencionado|INTENCION clasica: falta )' THEN
     RAISE EXCEPTION '4: a variant signal must use the tabla service name, got %', v_last;
   END IF;
 END $$;

@@ -43,8 +43,10 @@ BEGIN
     RAISE EXCEPTION '1: a Zelle part without a name must not be complete, got %', v_c; END IF;
   IF NOT (v_c -> 'faltan') ? 'nombre' THEN
     RAISE EXCEPTION '1: faltan must name the missing holder name, got %', v_c; END IF;
-  IF public._cerebro_borrador_parte_datos_completos(v_p1) THEN
-    RAISE EXCEPTION '1: the deposit must not fill a Zelle part before its name'; END IF;
+  -- The name says who receives, not where the money goes: the deposit may
+  -- still fill an account-only Zelle part (473 rule unchanged).
+  IF NOT public._cerebro_borrador_parte_datos_completos(v_p1) THEN
+    RAISE EXCEPTION '1: the deposit must still be able to fill an account-only Zelle part'; END IF;
   v_mat := public._cerebro_borrador_partes_materializables(v_conv);
   SELECT count(*) INTO v_n FROM jsonb_array_elements(
     CASE WHEN jsonb_typeof(v_mat) = 'array' THEN v_mat ELSE coalesce(v_mat -> 'partes', '[]'::jsonb) END) x;

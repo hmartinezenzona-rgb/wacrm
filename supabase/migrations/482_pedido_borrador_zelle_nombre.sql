@@ -3,16 +3,21 @@
 --
 -- Defect: the customer wrote "Juan Pérez" / "Roberto Carlos" next to the two
 -- Zelle accounts, the extractor emitted no name, and the part was still
--- judged complete: _cerebro_borrador_parte_completa and
--- _cerebro_borrador_parte_datos_completos required only zelle_cuenta, so the
--- operation was written with two nameless Zelle recipients. The registrar_envio
--- contract always said Zelle = account AND name; the draft rules drifted from it.
+-- judged complete: _cerebro_borrador_parte_completa required only
+-- zelle_cuenta, so the operation was written with two nameless Zelle
+-- recipients. The registrar_envio contract always said Zelle = account AND
+-- name; the materialization rule drifted from it.
 --
--- Rule: a Zelle part is complete (materializable, and fillable by the deposit
--- remainder) only with a current, non-doubtful 'nombre'. A missing name now
--- appears in faltantes, so the agent asks for it instead of writing a
--- nameless recipient. Bodies are the live ones (staging = production md5
--- 19890e45 / a2e8161a); only the Zelle requirement changes.
+-- Rule: a Zelle part is complete (materializable) only with a current,
+-- non-doubtful 'nombre'. A missing name appears in faltantes, so the agent
+-- asks for it instead of writing a nameless recipient.
+--
+-- Deliberately NOT changed: _cerebro_borrador_parte_datos_completos (473),
+-- which decides whether the deposit remainder may fill a part. The name says
+-- who receives the money, not where it goes: holding the deposit until the
+-- name arrives would lose the amount on historical cases whose name came
+-- from an image or an admin (gate cases 02, 05, 06). Body is the live one
+-- (staging = production md5 19890e45); only the Zelle requirement changes.
 --
 -- Rollback: ROLLBACK-482-pedido-borrador-zelle-nombre.sql
 
@@ -126,59 +131,3 @@ BEGIN
 END $function$;
 REVOKE ALL ON FUNCTION public._cerebro_borrador_parte_completa(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._cerebro_borrador_parte_completa(uuid) TO service_role;
-
-CREATE OR REPLACE FUNCTION public._cerebro_borrador_parte_datos_completos(p_parte uuid)
- RETURNS boolean
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-DECLARE
-  v_p public.cerebro_borrador_parte%ROWTYPE;
-  v_req text[]; v_campo text; v_n int; v_tipo text;
-BEGIN
-  SELECT * INTO v_p FROM public.cerebro_borrador_parte WHERE id = p_parte;
-  IF NOT FOUND OR v_p.servicio IS NULL THEN
-    RETURN false;
-  END IF;
-  v_req := CASE v_p.servicio
-             WHEN 'cuban_card' THEN ARRAY['tarjeta','celular']
-             WHEN 'clasica' THEN ARRAY['tarjeta','celular']
-             WHEN 'tropical' THEN ARRAY['tarjeta','celular']
-             WHEN 'zelle' THEN ARRAY['zelle_cuenta','nombre']   -- (482) the holder name
-             WHEN 'efectivo_usd' THEN ARRAY['celular','direccion']
-             WHEN 'mexico' THEN ARRAY['tipo_mexico']
-             ELSE ARRAY[]::text[] END;
-  FOREACH v_campo IN ARRAY v_req LOOP
-    IF NOT EXISTS (SELECT 1 FROM public.cerebro_borrador_dato d
-                    WHERE d.parte_id = p_parte AND d.campo = v_campo
-                      AND d.reemplazado_en IS NULL AND d.estado <> 'doubtful') THEN
-      RETURN false;
-    END IF;
-  END LOOP;
-  IF v_p.servicio = 'mexico' THEN
-    SELECT lower(btrim(d.valor)) INTO v_tipo
-      FROM public.cerebro_borrador_dato d
-     WHERE d.parte_id = p_parte AND d.campo = 'tipo_mexico'
-       AND d.reemplazado_en IS NULL AND d.estado <> 'doubtful'
-     ORDER BY d.id DESC LIMIT 1;
-    IF v_tipo = 'cuenta' AND NOT EXISTS (
-          SELECT 1 FROM public.cerebro_borrador_dato d
-           WHERE d.parte_id = p_parte AND d.campo = 'clabe'
-             AND d.reemplazado_en IS NULL AND d.estado <> 'doubtful') THEN
-      RETURN false;
-    END IF;
-  END IF;
-  IF v_p.servicio IN ('recarga', 'saldo') THEN
-    SELECT count(*) INTO v_n
-      FROM public.cerebro_borrador_dato d
-     WHERE d.parte_id = p_parte AND d.campo = 'numero_recarga'
-       AND d.reemplazado_en IS NULL AND d.estado <> 'doubtful';
-    IF v_n < 1 THEN
-      RETURN false;
-    END IF;
-  END IF;
-  RETURN true;
-END $function$;
-REVOKE ALL ON FUNCTION public._cerebro_borrador_parte_datos_completos(uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public._cerebro_borrador_parte_datos_completos(uuid) TO service_role;

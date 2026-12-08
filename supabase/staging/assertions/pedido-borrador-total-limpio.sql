@@ -86,17 +86,15 @@ BEGIN
   END IF;
 
   -- cliente1 with its real 50; cliente2 with the contact template's 100/50.
-  v_ev := pg_temp.t458_event(v_conv, 'cliente458a@example.com Titular Clientea 50', 'wamid.458.1b');
+  v_ev := pg_temp.t458_event(v_conv, 'cliente458a@example.com 50', 'wamid.458.1b');
   PERFORM pg_temp.t458_ingest(v_conv, jsonb_build_array(
     pg_temp.t458_item(v_ev, 'wamid.458.1b', 0, 'zelle_cuenta', 'cliente458a@example.com'),
-    pg_temp.t458_item(v_ev, 'wamid.458.1b', 0, 'zelle_nombre', 'Titular Clientea'),
     pg_temp.t458_item(v_ev, 'wamid.458.1b', 1, 'monto', '50')), 'exec458-1b');
   v_ev := pg_temp.t458_event(v_conv,
-            'Cuenta zelle cliente458b@example.com Titular Clienteb solo envios de 100 en adelante 50',
+            'Cuenta zelle cliente458b@example.com solo envios de 100 en adelante 50',
             'wamid.458.1c');
   v_res := pg_temp.t458_ingest(v_conv, jsonb_build_array(
     pg_temp.t458_item(v_ev, 'wamid.458.1c', 0, 'zelle_cuenta', 'cliente458b@example.com'),
-    pg_temp.t458_item(v_ev, 'wamid.458.1c', 0, 'zelle_nombre', 'Titular Clienteb'),
     pg_temp.t458_item(v_ev, 'wamid.458.1c', 1, 'monto', '100'),
     pg_temp.t458_item(v_ev, 'wamid.458.1c', 2, 'monto', '50')), 'exec458-1c');
 
@@ -162,12 +160,10 @@ BEGIN
   v_ev := pg_temp.t458_event(v_conv, '200 USD', 'wamid.458.3a');
   PERFORM pg_temp.t458_ingest(v_conv, jsonb_build_array(
     pg_temp.t458_item(v_ev, 'wamid.458.3a', 0, 'monto', '200', 'USD')), 'exec458-3a');
-  v_ev := pg_temp.t458_event(v_conv, 'cuenta cliente458c@example.com Titular Clientec cliente458d@example.com Titular Cliented', 'wamid.458.3b');
+  v_ev := pg_temp.t458_event(v_conv, 'cuenta cliente458c@example.com cliente458d@example.com', 'wamid.458.3b');
   PERFORM pg_temp.t458_ingest(v_conv, jsonb_build_array(
     pg_temp.t458_item(v_ev, 'wamid.458.3b', 0, 'zelle_cuenta', 'cliente458c@example.com'),
-    pg_temp.t458_item(v_ev, 'wamid.458.3b', 0, 'zelle_nombre', 'Titular Clientec'),
-    pg_temp.t458_item(v_ev, 'wamid.458.3b', 1, 'zelle_cuenta', 'cliente458d@example.com'),
-    pg_temp.t458_item(v_ev, 'wamid.458.3b', 1, 'zelle_nombre', 'Titular Cliented')), 'exec458-3b');
+    pg_temp.t458_item(v_ev, 'wamid.458.3b', 1, 'zelle_cuenta', 'cliente458d@example.com')), 'exec458-3b');
   SELECT total_gyd INTO v_total FROM cerebro_borrador WHERE conversation_id = v_conv AND estado = 'open';
   IF v_total IS DISTINCT FROM 52000 THEN
     RAISE EXCEPTION '3: with two free parts the total must stay, got %', v_total;
@@ -183,10 +179,9 @@ BEGIN
     FROM whatsapp_config w JOIN profiles p ON p.account_id = w.account_id
    ORDER BY (p.account_role = 'owner') DESC LIMIT 1;
   v_conv := pg_temp.t458_conv(v_user, v_acc, '59904580004');
-  v_ev := pg_temp.t458_event(v_conv, 'cliente458e@example.com Titular Clientee 55 USD', 'wamid.458.4a');
+  v_ev := pg_temp.t458_event(v_conv, 'cliente458e@example.com 55 USD', 'wamid.458.4a');
   PERFORM pg_temp.t458_ingest(v_conv, jsonb_build_array(
     pg_temp.t458_item(v_ev, 'wamid.458.4a', 0, 'zelle_cuenta', 'cliente458e@example.com'),
-    pg_temp.t458_item(v_ev, 'wamid.458.4a', 0, 'zelle_nombre', 'Titular Clientee'),
     pg_temp.t458_item(v_ev, 'wamid.458.4a', 1, 'monto', '55', 'USD')), 'exec458-4a');
   v_ev := pg_temp.t458_event(v_conv, '9200000000005801 10000 en tarjetas', 'wamid.458.4b');
   PERFORM pg_temp.t458_ingest(v_conv, jsonb_build_array(

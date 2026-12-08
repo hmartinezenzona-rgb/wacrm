@@ -94,7 +94,6 @@ BEGIN
   INSERT INTO cerebro_borrador (conversation_id) VALUES (v_conv) RETURNING id INTO v_d;
   v_p := pg_temp.t446_parte(v_d, 1, 'zelle', NULL);
   PERFORM pg_temp.t446_dato(v_d, v_p, 'zelle_cuenta', 'cliente446a@example.com');
-  PERFORM pg_temp.t446_dato(v_d, v_p, 'nombre', 'Titular Clientea');
   v_op := pg_temp.t446_op(v_conv, v_dep_amt);
   PERFORM pg_temp.t446_dep(v_op, v_dep_amt, 'A');
 
@@ -151,7 +150,6 @@ BEGIN
   INSERT INTO cerebro_borrador (conversation_id) VALUES (v_conv) RETURNING id INTO v_d;
   v_p := pg_temp.t446_parte(v_d, 1, 'zelle', NULL);
   PERFORM pg_temp.t446_dato(v_d, v_p, 'zelle_cuenta', 'cliente446b@example.com');
-  PERFORM pg_temp.t446_dato(v_d, v_p, 'nombre', 'Titular Clienteb');
   v_op := pg_temp.t446_op(v_conv, v_dep_amt);
   PERFORM pg_temp.t446_dep(v_op, v_dep_amt, 'B');
 
@@ -220,7 +218,6 @@ BEGIN
   INSERT INTO cerebro_borrador (conversation_id) VALUES (v_conv) RETURNING id INTO v_d;
   v_p := pg_temp.t446_parte(v_d, 1, 'zelle', v_cust, 'customer');
   PERFORM pg_temp.t446_dato(v_d, v_p, 'zelle_cuenta', 'cliente446d@example.com');
-  PERFORM pg_temp.t446_dato(v_d, v_p, 'nombre', 'Titular Cliented');
   v_op := pg_temp.t446_op(v_conv, v_dep_amt);
   PERFORM pg_temp.t446_dep(v_op, v_dep_amt, 'D');
 
@@ -264,7 +261,6 @@ BEGIN
   INSERT INTO cerebro_borrador (conversation_id) VALUES (v_conv) RETURNING id INTO v_d;
   v_p := pg_temp.t446_parte(v_d, 1, 'zelle', NULL);
   PERFORM pg_temp.t446_dato(v_d, v_p, 'zelle_cuenta', 'cliente446e@example.com');
-  PERFORM pg_temp.t446_dato(v_d, v_p, 'nombre', 'Titular Clientee');
   v_op := pg_temp.t446_op(v_conv, v_dep_amt);
   PERFORM pg_temp.t446_dep(v_op, v_dep_amt, 'E');
 
@@ -305,14 +301,12 @@ BEGIN
    ORDER BY (p.account_role = 'owner') DESC LIMIT 1;
 
   v_conv := pg_temp.t446_conv(v_user, v_acc, '59904417006');
-  v_ev := pg_temp.t446_event(v_conv, 'mi cuenta zelle es cliente446f@example.com a nombre de Titular Clientef', 'wamid.446.f');
+  v_ev := pg_temp.t446_event(v_conv, 'mi cuenta zelle es cliente446f@example.com', 'wamid.446.f');
   v_op := pg_temp.t446_op(v_conv, v_dep_amt);
   PERFORM pg_temp.t446_dep(v_op, v_dep_amt, 'F');
   v_items := jsonb_build_array(
     jsonb_build_object('evento_id', v_ev, 'wamid', 'wamid.446.f', 'ts', now(), 'orden', 0,
-                       'origen', 'text', 'tipo', 'zelle_cuenta', 'valor', 'cliente446f@example.com'),
-                       jsonb_build_object('evento_id', v_ev, 'wamid', 'wamid.446.f', 'ts', now(), 'orden', 1,
-                       'origen', 'text', 'tipo', 'zelle_nombre', 'valor', 'Titular Clientef'));
+                       'origen', 'text', 'tipo', 'zelle_cuenta', 'valor', 'cliente446f@example.com'));
 
   v_res := public.cerebro_borrador_ingerir(v_conv, v_items, 'exec446f');
   IF jsonb_array_length(coalesce(v_res -> 'rechazados', '[]'::jsonb)) > 0 THEN

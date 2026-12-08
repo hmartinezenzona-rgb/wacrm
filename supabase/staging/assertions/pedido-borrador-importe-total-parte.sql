@@ -105,12 +105,10 @@ CREATE FUNCTION pg_temp.t447_ingest_zelle(p_conv uuid, p_cuenta text, p_wamid te
 LANGUAGE plpgsql AS $f$
 DECLARE v_ev bigint;
 BEGIN
-  v_ev := pg_temp.t447_event(p_conv, 'mi cuenta zelle es ' || p_cuenta || ' a nombre de Titular Prueba', p_wamid);
+  v_ev := pg_temp.t447_event(p_conv, 'mi cuenta zelle es ' || p_cuenta, p_wamid);
   RETURN public.cerebro_borrador_ingerir(p_conv,
     jsonb_build_array(jsonb_build_object('evento_id', v_ev, 'wamid', p_wamid, 'ts', now(), 'orden', 0,
-                                         'origen', 'text', 'tipo', 'zelle_cuenta', 'valor', p_cuenta),
-                       jsonb_build_object('evento_id', v_ev, 'wamid', p_wamid, 'ts', now(), 'orden', 1,
-                       'origen', 'text', 'tipo', 'zelle_nombre', 'valor', 'Titular Prueba')),
+                                         'origen', 'text', 'tipo', 'zelle_cuenta', 'valor', p_cuenta)),
     'exec447-zelle-' || p_wamid);
 END $f$;
 
@@ -230,7 +228,6 @@ BEGIN
   v_d := pg_temp.t447_draft(v_conv);
   v_p := pg_temp.t447_parte(v_d, 1, 'zelle', NULL);
   PERFORM pg_temp.t447_dato(v_d, v_p, 'zelle_cuenta', 'cliente447c@example.com');
-  PERFORM pg_temp.t447_dato(v_d, v_p, 'nombre', 'Titular Clientec');
   v_op := pg_temp.t447_op(v_conv, v_dep_amt);
   PERFORM pg_temp.t447_dep(v_op, v_dep_amt, '3');
 
@@ -315,7 +312,6 @@ BEGIN
   v_d := pg_temp.t447_draft(v_conv);
   v_p := pg_temp.t447_parte(v_d, 1, 'zelle', v_cust, 'customer');
   PERFORM pg_temp.t447_dato(v_d, v_p, 'zelle_cuenta', 'cliente447d@example.com');
-  PERFORM pg_temp.t447_dato(v_d, v_p, 'nombre', 'Titular Cliented');
   v_op := pg_temp.t447_op(v_conv, v_dep_amt);
   PERFORM pg_temp.t447_dep(v_op, v_dep_amt, '4');
 

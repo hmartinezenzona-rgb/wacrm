@@ -8,8 +8,8 @@ BEGIN;
 --   A  one saldo part: 1,000 GYD and one Cuban mobile -> ok, the
 --      operation is service_type saldo and the number is a 'recarga'
 --      recipient (the 2026-12-02 shape, conversation bce2fd6b).
---   B  a saldo part with two numbers -> refused (one number receives
---      every package).
+--   B  a saldo part with two numbers -> accepted, both registered on the
+--      same operation (467: a saldo part may carry several mobiles).
 --   C  a saldo part with a card -> refused (saldo never takes a card).
 --   D  1,500 GYD -> refused (not a whole multiple of the package price).
 -- =====================================================================
@@ -70,16 +70,20 @@ BEGIN
   PERFORM pg_temp.t435_chk(v_n = 1 AND v_phone = '51731343',
                            'A one recarga recipient 51731343 (got ' || coalesce(v_n::text,'null') || '/' || coalesce(v_phone,'null') || ')');
 
-  -- B: two numbers are refused.
+  -- B: two numbers are accepted and both registered on the same operation (467).
   SELECT acc, usr, contact, conv INTO c_acc, c_usr, c_ct, c_conv FROM pg_temp.t435_conv(2);
-  PERFORM cerebro_declarar_servicio(c_conv, 'saldo', 'agent:test435', 1000);
+  PERFORM cerebro_declarar_servicio(c_conv, 'saldo', 'agent:test435', 2000);
   v_res := cerebro_registrar_envio(c_conv,
              jsonb_build_object('partes', jsonb_build_array(
-               jsonb_build_object('servicio','saldo','monto_gyd',1000,
+               jsonb_build_object('servicio','saldo','monto_gyd',2000,
                                   'numeros_recarga', jsonb_build_array('51731343','51731344')))),
              'agent:test435', 'exec435b');
-  PERFORM pg_temp.t435_chk(NOT coalesce((v_res ->> 'ok')::boolean, true), 'B two numbers refused (' || coalesce(v_res::text,'null') || ')');
-  PERFORM pg_temp.t435_chk(lower((v_res ->> 'faltantes')::text) LIKE '%un solo numero%', 'B names the single number');
+  PERFORM pg_temp.t435_chk(coalesce((v_res ->> 'ok')::boolean, false), 'B two numbers accepted (' || coalesce(v_res::text,'null') || ')');
+  SELECT count(*), string_agg(b.phone, ',' ORDER BY b.phone) INTO v_n, v_phone
+    FROM remittance_beneficiaries b JOIN remittance_operations o ON o.id = b.operation_id
+   WHERE o.conversation_id = c_conv AND b.status = 'vigente' AND b.beneficiary_type = 'recarga';
+  PERFORM pg_temp.t435_chk(v_n = 2 AND v_phone = '51731343,51731344',
+                           'B both numbers registered (got ' || coalesce(v_n::text,'null') || '/' || coalesce(v_phone,'null') || ')');
 
   -- C: a card is refused.
   SELECT acc, usr, contact, conv INTO c_acc, c_usr, c_ct, c_conv FROM pg_temp.t435_conv(3);

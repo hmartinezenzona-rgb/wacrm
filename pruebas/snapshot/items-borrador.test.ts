@@ -678,7 +678,7 @@ describe('WU15.8 - default vocabulary recognises card-variant services', () => {
   });
 });
 
-describe('WU15.9 - Zelle holder name in its own message, anchored by an adjacent account', () => {
+describe('WU15.9 - Zelle holder name in its own message, held pending for the ingest', () => {
   // Production canary 2026-12-08: one WhatsApp message per datum, so the holder name never shares
   // a message with its account and the same-message rules never fire.
   const nombres = (items: ReturnType<typeof itemsBorrador>) =>
@@ -758,29 +758,42 @@ describe('WU15.9 - Zelle holder name in its own message, anchored by an adjacent
     }
   });
 
-  it('does not capture a bare name that is not next to a Zelle account', () => {
+  it('captures a bare name with no account in its batch so the ingest can pair it later', () => {
+    // Katia: the name arrives at 17:23 and the Zelle phone at 17:26, in another burst. The
+    // extractor cannot see the account, so it emits the form-validated name and the ingest holds
+    // it pending until the account arrives (design Revision 32 / 485).
+    expect(nombres(itemsBorrador([texto(1, 'Katia Rodríguez')]))).toMatchObject([
+      { tipo: 'zelle_nombre', valor: 'Katia Rodríguez', origen: 'text' },
+    ]);
+  });
+
+  it('captures a bare name even when no account is in the batch', () => {
+    // 485: the name is form-validated data; the ingest holds it pending and pairs it later. The
+    // Zelle account may arrive in another burst (Katia), so adjacency is no longer required.
     const conTarjeta = itemsBorrador([
       texto(1, 'Roberto Carlos'),
       texto(2, '9200 0000 0000 0001'),
     ]);
-    expect(nombres(conTarjeta)).toEqual([]);
+    expect(nombres(conTarjeta)).toMatchObject([{ valor: 'Roberto Carlos' }]);
 
     const conMovil = itemsBorrador([
       texto(1, '59900001'),
       texto(2, 'Roberto Carlos'),
     ]);
-    expect(nombres(conMovil)).toEqual([]);
+    expect(nombres(conMovil)).toMatchObject([{ valor: 'Roberto Carlos' }]);
 
-    expect(nombres(itemsBorrador([texto(1, 'Roberto Carlos')]))).toEqual([]);
+    expect(
+      nombres(itemsBorrador([texto(1, 'Roberto Carlos')]))
+    ).toMatchObject([{ valor: 'Roberto Carlos' }]);
   });
 
-  it('does not capture a name two messages away from the account', () => {
+  it('captures a name even two messages away from the account', () => {
     const items = itemsBorrador([
       texto(1, 'Roberto Carlos'),
       texto(2, 'gracias'),
       texto(3, 'Roberto@gmail.com'),
     ]);
-    expect(nombres(items)).toEqual([]);
+    expect(nombres(items)).toMatchObject([{ valor: 'Roberto Carlos' }]);
   });
 
   it('does not treat digits, e-mails, punctuation or a single word as a name', () => {
@@ -927,13 +940,13 @@ describe('WU15.10 - holder name cleanup', () => {
     }
   });
 
-  it('accepts a lowercase surname in the same-message text rules', () => {
+  it('accepts a lowercase surname and holds a bare name pending', () => {
     expect(
       nombres(itemsBorrador([texto(1, 'mi zelle 210 325 8809 Yolanda perez')]))
     ).toMatchObject([{ valor: 'Yolanda perez' }]);
     expect(
       nombres(itemsBorrador([texto(1, 'Yolanda perez')]))
-    ).toEqual([]);
+    ).toMatchObject([{ valor: 'Yolanda perez' }]);
     expect(
       nombres(
         itemsBorrador([texto(1, 'Yolanda perez'), texto(2, '3055550142')])

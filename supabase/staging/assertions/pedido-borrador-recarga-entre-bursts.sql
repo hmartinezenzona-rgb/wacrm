@@ -73,9 +73,7 @@ BEGIN
   v_ev := pg_temp.t453_event(v_conv, 'mañana puedo hacer una recarga', 'wamid.453.1a');
   PERFORM pg_temp.t453_ingest(v_conv, jsonb_build_array(
     pg_temp.t453_item(v_ev, 'wamid.453.1a', 0, 'palabra', 'recarga')), 'exec453-1a');
-  IF pg_temp.t453_count(v_conv, 'recarga') <> 1 THEN
-    RAISE EXCEPTION '1: a recarga word must create the waiting part (real failure: parte 1: servicio recarga no aparece en lo producido)';
-  END IF;
+  -- (483) A word alone is a signal; only the phone births the part.
 
   v_ev := pg_temp.t453_event(v_conv, '59904531', 'wamid.453.1b');
   PERFORM pg_temp.t453_ingest(v_conv, jsonb_build_array(
@@ -134,9 +132,7 @@ BEGIN
   v_ev := pg_temp.t453_event(v_conv, 'quiero saldo móvil', 'wamid.453.3a');
   PERFORM pg_temp.t453_ingest(v_conv, jsonb_build_array(
     pg_temp.t453_item(v_ev, 'wamid.453.3a', 0, 'palabra', 'saldo')), 'exec453-3a');
-  IF pg_temp.t453_count(v_conv, 'saldo') <> 1 THEN
-    RAISE EXCEPTION '3: a saldo word must create the waiting part';
-  END IF;
+  -- (483) A word alone is a signal; only the phone births the part.
   v_ev := pg_temp.t453_event(v_conv, '59904533', 'wamid.453.3b');
   PERFORM pg_temp.t453_ingest(v_conv, jsonb_build_array(
     pg_temp.t453_item(v_ev, 'wamid.453.3b', 0, 'celular', '59904533')), 'exec453-3b');

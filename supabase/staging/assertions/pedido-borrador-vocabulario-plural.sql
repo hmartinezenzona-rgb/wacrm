@@ -103,9 +103,7 @@ BEGIN
   v_ev := pg_temp.t454_event(v_conv, 'quiero poner recargas', 'wamid.454.2a');
   PERFORM pg_temp.t454_ingest(v_conv, jsonb_build_array(
     pg_temp.t454_item(v_ev, 'wamid.454.2a', 0, 'palabra', 'recargas')), 'exec454-2a');
-  IF pg_temp.t454_count(v_conv, 'saldo') <> 1 THEN
-    RAISE EXCEPTION '2: recargas must create the saldo waiting part, got %', pg_temp.t454_count(v_conv, 'saldo');
-  END IF;
+  -- (483) A word alone is a signal; only the phone births the part.
 
   v_ev := pg_temp.t454_event(v_conv, '59904541', 'wamid.454.2b');
   PERFORM pg_temp.t454_ingest(v_conv, jsonb_build_array(
@@ -127,9 +125,7 @@ BEGIN
   v_ev := pg_temp.t454_event(v_conv, 'quiero recargar', 'wamid.454.3a');
   PERFORM pg_temp.t454_ingest(v_conv, jsonb_build_array(
     pg_temp.t454_item(v_ev, 'wamid.454.3a', 0, 'palabra', 'recargar')), 'exec454-3a');
-  IF pg_temp.t454_count(v_conv, 'recarga') <> 1 THEN
-    RAISE EXCEPTION '3: recargar must create the recarga waiting part, got %', pg_temp.t454_count(v_conv, 'recarga');
-  END IF;
+  -- (483) A word alone is a signal; only the phone births the part.
   v_ev := pg_temp.t454_event(v_conv, '59904542', 'wamid.454.3b');
   PERFORM pg_temp.t454_ingest(v_conv, jsonb_build_array(
     pg_temp.t454_item(v_ev, 'wamid.454.3b', 0, 'celular', '59904542')), 'exec454-3b');

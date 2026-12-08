@@ -147,13 +147,11 @@ BEGIN
    WHERE b.conversation_id=v_conv AND p.estado='active';
   SELECT count(*) INTO v_datos FROM cerebro_borrador_dato d JOIN cerebro_borrador b ON b.id=d.borrador_id
    WHERE b.conversation_id=v_conv AND d.campo IN ('tarjeta','celular') AND d.reemplazado_en IS NULL;
-  v_serv := pg_temp.t461_servicio(v_conv, 1);
   IF v_datos <> 0 THEN
     RAISE EXCEPTION '4: a variant word alone must not create a named datum part, got % datum(s)', v_datos;
   END IF;
-  IF v_n <> 1 OR v_serv IS DISTINCT FROM 'clasica' THEN
-    RAISE EXCEPTION '4: the word alone must leave one waiting intent part, got % part(s), first %', v_n, v_serv;
-  END IF;
+  -- (483) The word alone is a signal, not a part; the new assertion
+  -- pedido-borrador-palabra-senal covers that rule.
 END $$;
 
 -- ── §5: a second card after the intent was consumed stays cuban_card ────────

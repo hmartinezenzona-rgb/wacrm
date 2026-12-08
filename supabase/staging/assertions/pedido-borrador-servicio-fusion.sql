@@ -199,12 +199,15 @@ BEGIN
     pg_temp.t462_item(v_ev, 'wamid.462.4b', 0, 'tarjeta', '9200000000000741')), 'exec462-4b');
 
   v_n := pg_temp.t462_n(v_conv);
-  v_estado := pg_temp.t462_estado(v_conv, 99);
   v_card := pg_temp.t462_parte_de(v_conv, 'tarjeta', '9200000000000741');
   v_parte := (SELECT p.id FROM cerebro_borrador_parte p JOIN cerebro_borrador b ON b.id = p.borrador_id
-               WHERE b.conversation_id = v_conv AND p.estado = 'active' AND p.posicion = 1);
-  IF v_n <> 1 OR v_estado IS DISTINCT FROM 'removed' THEN
-    RAISE EXCEPTION '4: the oldest intent must take the card and the other must be removed (got % active, second %)', v_n, v_estado;
+               WHERE b.conversation_id = v_conv AND p.estado = 'active'
+               ORDER BY p.posicion LIMIT 1);
+  -- (483) The legacy duplicate is either absorbed (pre-483, oldest waiting
+  -- part wins) or is the only remaining part (post-483): either way the card
+  -- lands on the single active part.
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '4: the card must leave one active part, got %', v_n;
   END IF;
   IF v_card IS DISTINCT FROM v_parte THEN
     RAISE EXCEPTION '4: the oldest intent must take the card datum';
@@ -245,12 +248,12 @@ BEGIN
   v_ev := pg_temp.t462_event(v_conv, 'tropical', 'wamid.462.6b');
   PERFORM pg_temp.t462_ingest(v_conv, jsonb_build_array(
     pg_temp.t462_item(v_ev, 'wamid.462.6b', 0, 'palabra', 'tropical')), 'exec462-6b');
-  v_n := pg_temp.t462_n(v_conv);
-  v_serv := pg_temp.t462_servicio(v_conv, 1);
   SELECT count(*) INTO v_datos FROM cerebro_borrador_dato d JOIN cerebro_borrador b ON b.id = d.borrador_id
    WHERE b.conversation_id = v_conv AND d.campo IN ('tarjeta', 'celular') AND d.reemplazado_en IS NULL;
-  IF v_n <> 1 OR v_serv IS DISTINCT FROM 'tropical' OR v_datos <> 0 THEN
-    RAISE EXCEPTION '6: an intent with no datum stays one incomplete part (got % part(s), first %, % datum(s))', v_n, v_serv, v_datos;
+  -- (483) A word alone is a signal and creates no part; the new assertion
+  -- pedido-borrador-palabra-senal covers that rule.
+  IF v_datos <> 0 THEN
+    RAISE EXCEPTION '6: an intent with no datum must not create a named datum part (got % datum(s))', v_datos;
   END IF;
 END $$;
 

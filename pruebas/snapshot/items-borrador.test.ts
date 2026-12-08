@@ -677,3 +677,151 @@ describe('WU15.8 - default vocabulary recognises card-variant services', () => {
     }
   });
 });
+
+describe('WU15.9 - Zelle holder name in its own message, anchored by an adjacent account', () => {
+  // Production canary 2026-12-08: one WhatsApp message per datum, so the holder name never shares
+  // a message with its account and the same-message rules never fire.
+  const nombres = (items: ReturnType<typeof itemsBorrador>) =>
+    items.filter((i) => i.tipo === 'zelle_nombre');
+
+  it('captures the exact canary burst: two names paired with two accounts, in order', () => {
+    const items = itemsBorrador([
+      texto(1, 'Quiero enviar 100 usd'),
+      texto(2, 'Por zelle'),
+      texto(3, 'A dos cuentas'),
+      texto(4, 'Juan Pérez'),
+      texto(5, 'Juan@gmail.com'),
+      texto(6, 'Roberto Carlos'),
+      texto(7, 'Roberto@gmail.com'),
+    ]);
+
+    expect(
+      items
+        .filter((i) => i.tipo === 'zelle_nombre' || i.tipo === 'zelle_cuenta')
+        .map((i) => [i.tipo, i.valor, i.evento_id])
+    ).toEqual([
+      ['zelle_nombre', 'Juan Pérez', 4],
+      ['zelle_cuenta', 'juan@gmail.com', 5],
+      ['zelle_nombre', 'Roberto Carlos', 6],
+      ['zelle_cuenta', 'roberto@gmail.com', 7],
+    ]);
+    expect(items.filter((i) => i.tipo === 'monto')).toMatchObject([
+      { valor: '100', moneda: 'USD' },
+    ]);
+  });
+
+  it('captures the name when it comes in the message after the account', () => {
+    const items = itemsBorrador([
+      texto(1, 'Juan@gmail.com'),
+      texto(2, 'Juan Pérez'),
+      texto(3, '305 555 0123'),
+      texto(4, 'Roberto Carlos'),
+    ]);
+    expect(nombres(items).map((i) => [i.valor, i.evento_id, i.wamid])).toEqual([
+      ['Juan Pérez', 2, 'w-2'],
+      ['Roberto Carlos', 4, 'w-4'],
+    ]);
+    expect(nombres(items).every((i) => i.origen === 'text')).toBe(true);
+  });
+
+  it('keeps each name at its own message position in the item stream', () => {
+    const items = itemsBorrador([
+      texto(1, 'Juan Pérez'),
+      texto(2, 'Juan@gmail.com'),
+    ]);
+    expect(items.map((i) => [i.tipo, i.evento_id])).toEqual([
+      ['zelle_nombre', 1],
+      ['zelle_cuenta', 2],
+    ]);
+    expect(items[0]).toMatchObject({ orden: 0, ts: '2026-12-03T10:00:01Z' });
+  });
+
+  it('never captures a greeting, filler or Zelle word next to an account', () => {
+    for (const frase of [
+      'Hola Buenas',
+      'Buenas Tardes',
+      'Por Zelle',
+      'Para Zelle',
+      'A Dos Cuentas',
+      'Muchas Gracias',
+      'Ok Listo',
+      'Si Dale',
+      'Perfecto Gracias',
+      'Zelle Cuenta',
+      'Hola Roberto Carlos',
+    ]) {
+      const items = itemsBorrador([
+        texto(1, frase),
+        texto(2, 'Roberto@gmail.com'),
+      ]);
+      expect({ frase, n: nombres(items) }).toEqual({ frase, n: [] });
+    }
+  });
+
+  it('does not capture a bare name that is not next to a Zelle account', () => {
+    const conTarjeta = itemsBorrador([
+      texto(1, 'Roberto Carlos'),
+      texto(2, '9200 0000 0000 0001'),
+    ]);
+    expect(nombres(conTarjeta)).toEqual([]);
+
+    const conMovil = itemsBorrador([
+      texto(1, '59900001'),
+      texto(2, 'Roberto Carlos'),
+    ]);
+    expect(nombres(conMovil)).toEqual([]);
+
+    expect(nombres(itemsBorrador([texto(1, 'Roberto Carlos')]))).toEqual([]);
+  });
+
+  it('does not capture a name two messages away from the account', () => {
+    const items = itemsBorrador([
+      texto(1, 'Roberto Carlos'),
+      texto(2, 'gracias'),
+      texto(3, 'Roberto@gmail.com'),
+    ]);
+    expect(nombres(items)).toEqual([]);
+  });
+
+  it('does not treat digits, e-mails, punctuation or a single word as a name', () => {
+    for (const frase of [
+      'Roberto',
+      'Roberto Carlos 2',
+      'Roberto, Carlos',
+      'roberto carlos',
+      'Roberto Carlos!',
+      'Uno Dos Tres Cuatro Cinco Seis',
+    ]) {
+      const items = itemsBorrador([
+        texto(1, frase),
+        texto(2, 'Roberto@gmail.com'),
+      ]);
+      expect({ frase, n: nombres(items) }).toEqual({ frase, n: [] });
+    }
+  });
+
+  it('accepts accents, ñ, five words and a trailing period', () => {
+    const items = itemsBorrador([
+      texto(1, 'Ñusta Muñoz Álvarez Del Río.'),
+      texto(2, 'nusta@gmail.com'),
+    ]);
+    expect(nombres(items)).toMatchObject([
+      { valor: 'Ñusta Muñoz Álvarez Del Río' },
+    ]);
+  });
+
+  it('ignores a name message that is not a customer text (image, audio)', () => {
+    const items = itemsBorrador([
+      imagen(1, 'w-img'),
+      texto(2, 'Roberto@gmail.com'),
+    ]);
+    expect(nombres(items)).toEqual([]);
+  });
+
+  it('keeps the same-message rules working', () => {
+    const items = itemsBorrador([
+      texto(1, 'zelle a nombre de Maria Perez 305 555 0123'),
+    ]);
+    expect(nombres(items)).toMatchObject([{ valor: 'Maria Perez' }]);
+  });
+});

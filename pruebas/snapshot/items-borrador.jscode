@@ -514,6 +514,43 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     return null;
   }
 
+  // --- Zelle holder name in its own message ------------------------------------------------------
+  // Customers send one datum per WhatsApp message: "Juan Pérez" and then "juan@gmail.com". The
+  // same-message rules never see both, so a message that is nothing but a person name is a
+  // `zelle_nombre` only when the immediately previous or next message of the burst carries a
+  // validated Zelle account. The account anchors the name exactly like the same-message rules; a
+  // bare name with no adjacent Zelle account is still never captured.
+  var PALABRAS_NO_NOMBRE_INICIO = [
+    'hola', 'buenas', 'buenos', 'buen', 'gracias', 'ok', 'okey', 'okay', 'listo', 'si', 'no',
+    'dale', 'perfecto', 'saludos', 'por', 'para', 'a', 'zelle', 'cuenta', 'cuentas', 'tardes',
+    'dias', 'noches', 'bueno', 'claro', 'vale', 'favor', 'quiero', 'envio', 'enviar',
+  ];
+  // Anywhere in the message. Short words that can legitimately sit inside a name stay out.
+  var PALABRAS_NO_NOMBRE_EN_CUALQUIER_LUGAR = [
+    'hola', 'buenas', 'buenos', 'buen', 'gracias', 'ok', 'okey', 'okay', 'listo', 'dale',
+    'perfecto', 'saludos', 'zelle', 'cuenta', 'cuentas', 'tardes', 'dias', 'noches',
+  ];
+
+  function nombreSoloDeMensaje(texto) {
+    var t = String(texto == null ? '' : texto).trim().replace(/\.$/, '');
+    if (!/^[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*){1,4}$/.test(t)) {
+      return null;
+    }
+    var palabras = planoDe(t).split(/\s+/);
+    if (PALABRAS_NO_NOMBRE_INICIO.indexOf(palabras[0]) !== -1) return null;
+    for (var i = 0; i < palabras.length; i++) {
+      if (PALABRAS_NO_NOMBRE_EN_CUALQUIER_LUGAR.indexOf(palabras[i]) !== -1) return null;
+    }
+    return t.replace(/\s+/g, ' ');
+  }
+
+  function tieneCuentaZelle(items) {
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].tipo === 'zelle_cuenta') return true;
+    }
+    return false;
+  }
+
   // --- main ----------------------------------------------------------------------------------
   var vocab = entradasVocabulario(vocabulario);
   var salida = [];
@@ -534,6 +571,7 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     });
 
   var audioVistos = 0;
+  var porEvento = [];
   var lecturasPorWamid = {};
   var i;
   for (i = 0; i < lecturasArr.length; i++) {
@@ -553,17 +591,20 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
       origen: 'text',
     };
     var tipoEvento = e && e.tipo;
+    var itemsEvento = [];
+    porEvento.push({ base: base, items: itemsEvento, texto: null });
 
     if (tipoEvento === 'text') {
       if (e.contenido != null && String(e.contenido).trim() !== '') {
-        extraerTexto(e.contenido, base, vocab, salida);
+        extraerTexto(e.contenido, base, vocab, itemsEvento);
+        porEvento[porEvento.length - 1].texto = String(e.contenido);
       }
     } else if (tipoEvento === 'audio') {
       var transcripcion = resolverTranscripcion(transcripciones, e, audioVistos);
       audioVistos++;
       if (transcripcion) {
         base.origen = 'audio';
-        extraerTexto(transcripcion, base, vocab, salida);
+        extraerTexto(transcripcion, base, vocab, itemsEvento);
       }
     }
 
@@ -579,11 +620,30 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
             ts: tsDe(e),
             origen: 'vision',
           },
-          salida
+          itemsEvento
         );
         usadas.push(grupo[gi].indice);
       }
     }
+  }
+
+  // A message that is only a person name, next to a message carrying a Zelle account.
+  for (i = 0; i < porEvento.length; i++) {
+    var pe = porEvento[i];
+    if (pe.texto == null || pe.items.length > 0) continue;
+    var nombreSolo = nombreSoloDeMensaje(pe.texto);
+    if (nombreSolo == null) continue;
+    var anclado =
+      (i > 0 && tieneCuentaZelle(porEvento[i - 1].items)) ||
+      (i + 1 < porEvento.length && tieneCuentaZelle(porEvento[i + 1].items));
+    if (!anclado) continue;
+    var itNombre = item(pe.base, { tipo: 'zelle_nombre', valor: nombreSolo });
+    itNombre.orden = 0;
+    pe.items.push(itNombre);
+  }
+
+  for (i = 0; i < porEvento.length; i++) {
+    for (var pi = 0; pi < porEvento[i].items.length; pi++) salida.push(porEvento[i].items[pi]);
   }
 
   // A reading whose image event was not in this batch still carries its own ids; do not drop it.

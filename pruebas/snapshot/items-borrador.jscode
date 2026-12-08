@@ -253,9 +253,10 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     // message ("zelle a nombre de", "cuenta zelle", "zelle: <name>"). A bare name is never
     // captured, so unrelated free text cannot become a datum.
     var reZelleCue =
-      /\b(?:cuenta\s+(?:de\s+)?zelle|zelle)\b\s*(?::|a\s+nombre\s+de|a\s+favor\s+de)?\s*([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*){1,5})/gi;
+      /\b(?:cuenta\s+(?:de\s+)?zelle|zelle)\b\s*(?::|a\s+nombre\s+de|a\s+favor\s+de)?\s*([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:[ \t]+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+){1,4})/gi;
     while ((m = reZelleCue.exec(texto)) !== null) {
-      var nombreZelle = m[1].trim();
+      var nombreZelle = limpiarNombreZelle(m[1]);
+      if (nombreZelle == null) continue;
       candidatos.push({
         pos: m.index + m[0].lastIndexOf(nombreZelle),
         tipo: 'zelle_nombre',
@@ -267,13 +268,14 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     // is also an explicit cue: the account itself identifies the Zelle context. A card or a
     // Cuban mobile is not a Zelle account, and a bare name is never captured.
     var reZelleCuentaNombre =
-      /(?:\+?1[\s().-]*\d[\d\s().-]{8,}\d|\d[\d\s().-]{8,}\d|[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,})[\s,;:.-]+([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*){1,5})/gi;
+      /(?:\+?1[\s().-]*\d[\d\s().-]{8,}\d|\d[\d\s().-]{8,}\d|[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,})[\s,;:.-]+([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:[ \t]+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+){1,4})/gi;
     while ((m = reZelleCuentaNombre.exec(texto)) !== null) {
       var cuentaZelle = m[0]
         .slice(0, m[0].length - m[1].length)
         .replace(/[\s,;:.-]+$/, '');
       if (!/@/.test(cuentaZelle) && normUS(cuentaZelle) == null) continue;
-      var nombreCuenta = m[1].trim();
+      var nombreCuenta = limpiarNombreZelle(m[1]);
+      if (nombreCuenta == null) continue;
       candidatos.push({
         pos: m.index + m[0].lastIndexOf(nombreCuenta),
         tipo: 'zelle_nombre',
@@ -285,13 +287,14 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     // the holder name. A contact card carries both as "<name> <account>". Same conservative
     // rule as above: the account anchors the name, and a bare name still never becomes a datum.
     var reZelleNombreCuenta =
-      /(?<![A-Za-zÁÉÍÓÚÜÑáéíóúüñ])([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*){1,5})[\s,;:.-]+(?:\+?1[\s().-]*\d[\d\s().-]{8,}\d|\d[\d\s().-]{8,}\d|[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})/g;
+      /(?<![A-Za-zÁÉÍÓÚÜÑáéíóúüñ])([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:[ \t]+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+){1,4})[\s,;:.-]+(?:\+?1[\s().-]*\d[\d\s().-]{8,}\d|\d[\d\s().-]{8,}\d|[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})/g;
     while ((m = reZelleNombreCuenta.exec(texto)) !== null) {
       var cuentaDespues = m[0]
         .slice(m[1].length)
         .replace(/^[\s,;:.-]+/, '');
       if (!/@/.test(cuentaDespues) && normUS(cuentaDespues) == null) continue;
-      var nombreAntes = m[1].trim();
+      var nombreAntes = limpiarNombreZelle(m[1]);
+      if (nombreAntes == null) continue;
       var yaEmitido = false;
       for (var zi = 0; zi < candidatos.length; zi++) {
         if (
@@ -308,6 +311,30 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
         tipo: 'zelle_nombre',
         valor: nombreAntes,
       });
+    }
+
+    // "[account] a nombre de <name>": the explicit cue names the holder even when the account
+    // sits between "zelle" and the cue. Only inside a message that carries a Zelle account.
+    if (zelleVistos.length > 0) {
+      var reNombreDeCue =
+        /\ba\s+(?:nombre|favor)\s+de\s*:?\s*([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:[ \t]+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+){1,4})/gi;
+      while ((m = reNombreDeCue.exec(texto)) !== null) {
+        var nombreCue = limpiarNombreZelle(m[1]);
+        if (nombreCue == null) continue;
+        var repetido = false;
+        for (var qi = 0; qi < candidatos.length; qi++) {
+          if (candidatos[qi].tipo === 'zelle_nombre' && candidatos[qi].valor === nombreCue) {
+            repetido = true;
+            break;
+          }
+        }
+        if (repetido) continue;
+        candidatos.push({
+          pos: m.index + m[0].lastIndexOf(m[1]),
+          tipo: 'zelle_nombre',
+          valor: nombreCue,
+        });
+      }
     }
 
     // --- role / service words ----------------------------------------------------------------
@@ -363,6 +390,7 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
       if (normUS(digitos)) continue;
 
       var contextoPrevio = plano.slice(Math.max(0, mi - 32), mi);
+      if (/(?:^|[^a-z0-9])minimo[\s.:#-]*$/.test(contextoPrevio)) continue;
       if (
         /(?:^|[^a-z0-9])(?:edif(?:icio)?|apto|apartamento|casa|callejon|calle|reparto|no\.|numero\s+de\s+casa|#)[\s.,:;#-]*$/.test(
           contextoPrevio
@@ -471,8 +499,8 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
         if (correo) agregar('zelle_cuenta', correo);
       }
       if (l.nombre != null) {
-        var nombre = String(l.nombre).trim();
-        if (nombre) agregar('zelle_nombre', nombre);
+        var nombre = limpiarNombreZelle(l.nombre);
+        if (nombre != null) agregar('zelle_nombre', nombre);
       }
     }
 
@@ -528,12 +556,13 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
   // Anywhere in the message. Short words that can legitimately sit inside a name stay out.
   var PALABRAS_NO_NOMBRE_EN_CUALQUIER_LUGAR = [
     'hola', 'buenas', 'buenos', 'buen', 'gracias', 'ok', 'okey', 'okay', 'listo', 'dale',
-    'perfecto', 'saludos', 'zelle', 'cuenta', 'cuentas', 'tardes', 'dias', 'noches',
+    'perfecto', 'saludos', 'zelle', 'cuenta', 'cuentas', 'tardes', 'dias', 'noches', 'minimo',
   ];
 
   function nombreSoloDeMensaje(texto) {
     var t = String(texto == null ? '' : texto).trim().replace(/\.$/, '');
-    if (!/^[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*){1,4}$/.test(t)) {
+    // The first word must be capitalised; surnames are often lowercase ("Yolanda perez").
+    if (!/^[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:[ \t]+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+){1,4}$/.test(t)) {
       return null;
     }
     var palabras = planoDe(t).split(/\s+/);
@@ -542,6 +571,75 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
       if (PALABRAS_NO_NOMBRE_EN_CUALQUIER_LUGAR.indexOf(palabras[i]) !== -1) return null;
     }
     return t.replace(/\s+/g, ' ');
+  }
+
+  // A holder name read by vision or captured from text arrives polluted: OCR appends the next
+  // line, forwarded blocks append "Mínimo 50". Keep the first line and the name, and drop the
+  // value when what remains is empty or only a greeting/filler.
+  function limpiarNombreZelle(valor) {
+    var t = String(valor == null ? '' : valor);
+    var salto = t.search(/[\r\n]/);
+    if (salto !== -1) t = t.slice(0, salto);
+    t = t.replace(/\s+/g, ' ').trim();
+    t = t.replace(/[\s|,;:.\-]*\bm[ií]nimo\b\s*\d*\s*$/i, '').trim();
+    t = t.replace(/[\s|,;:.\-]+$/, '').trim();
+    if (t === '') return null;
+    // An e-mail or a URL is never a person name; anything else the account rules already accepted.
+    if (/[@|]/.test(t)) return null;
+    var palabras = planoDe(t).split(/\s+/);
+    if (palabras.length > 6) return null;
+    if (PALABRAS_NO_NOMBRE_INICIO.indexOf(palabras[0]) !== -1) return null;
+    for (var i = 0; i < palabras.length; i++) {
+      if (PALABRAS_NO_NOMBRE_EN_CUALQUIER_LUGAR.indexOf(palabras[i]) !== -1) return null;
+    }
+    return t;
+  }
+
+  // A forwarded account-instructions block ("no será pagada ni devuelta", "no poner absolutamente
+  // nada", "política de envío", ...). Its text is business copy, not an order: only the account
+  // and the holder name inside it are data. Two phrases must match, so an ordinary order that
+  // mentions one of them is not swallowed.
+  var FRASES_BLOQUE = [
+    'no sera pagada',
+    'no poner absolutamente nada',
+    'politica de envio',
+    'no contactar x este',
+    'cualquier provincia o municipio',
+  ];
+
+  function esBloqueInstrucciones(texto) {
+    var p = planoDe(texto);
+    var encontradas = 0;
+    for (var i = 0; i < FRASES_BLOQUE.length; i++) {
+      if (p.indexOf(FRASES_BLOQUE[i]) !== -1) encontradas++;
+    }
+    return encontradas >= 2;
+  }
+
+  // The holder name of an instructions block is a line of its own, anchored by the account the
+  // block carries in the same message.
+  function extraerNombreDeBloque(texto, base, items) {
+    if (!tieneCuentaZelle(items)) return;
+    // Forwarded blocks use a newline or a pipe between the policy and each field.
+    var lineas = String(texto).split(/\r?\n|\|/);
+    for (var li = 0; li < lineas.length; li++) {
+      var linea = lineas[li].replace(/^[\s|,;:.\-]+/, '');
+      var nombre = nombreSoloDeMensaje(linea);
+      if (nombre == null) continue;
+      nombre = limpiarNombreZelle(nombre);
+      if (nombre == null) continue;
+      var yaEmitido = false;
+      for (var ji = 0; ji < items.length; ji++) {
+        if (items[ji].tipo === 'zelle_nombre' && items[ji].valor === nombre) {
+          yaEmitido = true;
+          break;
+        }
+      }
+      if (yaEmitido) continue;
+      var itNombre = item(base, { tipo: 'zelle_nombre', valor: nombre });
+      itNombre.orden = items.length;
+      items.push(itNombre);
+    }
   }
 
   function tieneCuentaZelle(items) {
@@ -596,8 +694,19 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
 
     if (tipoEvento === 'text') {
       if (e.contenido != null && String(e.contenido).trim() !== '') {
-        extraerTexto(e.contenido, base, vocab, itemsEvento);
-        porEvento[porEvento.length - 1].texto = String(e.contenido);
+        var contenidoTexto = String(e.contenido);
+        extraerTexto(contenidoTexto, base, vocab, itemsEvento);
+        if (esBloqueInstrucciones(contenidoTexto)) {
+          // Per event, never per burst: a separate message that states the order keeps its items.
+          for (var fi = itemsEvento.length - 1; fi >= 0; fi--) {
+            var tipoFiltrado = itemsEvento[fi].tipo;
+            if (tipoFiltrado !== 'zelle_cuenta' && tipoFiltrado !== 'zelle_nombre') {
+              itemsEvento.splice(fi, 1);
+            }
+          }
+          extraerNombreDeBloque(contenidoTexto, base, itemsEvento);
+        }
+        porEvento[porEvento.length - 1].texto = contenidoTexto;
       }
     } else if (tipoEvento === 'audio') {
       var transcripcion = resolverTranscripcion(transcripciones, e, audioVistos);

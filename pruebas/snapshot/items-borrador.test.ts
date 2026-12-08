@@ -825,3 +825,117 @@ describe('WU15.9 - Zelle holder name in its own message, anchored by an adjacent
     expect(nombres(items)).toMatchObject([{ valor: 'Maria Perez' }]);
   });
 });
+
+describe('WU15.10 - a forwarded Zelle instructions block', () => {
+  // Production conversation 90d59c41 (2026-12-08): the customer forwarded the beneficiary's
+  // account instructions as one text message. Phone and holder are pseudonymised here.
+  const BLOQUE = [
+    'Guardar el número con el nombre de la compañía.',
+    'No poner absolutamente nada en la descripción del envío.',
+    'Si por algún motivo la transferencia tiene alguna palabra como: Cuba, Remesa, Envio, MLC, Recarga, Combo, Cualquier Provincia o Municipio...',
+    'NO SERÁ PAGADA NI DEVUELTA.',
+    '| NO CONTACTAR X ESTE #',
+    '| Gracias de antemano por respetar la política de envío.',
+    '| +1 (305) 555-0142',
+    '| Yolanda perez',
+    '| Mínimo 50',
+  ].join('\n');
+
+  const tipos = (items: ReturnType<typeof itemsBorrador>) =>
+    items.map((i) => [i.tipo, i.valor]);
+
+  it('finds the name when the block is one line separated by pipes', () => {
+    const unaLinea = BLOQUE.replace(/\n/g, ' | ');
+    expect(tipos(itemsBorrador([texto(1, unaLinea)]))).toEqual([
+      ['zelle_cuenta', '3055550142'],
+      ['zelle_nombre', 'Yolanda perez'],
+    ]);
+  });
+
+  it('yields only the account and a clean holder name', () => {
+    expect(tipos(itemsBorrador([texto(1, BLOQUE)]))).toEqual([
+      ['zelle_cuenta', '3055550142'],
+      ['zelle_nombre', 'Yolanda perez'],
+    ]);
+  });
+
+  it('keeps the items of a separate order message in the same burst', () => {
+    const items = itemsBorrador([
+      texto(1, BLOQUE),
+      texto(2, 'te mando 100 a esta cuenta'),
+    ]);
+
+    expect(tipos(items)).toEqual([
+      ['zelle_cuenta', '3055550142'],
+      ['zelle_nombre', 'Yolanda perez'],
+      ['monto', '100'],
+    ]);
+    expect(items.filter((i) => i.tipo === 'palabra')).toEqual([]);
+  });
+
+  it('does not suppress a role word outside the block', () => {
+    const items = itemsBorrador([texto(1, 'quiero una recarga de 50')]);
+    expect(items.filter((i) => i.tipo === 'palabra')).toMatchObject([
+      { valor: 'recarga' },
+    ]);
+  });
+
+  it('never turns "Mínimo 50" into an amount', () => {
+    expect(
+      itemsBorrador([texto(1, 'Mínimo 50')]).filter((i) => i.tipo === 'monto')
+    ).toEqual([]);
+    expect(
+      itemsBorrador([texto(1, 'minimo 50 usd')]).filter((i) => i.tipo === 'monto')
+    ).toEqual([]);
+  });
+});
+
+describe('WU15.10 - holder name cleanup', () => {
+  const nombres = (items: ReturnType<typeof itemsBorrador>) =>
+    items.filter((i) => i.tipo === 'zelle_nombre');
+
+  function vision(nombre: string) {
+    return itemsBorrador(
+      [imagen(2, 'w-img-2')],
+      [{ tipo: 'cuenta_zelle', celular_us: '3055550142', nombre, wamid: 'w-img-2' }]
+    );
+  }
+
+  it('keeps the first line only', () => {
+    expect(nombres(vision('Yolanda perez\n\n\n\nMínimo'))).toMatchObject([
+      { valor: 'Yolanda perez' },
+    ]);
+    expect(nombres(vision('Yolanda perez\r\n305 555 0142'))).toMatchObject([
+      { valor: 'Yolanda perez' },
+    ]);
+  });
+
+  it('cuts trailing "Mínimo [N]" noise on the same line', () => {
+    expect(nombres(vision('Yolanda perez | Mínimo 50'))).toMatchObject([
+      { valor: 'Yolanda perez' },
+    ]);
+    expect(nombres(vision('Yolanda perez Mínimo'))).toMatchObject([
+      { valor: 'Yolanda perez' },
+    ]);
+  });
+
+  it('drops a name that is empty or only filler', () => {
+    for (const nombre of ['', '   ', 'Mínimo 50', 'Gracias', 'Hola Buenas', '\n\n']) {
+      expect({ nombre, n: nombres(vision(nombre)) }).toEqual({ nombre, n: [] });
+    }
+  });
+
+  it('accepts a lowercase surname in the same-message text rules', () => {
+    expect(
+      nombres(itemsBorrador([texto(1, 'mi zelle 210 325 8809 Yolanda perez')]))
+    ).toMatchObject([{ valor: 'Yolanda perez' }]);
+    expect(
+      nombres(itemsBorrador([texto(1, 'Yolanda perez')]))
+    ).toEqual([]);
+    expect(
+      nombres(
+        itemsBorrador([texto(1, 'Yolanda perez'), texto(2, '3055550142')])
+      )
+    ).toMatchObject([{ valor: 'Yolanda perez' }]);
+  });
+});

@@ -22,10 +22,21 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     recarga: 'recarga',
     promo: 'recarga',
     'para recargar': 'recarga',
+    recargar: 'recarga',
+    recargas: 'saldo',
     saldo: 'saldo',
+    'saldo movil': 'saldo',
+    saldos: 'saldo',
     tarjeta: 'card_contact',
     'telefono de la tarjeta': 'card_contact',
     beneficiario: 'card_contact',
+    zelle: 'zelle_target',
+    clasica: 'clasica_target',
+    'clásica': 'clasica_target',
+    tropical: 'tropical_target',
+    efectivo: 'efectivo_usd_target',
+    'efectivo usd': 'efectivo_usd_target',
+    'efectivo en dolares': 'efectivo_usd_target',
   };
 
   function sinTildes(s) {
@@ -161,6 +172,22 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     // --- cards and Cuban mobiles -------------------------------------------------------------
     // Same rule as the live node: join separators between digits, then a run counts only if it is
     // exactly 16 digits (card) or exactly 8 after stripping 0053/53 and starts with 5 or 63.
+    // A token that is itself a complete mobile. `reRun` glues a phone to the number that follows
+    // it ("59900001 5mil"); the first token is still a phone and the rest is a separate datum.
+    function movilDeToken(tok) {
+      var s = String(tok).replace(/[ \t\-_. ]/g, '');
+      if (s.indexOf('0053') === 0 && s.length === 12) s = s.slice(4);
+      else if (s.indexOf('53') === 0 && s.length === 10) s = s.slice(2);
+      return /^\d{8}$/.test(s) && esMovilCU(s) ? s : null;
+    }
+
+    // True when a joined run starts with a complete mobile followed by another token. Such a run
+    // is not a Zelle account, and its protective span must not swallow the trailing amount.
+    function runEmpiezaEnMovil(raw) {
+      var partes = String(raw).split(/[ \t()._\- ]+/);
+      return partes.length > 1 && movilDeToken(partes[0]) != null;
+    }
+
     var reRun = /\d+(?:[ \t\-_. ]+\d+)*/g;
     while ((m = reRun.exec(plano)) !== null) {
       var raw = m[0];
@@ -173,6 +200,15 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
       } else if (/^\d{8}$/.test(s) && esMovilCU(s)) {
         candidatos.push({ pos: m.index, tipo: 'celular', valor: s });
         marcarSpan(m.index, m.index + raw.length);
+      } else {
+        // The scanner glued the phone to the next number ("59900001 5mil"): keep the phone as
+        // its own datum and leave the trailing token to the amount/role rules.
+        var partesRun = raw.split(/[ \t()._\- ]+/);
+        var movilPrimero = partesRun.length > 1 ? movilDeToken(partesRun[0]) : null;
+        if (movilPrimero) {
+          candidatos.push({ pos: m.index, tipo: 'celular', valor: movilPrimero });
+          marcarSpan(m.index, m.index + partesRun[0].length);
+        }
       }
     }
 
@@ -198,19 +234,112 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     var rePlus1 = /\+[ \t]*1[ \t().\-]*\d[\d \t().\-]{8,}/g;
     while ((m = rePlus1.exec(plano)) !== null) {
       agregarZelle(normUS(m[0]), m.index);
-      marcarSpan(m.index, m.index + m[0].length);
+      if (!runEmpiezaEnMovil(m[0])) marcarSpan(m.index, m.index + m[0].length);
     }
 
     var reDiez = /(?<!\d)\d[\d \t().\-]{8,}\d(?!\d)/g;
     while ((m = reDiez.exec(plano)) !== null) {
       agregarZelle(normUS(m[0]), m.index);
-      marcarSpan(m.index, m.index + m[0].length);
+      if (!runEmpiezaEnMovil(m[0])) marcarSpan(m.index, m.index + m[0].length);
     }
 
     var reOnce = /(?<!\d)1[\d \t().\-]{9,}\d(?!\d)/g;
     while ((m = reOnce.exec(plano)) !== null) {
       agregarZelle(normUS(m[0]), m.index);
-      marcarSpan(m.index, m.index + m[0].length);
+      if (!runEmpiezaEnMovil(m[0])) marcarSpan(m.index, m.index + m[0].length);
+    }
+
+    // --- Zelle holder name from an explicit text cue -----------------------------------------
+    // Conservative: a name is a datum only when it is adjacent to a Zelle cue in the same
+    // message ("zelle a nombre de", "cuenta zelle", "zelle: <name>"). A bare name is never
+    // captured, so unrelated free text cannot become a datum.
+    var reZelleCue =
+      /\b(?:cuenta\s+(?:de\s+)?zelle|zelle)\b\s*(?::|a\s+nombre\s+de|a\s+favor\s+de)?\s*([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:[ \t]+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+){1,4})/gi;
+    while ((m = reZelleCue.exec(texto)) !== null) {
+      var nombreZelle = limpiarNombreZelle(m[1]);
+      if (nombreZelle == null) continue;
+      candidatos.push({
+        pos: m.index + m[0].lastIndexOf(nombreZelle),
+        tipo: 'zelle_nombre',
+        valor: nombreZelle,
+      });
+    }
+
+    // A validated Zelle account (US phone or e-mail) immediately followed by the holder name
+    // is also an explicit cue: the account itself identifies the Zelle context. A card or a
+    // Cuban mobile is not a Zelle account, and a bare name is never captured.
+    // "Same line" is part of the anchor: a name on one line and an account on the next are two
+    // unrelated facts (a pasted contact card), so the separator never crosses a line break. The
+    // e-mail alternative refuses to start inside a local part ("Juan.Perez@..." is one account,
+    // not "Juan" plus "Perez@...").
+    var reZelleCuentaNombre =
+      /(?:\+?1[\s().-]*\d[\d\s().-]{8,}\d|\d[\d\s().-]{8,}\d|(?<![A-Za-z0-9._%+\-])[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,})[\s,;:.-]+([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:[ \t]+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+){1,4})/gi;
+    while ((m = reZelleCuentaNombre.exec(texto)) !== null) {
+      var cuentaZelle = m[0]
+        .slice(0, m[0].length - m[1].length)
+        .replace(/[\s,;:.-]+$/, '');
+      if (!/@/.test(cuentaZelle) && normUS(cuentaZelle) == null) continue;
+      var nombreCuenta = nombreDeCuenta(m[1]);
+      if (nombreCuenta == null) continue;
+      candidatos.push({
+        pos: m.index + m[0].lastIndexOf(nombreCuenta),
+        tipo: 'zelle_nombre',
+        valor: nombreCuenta,
+      });
+    }
+
+    // The mirror case: a validated Zelle account (US phone or e-mail) immediately preceded by
+    // the holder name. A contact card carries both as "<name> <account>". Same conservative
+    // rule as above: the account anchors the name, and a bare name still never becomes a datum.
+    var reZelleNombreCuenta =
+      /(?<![A-Za-zÁÉÍÓÚÜÑáéíóúüñ])([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:[ \t]+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+){1,4})[ \t,;:.-]+(?:\+?1[\s().-]*\d[\d\s().-]{8,}\d|\d[\d\s().-]{8,}\d|(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})/g;
+    while ((m = reZelleNombreCuenta.exec(texto)) !== null) {
+      var cuentaDespues = m[0]
+        .slice(m[1].length)
+        .replace(/^[\s,;:.-]+/, '');
+      if (!/@/.test(cuentaDespues) && normUS(cuentaDespues) == null) continue;
+      var nombreAntes = nombreDeCuenta(m[1]);
+      if (nombreAntes == null) continue;
+      var yaEmitido = false;
+      for (var zi = 0; zi < candidatos.length; zi++) {
+        if (
+          candidatos[zi].tipo === 'zelle_nombre' &&
+          candidatos[zi].valor === nombreAntes
+        ) {
+          yaEmitido = true;
+          break;
+        }
+      }
+      if (yaEmitido) continue;
+      candidatos.push({
+        pos: m.index,
+        tipo: 'zelle_nombre',
+        valor: nombreAntes,
+      });
+    }
+
+    // "[account] a nombre de <name>": the explicit cue names the holder even when the account
+    // sits between "zelle" and the cue. Only inside a message that carries a Zelle account.
+    if (zelleVistos.length > 0) {
+      var reNombreDeCue =
+        /\ba\s+(?:nombre|favor)\s+de\s*:?\s*([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:[ \t]+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+){1,4})/gi;
+      while ((m = reNombreDeCue.exec(texto)) !== null) {
+        var nombreCue = limpiarNombreZelle(m[1]);
+        if (nombreCue == null) continue;
+        var repetido = false;
+        for (var qi = 0; qi < candidatos.length; qi++) {
+          if (candidatos[qi].tipo === 'zelle_nombre' && candidatos[qi].valor === nombreCue) {
+            repetido = true;
+            break;
+          }
+        }
+        if (repetido) continue;
+        candidatos.push({
+          pos: m.index + m[0].lastIndexOf(m[1]),
+          tipo: 'zelle_nombre',
+          valor: nombreCue,
+        });
+      }
     }
 
     // --- role / service words ----------------------------------------------------------------
@@ -244,13 +373,17 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     }
 
     // --- amounts (signals) -------------------------------------------------------------------
-    var reMonto = /(?<![a-z0-9])(\d{1,3}(?:[.,  ]\d{3})+|\d+)(?![a-z0-9])/g;
+    // A trailing "mil" / "k" is the colloquial x1000 ("5 mil", "5mil", "5k"): it multiplies the
+    // number and the bare N is never emitted when that word follows. A number introduced by an
+    // address cue ("edif 30", "apto 4", "# 30") is an address fragment, not an amount; the item
+    // contract has no address kind, so it is simply not a monto.
+    var reMonto = /(?<![a-z0-9])(\d{1,3}(?:[.,  ]\d{3})+|\d+)(?:\s*(mil|k))?(?![a-z0-9])/g;
     while ((m = reMonto.exec(plano)) !== null) {
       var mi = m.index;
       var mf = m.index + m[0].length;
       if (solapa(mi, mf)) continue;
 
-      var digitos = m[0].replace(/[^0-9]/g, '');
+      var digitos = m[1].replace(/[^0-9]/g, '');
       if (!digitos) continue;
       if (digitos.length === 16) continue;
       if (digitos.length === 8 && esMovilCU(digitos)) continue;
@@ -260,6 +393,17 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
       else if (sinPais.indexOf('53') === 0 && sinPais.length === 10) sinPais = sinPais.slice(2);
       if (sinPais.length === 8 && esMovilCU(sinPais)) continue;
       if (normUS(digitos)) continue;
+
+      var contextoPrevio = plano.slice(Math.max(0, mi - 32), mi);
+      if (
+        /(?:^|[^a-z0-9])(?:edif(?:icio)?|apto|apartamento|casa|callejon|calle|reparto|no\.|numero\s+de\s+casa|#)[\s.,:;#-]*$/.test(
+          contextoPrevio
+        )
+      ) {
+        continue;
+      }
+
+      if (m[2]) digitos = String(Number(digitos) * 1000);
 
       var moneda = null;
       var despues = plano.slice(mf, mf + 24);
@@ -359,8 +503,8 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
         if (correo) agregar('zelle_cuenta', correo);
       }
       if (l.nombre != null) {
-        var nombre = String(l.nombre).trim();
-        if (nombre) agregar('zelle_nombre', nombre);
+        var nombre = limpiarNombreZelle(l.nombre);
+        if (nombre != null) agregar('zelle_nombre', nombre);
       }
     }
 
@@ -402,6 +546,126 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     return null;
   }
 
+  // --- Zelle holder name in its own message ------------------------------------------------------
+  // Customers send one datum per WhatsApp message: "Juan Pérez" and then "juan@gmail.com". The
+  // same-message rules never see both, and the account may arrive in ANOTHER burst. A message that
+  // is nothing but a form-validated person name is therefore always a `zelle_nombre`: the ingest
+  // holds it pending (`zelle_nombre_pending`) and pairs it when the account arrives, in either
+  // direction (452). The value only feeds the Zelle pairing; the SQL never attaches it to a card.
+  var PALABRAS_NO_NOMBRE_INICIO = [
+    'hola', 'buenas', 'buenos', 'buen', 'gracias', 'ok', 'okey', 'okay', 'listo', 'si', 'no',
+    'dale', 'perfecto', 'saludos', 'por', 'para', 'a', 'zelle', 'cuenta', 'cuentas', 'tardes',
+    'dias', 'noches', 'bueno', 'claro', 'vale', 'favor', 'quiero', 'envio', 'enviar',
+  ];
+  // Anywhere in the message. Short words that can legitimately sit inside a name stay out.
+  var PALABRAS_NO_NOMBRE_EN_CUALQUIER_LUGAR = [
+    'hola', 'buenas', 'buenos', 'buen', 'gracias', 'ok', 'okey', 'okay', 'listo', 'dale',
+    'perfecto', 'saludos', 'zelle', 'cuenta', 'cuentas', 'tardes', 'dias', 'noches', 'minimo',
+  ];
+
+  function nombreSoloDeMensaje(texto) {
+    var t = String(texto == null ? '' : texto).trim().replace(/\.$/, '');
+    // The first word must be capitalised; surnames are often lowercase ("Yolanda perez").
+    if (!/^[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]*(?:[ \t]+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+){1,4}$/.test(t)) {
+      return null;
+    }
+    var palabras = planoDe(t).split(/\s+/);
+    if (PALABRAS_NO_NOMBRE_INICIO.indexOf(palabras[0]) !== -1) return null;
+    for (var i = 0; i < palabras.length; i++) {
+      if (PALABRAS_NO_NOMBRE_EN_CUALQUIER_LUGAR.indexOf(palabras[i]) !== -1) return null;
+    }
+    return t.replace(/\s+/g, ' ');
+  }
+
+  // A holder name read by vision or captured from text arrives polluted: OCR appends the next
+  // line, forwarded blocks append "Mínimo 50". Keep the first line and the name, and drop the
+  // value when what remains is empty or only a greeting/filler.
+  function limpiarNombreZelle(valor) {
+    var t = String(valor == null ? '' : valor);
+    var salto = t.search(/[\r\n]/);
+    if (salto !== -1) t = t.slice(0, salto);
+    t = t.replace(/\s+/g, ' ').trim();
+    t = t.replace(/[\s|,;:.\-]*\bm[ií]nimo\b\s*\d*\s*$/i, '').trim();
+    t = t.replace(/[\s|,;:.\-]+$/, '').trim();
+    if (t === '') return null;
+    // An e-mail or a URL is never a person name; anything else the account rules already accepted.
+    if (/[@|]/.test(t)) return null;
+    var palabras = planoDe(t).split(/\s+/);
+    if (palabras.length > 6) return null;
+    if (PALABRAS_NO_NOMBRE_INICIO.indexOf(palabras[0]) !== -1) return null;
+    for (var i = 0; i < palabras.length; i++) {
+      if (PALABRAS_NO_NOMBRE_EN_CUALQUIER_LUGAR.indexOf(palabras[i]) !== -1) return null;
+    }
+    return t;
+  }
+
+  // A forwarded account-instructions block ("no será pagada ni devuelta", "no poner absolutamente
+  // nada", "política de envío", ...). Its text is business copy, not an order: only the account
+  // and the holder name inside it are data. Two phrases must match, so an ordinary order that
+  // mentions one of them is not swallowed.
+  var FRASES_BLOQUE = [
+    'no sera pagada',
+    'no poner absolutamente nada',
+    'politica de envio',
+    'no contactar x este',
+    'cualquier provincia o municipio',
+  ];
+
+  function esBloqueInstrucciones(texto) {
+    var p = planoDe(texto);
+    var encontradas = 0;
+    for (var i = 0; i < FRASES_BLOQUE.length; i++) {
+      if (p.indexOf(FRASES_BLOQUE[i]) !== -1) encontradas++;
+    }
+    return encontradas >= 2;
+  }
+
+  // The holder name of an instructions block is a line of its own, anchored by the account the
+  // block carries in the same message.
+  function extraerNombreDeBloque(texto, base, items) {
+    if (!tieneCuentaZelle(items)) return;
+    // Forwarded blocks use a newline or a pipe between the policy and each field.
+    var lineas = String(texto).split(/\r?\n|\|/);
+    for (var li = 0; li < lineas.length; li++) {
+      var linea = lineas[li].replace(/^[\s|,;:.\-]+/, '');
+      var nombre = nombreSoloDeMensaje(linea);
+      if (nombre == null) continue;
+      nombre = limpiarNombreZelle(nombre);
+      if (nombre == null) continue;
+      var yaEmitido = false;
+      for (var ji = 0; ji < items.length; ji++) {
+        if (items[ji].tipo === 'zelle_nombre' && items[ji].valor === nombre) {
+          yaEmitido = true;
+          break;
+        }
+      }
+      if (yaEmitido) continue;
+      var itNombre = item(base, { tipo: 'zelle_nombre', valor: nombre });
+      itNombre.orden = items.length;
+      items.push(itNombre);
+    }
+  }
+
+  // A field label read off a forwarded card ("Nombre: Juan", "Cuenta Juan") is not a holder name.
+  var ETIQUETAS_NO_NOMBRE = [
+    'nombre', 'cuenta', 'titular', 'numero', 'telefono', 'celular', 'minimo', 'monto', 'banco',
+    'clabe',
+  ];
+
+  function nombreDeCuenta(valor) {
+    var nombre = limpiarNombreZelle(valor);
+    if (nombre == null) return null;
+    if (ETIQUETAS_NO_NOMBRE.indexOf(planoDe(nombre).split(/\s+/)[0]) !== -1) return null;
+    return nombre;
+  }
+
+  function tieneCuentaZelle(items) {
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].tipo === 'zelle_cuenta') return true;
+    }
+    return false;
+  }
+
   // --- main ----------------------------------------------------------------------------------
   var vocab = entradasVocabulario(vocabulario);
   var salida = [];
@@ -422,6 +686,7 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
     });
 
   var audioVistos = 0;
+  var porEvento = [];
   var lecturasPorWamid = {};
   var i;
   for (i = 0; i < lecturasArr.length; i++) {
@@ -441,17 +706,31 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
       origen: 'text',
     };
     var tipoEvento = e && e.tipo;
+    var itemsEvento = [];
+    porEvento.push({ base: base, items: itemsEvento, texto: null });
 
     if (tipoEvento === 'text') {
       if (e.contenido != null && String(e.contenido).trim() !== '') {
-        extraerTexto(e.contenido, base, vocab, salida);
+        var contenidoTexto = String(e.contenido);
+        extraerTexto(contenidoTexto, base, vocab, itemsEvento);
+        if (esBloqueInstrucciones(contenidoTexto)) {
+          // Per event, never per burst: a separate message that states the order keeps its items.
+          for (var fi = itemsEvento.length - 1; fi >= 0; fi--) {
+            var tipoFiltrado = itemsEvento[fi].tipo;
+            if (tipoFiltrado !== 'zelle_cuenta' && tipoFiltrado !== 'zelle_nombre') {
+              itemsEvento.splice(fi, 1);
+            }
+          }
+          extraerNombreDeBloque(contenidoTexto, base, itemsEvento);
+        }
+        porEvento[porEvento.length - 1].texto = contenidoTexto;
       }
     } else if (tipoEvento === 'audio') {
       var transcripcion = resolverTranscripcion(transcripciones, e, audioVistos);
       audioVistos++;
       if (transcripcion) {
         base.origen = 'audio';
-        extraerTexto(transcripcion, base, vocab, salida);
+        extraerTexto(transcripcion, base, vocab, itemsEvento);
       }
     }
 
@@ -467,11 +746,27 @@ function itemsBorrador(eventos, lecturas, transcripciones, vocabulario) {
             ts: tsDe(e),
             origen: 'vision',
           },
-          salida
+          itemsEvento
         );
         usadas.push(grupo[gi].indice);
       }
     }
+  }
+
+  // A message that is only a form-validated person name is a pending Zelle holder name, whether or
+  // not an account is adjacent: the account may arrive in a later burst (Katia, 2026-12-08).
+  for (i = 0; i < porEvento.length; i++) {
+    var pe = porEvento[i];
+    if (pe.texto == null || pe.items.length > 0) continue;
+    var nombreSolo = nombreSoloDeMensaje(pe.texto);
+    if (nombreSolo == null) continue;
+    var itNombre = item(pe.base, { tipo: 'zelle_nombre', valor: nombreSolo });
+    itNombre.orden = 0;
+    pe.items.push(itNombre);
+  }
+
+  for (i = 0; i < porEvento.length; i++) {
+    for (var pi = 0; pi < porEvento[i].items.length; pi++) salida.push(porEvento[i].items[pi]);
   }
 
   // A reading whose image event was not in this batch still carries its own ids; do not drop it.

@@ -1,0 +1,392 @@
+// Parity, ordering and signal tests for the Snapshot items extractor (WU7).
+//
+// The reference behaviour is the `Snapshot final` Code node as deployed on staging on 2026-12-03
+// (backup `staging-U52y1kSNvhgxvWeb-6ed2f53f-...-20261203-104132.json`): 16-digit cards, 8-digit
+// Cuban mobiles (5 or 63, after stripping 53/0053), US phones and e-mails for Zelle. The new
+// extractor keeps that normalization but stops collapsing to the first value and emits one ordered
+// item per extracted datum, plus the `monto` / `palabra` / `correccion` signals.
+import { describe, expect, it } from 'vitest';
+
+import { itemsBorrador, type Evento, type Lectura } from './correr';
+
+function evento(over: Partial<Evento> & { id: number }): Evento {
+  return {
+    conversation_id: 'conv-prueba',
+    contact_phone: '59900000',
+    tipo: 'text',
+    contenido: '',
+    whatsapp_message_id: null,
+    creado_at: `2026-12-03T10:00:${String(over.id).padStart(2, '0')}Z`,
+    ...over,
+  };
+}
+
+function texto(
+  id: number,
+  contenido: string,
+  wamid: string | null = `w-${id}`
+) {
+  return evento({ id, contenido, whatsapp_message_id: wamid });
+}
+
+function imagen(id: number, wamid: string) {
+  return evento({
+    id,
+    tipo: 'image',
+    contenido: '',
+    whatsapp_message_id: wamid,
+  });
+}
+
+function soloData(items: ReturnType<typeof itemsBorrador>) {
+  return items.filter((i) => i.tipo === 'tarjeta' || i.tipo === 'celular');
+}
+
+describe('WU7.1 - normalization parity with the live Snapshot final', () => {
+  it('extracts a 16-digit card, with or without separators', () => {
+    const sinEspacios = itemsBorrador([
+      texto(1, 'mi tarjeta es 9200000000000001'),
+    ]);
+    expect(soloData(sinEspacios)).toMatchObject([
+      { tipo: 'tarjeta', valor: '9200000000000001' },
+    ]);
+
+    const conEspacios = itemsBorrador([
+      texto(1, 'mi tarjeta es 9200 0000 0000 0002'),
+    ]);
+    expect(soloData(conEspacios)).toMatchObject([
+      { tipo: 'tarjeta', valor: '9200000000000002' },
+    ]);
+  });
+
+  it('extracts a Cuban mobile starting with 5 or with 63', () => {
+    expect(soloData(itemsBorrador([texto(1, 'el 59900001')]))).toMatchObject([
+      { tipo: 'celular', valor: '59900001' },
+    ]);
+    expect(soloData(itemsBorrador([texto(1, 'el 63000001')]))).toMatchObject([
+      { tipo: 'celular', valor: '63000001' },
+    ]);
+  });
+
+  it('strips the 53 / 0053 country prefix before validating the mobile', () => {
+    expect(soloData(itemsBorrador([texto(1, 'el 5359900001')]))).toMatchObject([
+      { tipo: 'celular', valor: '59900001' },
+    ]);
+    expect(
+      soloData(itemsBorrador([texto(1, 'el 005359900002')]))
+    ).toMatchObject([{ tipo: 'celular', valor: '59900002' }]);
+  });
+
+  it('extracts a US phone for Zelle, with and without the +1 prefix', () => {
+    expect(
+      itemsBorrador([texto(1, 'mi zelle es +1 (786) 861-3281')]).filter(
+        (i) => i.tipo === 'zelle_cuenta'
+      )
+    ).toMatchObject([{ tipo: 'zelle_cuenta', valor: '7868613281' }]);
+
+    expect(
+      itemsBorrador([texto(1, 'mi zelle es 786 861 3281')]).filter(
+        (i) => i.tipo === 'zelle_cuenta'
+      )
+    ).toMatchObject([{ tipo: 'zelle_cuenta', valor: '7868613281' }]);
+  });
+
+  it('extracts and lowercases a Zelle e-mail', () => {
+    expect(
+      itemsBorrador([texto(1, 'cuenta Cliente@Example.COM')]).filter(
+        (i) => i.tipo === 'zelle_cuenta'
+      )
+    ).toMatchObject([{ tipo: 'zelle_cuenta', valor: 'cliente@example.com' }]);
+  });
+
+  it('does not classify a run that is not exactly 16 or 8 digits', () => {
+    expect(soloData(itemsBorrador([texto(1, 'numero 1234567')]))).toEqual([]);
+    expect(
+      soloData(itemsBorrador([texto(1, 'numero 12345678901234567')]))
+    ).toEqual([]);
+  });
+});
+
+describe('WU7.2 - ordering and per-message extraction', () => {
+  it('lists a text phone then two photo cards in message order, with ids and kinds', () => {
+    const eventos = [
+      texto(1, '59900001', 'w-text'),
+      imagen(2, 'w-img-1'),
+      imagen(3, 'w-img-2'),
+    ];
+    const lecturas: Lectura[] = [
+      {
+        tipo: 'tarjeta_cubana',
+        numero_tarjeta: '9200000000000001',
+        wamid: 'w-img-1',
+      },
+      {
+        tipo: 'tarjeta_cubana',
+        numero_tarjeta: '9200000000000002',
+        wamid: 'w-img-2',
+      },
+    ];
+
+    const items = itemsBorrador(eventos, lecturas);
+
+    expect(items.map((i) => [i.tipo, i.valor, i.evento_id, i.wamid])).toEqual([
+      ['celular', '59900001', 1, 'w-text'],
+      ['tarjeta', '9200000000000001', 2, 'w-img-1'],
+      ['tarjeta', '9200000000000002', 3, 'w-img-2'],
+    ]);
+  });
+
+  it('emits two phones of one message as two items in text order', () => {
+    const items = itemsBorrador([
+      texto(1, 'el primero 59900001 y el segundo 59900002'),
+    ]);
+
+    expect(soloData(items).map((i) => i.valor)).toEqual([
+      '59900001',
+      '59900002',
+    ]);
+  });
+
+  it('orders events by timestamp then id, not by input order', () => {
+    const tarde = evento({
+      id: 9,
+      contenido: '59900002',
+      creado_at: '2026-12-03T10:00:09Z',
+    });
+    const temprano = evento({
+      id: 1,
+      contenido: '59900001',
+      creado_at: '2026-12-03T10:00:01Z',
+    });
+
+    expect(
+      soloData(itemsBorrador([tarde, temprano])).map((i) => i.valor)
+    ).toEqual(['59900001', '59900002']);
+  });
+});
+
+describe('WU7.3 - vision and audio', () => {
+  it('carries the image event id on every vision item', () => {
+    const items = itemsBorrador(
+      [imagen(7, 'w-img-7')],
+      [
+        {
+          tipo: 'tarjeta_cubana',
+          numero_tarjeta: '9200 0000 0000 0001',
+          celular: '5359900001',
+          wamid: 'w-img-7',
+        },
+      ]
+    );
+
+    expect(items).toMatchObject([
+      {
+        tipo: 'tarjeta',
+        valor: '9200000000000001',
+        evento_id: 7,
+        wamid: 'w-img-7',
+        origen: 'vision',
+      },
+      {
+        tipo: 'celular',
+        valor: '59900001',
+        evento_id: 7,
+        wamid: 'w-img-7',
+        origen: 'vision',
+      },
+    ]);
+  });
+
+  it('emits the Zelle account and holder name read by vision', () => {
+    const items = itemsBorrador(
+      [imagen(4, 'w-img-4')],
+      [
+        {
+          tipo: 'cuenta_zelle',
+          celular_us: '+1 786 861 3281',
+          correo: 'Cliente@Example.com',
+          nombre: 'YLT Wholesale Foods',
+          wamid: 'w-img-4',
+        },
+      ]
+    );
+
+    expect(items.map((i) => [i.tipo, i.valor])).toEqual([
+      ['zelle_cuenta', '7868613281'],
+      ['zelle_cuenta', 'cliente@example.com'],
+      ['zelle_nombre', 'YLT Wholesale Foods'],
+    ]);
+  });
+
+  it('marks items extracted from an audio transcript with origen audio', () => {
+    const items = itemsBorrador(
+      [evento({ id: 5, tipo: 'audio', whatsapp_message_id: 'w-audio' })],
+      [],
+      { 'w-audio': 'mi celular es 59900001' }
+    );
+
+    expect(soloData(items)).toMatchObject([
+      {
+        tipo: 'celular',
+        valor: '59900001',
+        origen: 'audio',
+        evento_id: 5,
+        wamid: 'w-audio',
+      },
+    ]);
+  });
+
+  it('tolerates a missing wamid on an audio event', () => {
+    const items = itemsBorrador(
+      [evento({ id: 6, tipo: 'audio', whatsapp_message_id: null })],
+      [],
+      [{ texto: '59900002' }]
+    );
+
+    expect(soloData(items)).toMatchObject([
+      {
+        tipo: 'celular',
+        valor: '59900002',
+        origen: 'audio',
+        evento_id: 6,
+        wamid: null,
+      },
+    ]);
+  });
+
+  it('does not turn a receipt or carnet name into a Zelle holder', () => {
+    const items = itemsBorrador(
+      [imagen(8, 'w-img-8')],
+      [
+        {
+          tipo: 'comprobante',
+          referencia: '12345678901234',
+          estado: 'EXITOSA',
+          monto: 5000,
+          moneda: 'GYD',
+          nombre: 'Ana',
+          numero_tarjeta: '9200000000000009',
+          wamid: 'w-img-8',
+        },
+        { tipo: 'carnet', nombre: 'Luis', wamid: 'w-img-8' },
+      ]
+    );
+
+    expect(items.filter((i) => i.tipo === 'zelle_nombre')).toEqual([]);
+    // A real MMG receipt is a deposit, not a destination card.
+    expect(items.filter((i) => i.tipo === 'tarjeta')).toEqual([]);
+  });
+
+  it('recovers a card from an "otro" reading that carries 16 digits', () => {
+    const items = itemsBorrador(
+      [imagen(9, 'w-img-9')],
+      [
+        {
+          tipo: 'otro',
+          descripcion: 'tarjeta 9200 0000 0000 0009',
+          wamid: 'w-img-9',
+        },
+      ]
+    );
+
+    expect(items).toMatchObject([
+      { tipo: 'tarjeta', valor: '9200000000000009', origen: 'vision' },
+    ]);
+  });
+
+  it('tolerates a vision reading with no matching event', () => {
+    const items = itemsBorrador(
+      [],
+      [
+        {
+          tipo: 'tarjeta_cubana',
+          numero_tarjeta: '9200000000000003',
+          wamid: 'w-huerfano',
+        },
+      ]
+    );
+
+    expect(items).toMatchObject([
+      {
+        tipo: 'tarjeta',
+        valor: '9200000000000003',
+        evento_id: null,
+        wamid: 'w-huerfano',
+        origen: 'vision',
+      },
+    ]);
+  });
+});
+
+describe('WU7.4 - signals', () => {
+  it('reads an amount with thousands separators and an optional currency word', () => {
+    const items = itemsBorrador([
+      texto(1, 'mando 15,000 CUP y 2.500 gyd y 100 dolares y 5000 sin moneda'),
+    ]);
+    const montos = items
+      .filter((i) => i.tipo === 'monto')
+      .map((i) => [i.valor, i.moneda]);
+
+    expect(montos).toEqual([
+      ['15000', 'CUP'],
+      ['2500', 'GYD'],
+      ['100', 'USD'],
+      ['5000', null],
+    ]);
+  });
+
+  it('emits a palabra only for the configured vocabulary', () => {
+    expect(
+      itemsBorrador([texto(1, 'quiero una recarga')])
+        .filter((i) => i.tipo === 'palabra')
+        .map((i) => i.valor)
+    ).toEqual(['recarga']);
+
+    expect(
+      itemsBorrador([texto(1, 'quiero un abono')], [], undefined, {
+        abono: 'saldo',
+      })
+    ).toMatchObject([{ tipo: 'palabra', valor: 'abono' }]);
+
+    // A configured vocabulary replaces the default: a default word is no longer a signal.
+    expect(
+      itemsBorrador([texto(1, 'quiero una recarga')], [], undefined, {
+        abono: 'saldo',
+      }).filter((i) => i.tipo === 'palabra')
+    ).toEqual([]);
+  });
+
+  it('recognises the correction hint and binds it to the datum and the last-4', () => {
+    const items = itemsBorrador([
+      texto(1, 'el celular 59900003 es de la que termina en 0002'),
+    ]);
+
+    expect(items.filter((i) => i.tipo === 'correccion')).toMatchObject([
+      { tipo: 'correccion', valor: '59900003', ref_ultimos4: '0002' },
+    ]);
+    expect(soloData(items)).toMatchObject([
+      { tipo: 'celular', valor: '59900003' },
+    ]);
+  });
+
+  it('accepts the short "la 0002" correction form', () => {
+    const items = itemsBorrador([texto(1, 'el 59900003 va para la 0002')]);
+    expect(items.filter((i) => i.tipo === 'correccion')).toMatchObject([
+      { valor: '59900003', ref_ultimos4: '0002' },
+    ]);
+  });
+
+  it('never classifies a Cuban mobile as an amount or a recarga number', () => {
+    const items = itemsBorrador([texto(1, 'recarga 59900001')]);
+
+    expect(soloData(items)).toMatchObject([
+      { tipo: 'celular', valor: '59900001' },
+    ]);
+    expect(
+      items.some((i) => i.tipo === 'monto' && i.valor === '59900001')
+    ).toBe(false);
+    expect(
+      items.some((i) => i.tipo === 'celular' && i.valor === '59900001')
+    ).toBe(true);
+  });
+});

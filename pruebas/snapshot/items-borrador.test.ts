@@ -880,13 +880,15 @@ describe('WU15.10 - a forwarded Zelle instructions block', () => {
     ]);
   });
 
-  it('never turns "Mínimo 50" into an amount', () => {
+  it('keeps a standalone "Mínimo 50" as the customer amount (case 09)', () => {
+    // Only an instructions block drops its amounts; outside it the floor the customer wrote is
+    // the amount the historical case 09 paired with the operation.
     expect(
       itemsBorrador([texto(1, 'Mínimo 50')]).filter((i) => i.tipo === 'monto')
-    ).toEqual([]);
+    ).toMatchObject([{ valor: '50' }]);
     expect(
       itemsBorrador([texto(1, 'minimo 50 usd')]).filter((i) => i.tipo === 'monto')
-    ).toEqual([]);
+    ).toMatchObject([{ valor: '50', moneda: 'USD' }]);
   });
 });
 
@@ -937,5 +939,53 @@ describe('WU15.10 - holder name cleanup', () => {
         itemsBorrador([texto(1, 'Yolanda perez'), texto(2, '3055550142')])
       )
     ).toMatchObject([{ valor: 'Yolanda perez' }]);
+  });
+});
+
+describe('WU15.11 - account-adjacent names stay on the account line', () => {
+  const nombres = (items: ReturnType<typeof itemsBorrador>) =>
+    items.filter((i) => i.tipo === 'zelle_nombre');
+
+  it('does not pair a name with an account from another line (case 06)', () => {
+    // Historical case 06 shape: the name line of a pasted contact card followed by the account
+    // line. The name-before-account anchor is same-line: across a line break they are two facts.
+    expect(nombres(itemsBorrador([texto(1, 'Maria perez\ncliente1@example.com')]))).toEqual([]);
+  });
+
+  it('still pairs a name and an account written on the same line', () => {
+    expect(nombres(itemsBorrador([texto(1, 'Maria perez cliente1@example.com')]))).toMatchObject([
+      { valor: 'Maria perez' },
+    ]);
+    expect(nombres(itemsBorrador([texto(1, 'cliente1@example.com Maria perez')]))).toMatchObject([
+      { valor: 'Maria perez' },
+    ]);
+  });
+
+  it('rejects a name that starts with a field label', () => {
+    for (const frase of [
+      'cliente1@example.com Nombre Juan',
+      'Nombre Juan cliente1@example.com',
+      'cliente1@example.com Cuenta Juan',
+      'cliente1@example.com Titular Juan',
+      'cliente1@example.com Monto Juan',
+    ]) {
+      expect({ frase, n: nombres(itemsBorrador([texto(1, frase)])) }).toEqual({ frase, n: [] });
+    }
+  });
+
+  it('does not take letters out of an e-mail local part', () => {
+    expect(nombres(itemsBorrador([texto(1, 'Maria Juan.Perez@example.com')]))).toEqual([]);
+    expect(nombres(itemsBorrador([texto(1, 'Juan.Perez@example.com Maria')]))).toEqual([]);
+  });
+
+  it('keeps the case 09 shape: no name, and the amount survives', () => {
+    const items = itemsBorrador([
+      texto(1, 'cliente1@example.com\n\nNombre 1 \n\nMínimo 50 \n\n🔴🔴🔴'),
+    ]);
+    expect(items.map((i) => [i.tipo, i.valor])).toEqual([
+      ['zelle_cuenta', 'cliente1@example.com'],
+      ['monto', '1'],
+      ['monto', '50'],
+    ]);
   });
 });

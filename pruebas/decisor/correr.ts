@@ -42,7 +42,11 @@ export const DECISOR_MD5_AL_FIJARLO = 'c2ed1d13c177dc368fbfd63150e706e7';
 // `ok && modo === 'activo'` empuja `borrador.tabla` + una nota de instrucciones y salta la
 // cadena de prosa de beneficiario/reparto/registrar_envio. Sin nodo, `off` o `sombra` la salida
 // es byte a byte la de hoy. md5 anterior: 5df386e39a879305a99d23025540e1b4.
-export const DECISOR_MD5_ESPERADO = '6fbb93d8f61ee38db0a9a7e3336521bc';
+// 2026-12-03 (WU13.3, pedido borrador F3): el total del borrador manda en la comparacion de
+// monto; un deposito que iguala el total del borrador no dispara "mando de mas" ni "distinto a
+// lo cotizado". Sin total en el borrador, la salida no cambia. md5 anterior:
+// 6fbb93d8f61ee38db0a9a7e3336521bc.
+export const DECISOR_MD5_ESPERADO = 'fd4fc85e5dbb5a1a1d67250b4046ed74';
 
 export const ORIGEN = join(
   dirname(fileURLToPath(import.meta.url)),

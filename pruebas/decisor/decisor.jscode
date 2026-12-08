@@ -897,6 +897,14 @@ if (s.comprobante && !s.comprobante_duplicado) {
   const saldo      = (cruce && cruce.saldo      !== null && cruce.saldo      !== undefined) ? Number(cruce.saldo)      : null;
   const objetivoEnvio = (cruce && cruce.objetivo   !== null && cruce.objetivo   !== undefined) ? Number(cruce.objetivo)   : null;
   const depositado    = (cruce && cruce.depositado !== null && cruce.depositado !== undefined) ? Number(cruce.depositado) : null;
+  // (WU13.3) El total del borrador manda en la comparacion de monto: si el cliente ya dijo
+  // "voy a mandar 15" y el borrador lo refleja (edicion aplicada antes del cruce), un deposito
+  // de 15000 NO es "mando de mas" ni "distinto a lo cotizado". Sin total en el borrador, todo
+  // sigue exactamente igual (nodo ausente, off o sombra: misma salida de siempre).
+  const borradorTotalMonto = (borrador && borrador.total && Number(borrador.total.total_gyd) > 0)
+    ? Number(borrador.total.total_gyd) : null;
+  const montoCuadraBorrador = borradorTotalMonto !== null && depositado !== null
+    && Math.abs(depositado - borradorTotalMonto) < 0.01;
   // 'verificado', 'verificado_incompleto' y 'verificado_de_mas' son la misma
   // familia: el dinero SI casa con el libro. Lo que cambia es si cubre o no.
   const cruceOK = veredicto === 'verificado' || veredicto === 'verificado_incompleto' || veredicto === 'verificado_de_mas';
@@ -969,7 +977,9 @@ if (s.comprobante && !s.comprobante_duplicado) {
     const splitDeMas = !!(R && R.reparto_pendiente && Array.isArray(R.reparto_pendiente.partes) && R.reparto_pendiente.partes.length >= 2);
     const nomDeMas = (sv) => ({ cuban_card: 'cup', efectivo_usd: 'efectivo' }[String(sv)] || String(sv));
     const listaDeMas = splitDeMas ? R.reparto_pendiente.partes.map((p) => nomDeMas(p.servicio) + ' ' + Number(p.monto_gyd)).join(', ') : '';
-    if (splitDeMas) {
+    if (montoCuadraBorrador) {
+      notas.push('EL CLIENTE DEPOSITO EXACTAMENTE EL TOTAL QUE YA DIJO QUE IBA A ENVIAR (el borrador lo refleja): NO es un deposito de mas ni una incidencia. Confirmale el deposito con naturalidad y sigue con el pedido; PROHIBIDO decir que mando de mas o que un companero lo revisa. PROHIBIDO pedirle que reenvie nada.');
+    } else if (splitDeMas) {
       notas.push('EL CLIENTE DEPOSITO *' + fmtG(depositado) + ' ' + monedaRafaga + '* y ese dinero ES EXACTAMENTE el reparto ya calculado (' + listaDeMas + '). NO es un deposito de mas ni una incidencia: NO le digas que mando mas, que se equivoco o que un companero lo revisa. Llama registrar_envio con TODAS las partes y los datos de cada destinatario (los montos vienen de la base) y confirma solo lo que devuelva la tool; PROHIBIDO decir completo o que la transferencia sale antes de la tool.');
     } else if (mixtoDeMas) {
       notas.push('EL CLIENTE DEPOSITO MAS DE LO QUE DIJO QUE IBA A ENVIAR: dijo *'
@@ -1015,7 +1025,7 @@ if (s.comprobante && !s.comprobante_duplicado) {
       // rafaga. Comparar solo el primero diria "distinto a lo cotizado" en
       // una rafaga que cuadra perfectamente al sumarla.
       const depositado = varios ? totalRafaga : Number(s.comprobante.monto);
-      if (cotizado && depositado && cotizado !== depositado) {
+      if (!montoCuadraBorrador && cotizado && depositado && cotizado !== depositado) {
         notas.push('MONTO DISTINTO AL COTIZADO (OBLIGATORIO senalarlo): antes se hablo de *' + cotizado.toLocaleString('en-US') + ' ' + moneda + '* y el comprobante llego por *' + depositado.toLocaleString('en-US') + ' ' + moneda + '*. En tu confirmacion di con naturalidad que fue distinto a lo hablado y que no hay problema, se le transfiere el equivalente de lo depositado. En la MISMA frase de confirmacion, sin drama, sin pedir explicaciones.');
       }
     } catch (e) {}
